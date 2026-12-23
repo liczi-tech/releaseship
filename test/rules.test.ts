@@ -1,8 +1,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import type { App, BoardConfig, RunItem, Snapshot } from '../src/contract.ts';
+import type { App, BoardConfig, Run, RunItem, Snapshot } from '../src/contract.ts';
 import { config, state } from '../src/demo/data.ts';
-import { appStatus, earlierVersions, githubSteps, planList, releaseAction, returnedItems, splitByTarget, versionLabel, type Facts } from '../src/model.ts';
+import { appStatus, earlierVersions, githubSteps, planList, provesNoRun, releaseAction, returnedItems, splitByTarget, versionLabel, type Facts } from '../src/model.ts';
 
 // Checkout: 2.8.1 on test, 2.6.0 on production, and 2.4.0 was there before it.
 const app = (id: string): App => config.apps.find((a) => a.id === id)!;
@@ -137,6 +137,22 @@ test('no test environment: "up to date" only when the source can see new builds'
 test('a failure on production is named even when the version on test is not known', () => {
   const s = facts((x) => { Object.assign(x.apps.checkout!.prod!, { version: null, wanted: '2.8.1', health: 'unknown' }); delete x.apps.checkout!.test; });
   assert.deepEqual(status(s), { kind: 'failed', to: '2.8.1' });
+});
+
+test('a start without an answer: only a later read that saw all runs proves that there is none', () => {
+  const at = Date.parse('2026-12-23T10:00:00Z');
+  const run = (more: Partial<Run>): Run => ({ id: 'new', url: null, startedBy: 'elsewhere', at: '', inOrder: false, dryRun: false, status: 'running', refusal: [], items: [], ...more });
+  const proves = (readAt: string, more: Partial<Snapshot> = {}) => provesNoRun({ readAt, runs: [], gaps: [], ...more }, { at, known: new Set(['old']) });
+  const late = '2026-12-23T10:02:00Z';
+  assert.equal(proves(late), true);
+  assert.equal(proves('2026-12-23T09:59:00Z'), false, 'read before the start');
+  assert.equal(proves('2026-12-23T10:01:59Z'), false, 'GitHub may need a moment to show a run');
+  assert.equal(proves('not a time'), false);
+  assert.equal(proves(late, { gaps: [{ app: null, env: null, what: 'runs', text: '' }] }), false, 'the runs could not be read');
+  assert.equal(proves(late, { gaps: [{ app: null, env: null, what: 'blocks', text: '' }] }), true);
+  for (const status of ['running', 'unknown'] as const) assert.equal(proves(late, { runs: [run({ status })] }), false, 'a run that does not name its apps yet can be this one');
+  assert.equal(proves(late, { runs: [run({ id: 'old' })] }), true, 'it was there before the start');
+  assert.equal(proves(late, { runs: [run({ status: 'refused' })] }), true, 'it started nothing');
 });
 
 test('a list is split by target, in the order of the list', () => {

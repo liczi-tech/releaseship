@@ -31,6 +31,13 @@ export const Migration = () => <span className="tag warn">Database migration</sp
 export const Outside = ({ href, children, ...rest }: { href: string | null | undefined; children: ReactNode; className?: string; 'aria-label'?: string }) =>
   (href ? <a href={href} target="_blank" rel="noreferrer" {...rest}>{children}</a> : <>{children}</>);
 
+/** Where a person sees whether a start arrived. */
+export const LookInGitHub = ({ app }: { app: App }) => {
+  const { targets } = useBoard().config;
+  const target = app.target ? targets[app.target] : undefined;
+  return <Outside href={target && `https://github.com/${target.repo}/actions${target.type === 'pin' ? `/workflows/${encodeURIComponent(target.workflow)}` : ''}`}>Look in GitHub first</Outside>;
+};
+
 /** `data-key` tells the page which link was used, so Back can return the focus to it. */
 export const AppLink = ({ app, at }: { app: App; at: string }) => <a className="app-link" href={`#/apps/${encodeURIComponent(app.id)}`} data-key={at}>{app.name}</a>;
 

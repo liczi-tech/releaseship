@@ -1,16 +1,20 @@
 // The list to approve, its order, and what became of the approved runs.
 import { useEffect, useLayoutEffect, useRef, useState, type PointerEvent as Pressed } from 'react';
-import type { App, AppId, Problem, Release, Run, RunItem } from '../contract.ts';
+import type { App, AppId, Problem, Release, Run, RunItem, Version } from '../contract.ts';
 import { moveBefore, releaseAction, splitByTarget, type PlanItem } from '../model.ts';
 import { useBoard } from './context.ts';
 import { Cross, Dots, Mark, Up, type MarkKind } from './marks.tsx';
-import { AppLink, Count, ManualSteps, Migration, Move, NO_ANSWER, NOT_CHECKED, Outside, plural, Progress, RunMark, uncheckedMigrations, Ver } from './parts.tsx';
+import { AppLink, Count, LookInGitHub, ManualSteps, Migration, Move, NO_ANSWER, NOT_CHECKED, Outside, plural, Progress, RunMark, uncheckedMigrations, Ver } from './parts.tsx';
 
 interface Props {
   /** The runs to tell about, newest first. */
   runs: Run[];
   /** Starts that GitHub accepted, but whose run is not visible yet. */
   sent: { url: string | null; apps: AppId[] }[];
+  /** Apps whose last start got no answer. */
+  held: { app: AppId; to: Version }[];
+  /** The person allows another start of a held app. */
+  allow: (app: AppId) => void;
   refusals: Problem[];
   inOrder: boolean;
   setInOrder: (on: boolean) => void;
@@ -25,6 +29,15 @@ interface Props {
 type Item = PlanItem<Release>;
 
 const Refusal = ({ problem }: { problem: Problem }) => <p className="advice warn" data-refusal={problem.code} tabIndex={-1}>{problem.text}</p>;
+/** A start without an answer. It has the focus like a refusal, and says what another try can do. */
+function Held({ app, to, allow }: { app: App; to: Version; allow: () => void }) {
+  return (
+    <div className="advice warn" data-refusal="maybe-started" tabIndex={-1}>
+      <p>No answer came back for {app.name} <Ver app={app.id} v={to} />, so it may have started. <LookInGitHub app={app} />. If it did start and you allow another try, it can be deployed twice.</p>
+      <p><button className="btn quiet" aria-label={`Allow another try: ${app.name}`} onClick={allow}>Allow another try</button></p>
+    </div>
+  );
+}
 export const TRIAL = 'Trial: the workflow accepted the list, and nothing was deployed.';
 
 /** Drags a row with pointer events, because HTML drag and drop does not work on touch screens. The rows stay as they
@@ -86,7 +99,7 @@ function useDrag(drop: (id: AppId, before: AppId | null) => void) {
 
 /** How one app of a run went. */
 function RunLine({ run, item, app }: { run: Run; item: RunItem; app: App }) {
-  const { snapshot, last, ask, busy } = useBoard();
+  const { snapshot, last, ask, mayAsk } = useBoard();
   const here = snapshot.apps[app.id]?.[last.id];
   const open = item.state === 'waiting' || item.state === 'running';
   // Nobody knows how an unknown run ended, so its open steps are not known either.
@@ -105,7 +118,7 @@ function RunLine({ run, item, app }: { run: Run; item: RunItem; app: App }) {
                   : <Outside href={item.url ?? run.url}>{NO_ANSWER}</Outside>}
         </div>
       </div>
-      {failedNow && here.version !== null && !busy(app) && releaseAction(snapshot.config, app, snapshot, here.version).action
+      {failedNow && here.version !== null && mayAsk(app) && releaseAction(snapshot.config, app, snapshot, here.version).action
         ? <button className="btn quiet" aria-label={`Put back… ${app.name}`} onClick={() => ask(app, here.version!)}>Put back…</button> : null}
     </li>
   );
@@ -124,7 +137,7 @@ function RunNote({ run, back }: { run: Run; back: number }) {
   return returned ? <p className="advice warn">{returned}</p> : null;
 }
 
-export function ReleaseList({ inOrder, setInOrder, open, setOpen, sending, approve, clear, say, ...news }: Props) {
+export function ReleaseList({ inOrder, setInOrder, open, setOpen, sending, approve, allow, clear, say, ...news }: Props) {
   const { config, snapshot, last, list, plan, setList, choose } = useBoard();
   const apart = !snapshot.can.orderAcrossTargets && splitByTarget(config, plan.map((i) => ({ app: i.app.id }))).length > 1;
   const ordered = inOrder && !apart;
@@ -152,7 +165,8 @@ export function ReleaseList({ inOrder, setInOrder, open, setOpen, sending, appro
   // What stands above the rows waits too, or it would push them away under the pointer.
   const still = useRef(news);
   if (!held) still.current = news;
-  const { runs, sent, refusals } = still.current;
+  const { runs, sent, held: unanswered } = still.current;
+  const refusals = still.current.refusals.filter((p) => p.code !== 'maybe-started'); // told per app, by Held
   function moveBy(id: AppId, step: 1 | -1) {
     const ids = plan.map((i) => i.app.id);
     const to = ids.indexOf(id) + step;
@@ -170,7 +184,8 @@ export function ReleaseList({ inOrder, setInOrder, open, setOpen, sending, appro
   const plain = sent.length === 0 && runs.length > 0 && runs.every((r) => (r.status === 'done' || r.status === 'failed') && r.items.every((i) => i.state !== 'unknown'));
   const inRow = (p: Problem) => rows.some((i) => i.app.id === p.app);
   const general = refusals.filter((p) => !inRow(p));
-  const busy = runs.length > 0 || sent.length > 0 || general.length > 0;
+  const over = runs.length > 0 || sent.length > 0 || general.length > 0;
+  const busy = over || unanswered.length > 0;
   const orderButton = (on: boolean, text: string) => <button aria-pressed={ordered === on} disabled={on && apart} onClick={() => setInOrder(on)}>{text}</button>;
 
   return (
@@ -180,8 +195,9 @@ export function ReleaseList({ inOrder, setInOrder, open, setOpen, sending, appro
       <div className="list-body" ref={answers}>
         {busy ? (
           <section>
-            <div className="list-sub"><h3>{going ? 'Deploying' : plain ? 'Finished' : 'Last runs'}</h3>{going || !clear ? null : <button className="link" onClick={clear}>Clear</button>}</div>
+            <div className="list-sub"><h3>{going ? 'Deploying' : plain ? 'Finished' : 'Last runs'}</h3>{going || !clear || !over ? null : <button className="link" onClick={clear}>Clear</button>}</div>
             {general.map((p, i) => <Refusal key={i} problem={p} />)}
+            {unanswered.map(({ app: id, to }) => { const app = config.apps.find((a) => a.id === id); return app ? <Held key={id} app={app} to={to} allow={() => allow(id)} /> : null; })}
             {sent.map((s) => <p key={s.apps.join()} className="advice">Sent: {s.apps.map((id) => config.apps.find((a) => a.id === id)?.name).join(', ')}. <Outside href={s.url}>Waiting for GitHub to show the run.</Outside></p>)}
             {story.map(({ run, lines, back }) => (
               <div key={run.id}>

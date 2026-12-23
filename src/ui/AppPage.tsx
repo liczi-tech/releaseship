@@ -100,7 +100,7 @@ const blockedFile = ({ targets }: BoardConfig, app: App) => {
 };
 
 function ProductionCell({ app, r, earlier }: { app: App; r: Release; earlier: Version[] }) {
-  const { config, snapshot, last, current, busy, ask, unblock, label } = useBoard();
+  const { config, snapshot, last, current, mayAsk, ask, unblock, label } = useBoard();
   const now = current(app);
   const here = snapshot.apps[app.id]?.[last.id];
   if (now?.item.to === r.version && now.item.state !== 'waiting') return <RunCell {...now} />;
@@ -125,7 +125,7 @@ function ProductionCell({ app, r, earlier }: { app: App; r: Release; earlier: Ve
     );
   }
   const button = action === 'deploy' ? <PickButton app={app} version={r.version} /> : action === 'rollback' ? <BackButton app={app} version={r.version} />
-    : action === 'redeploy' ? <button className="btn quiet" disabled={busy(app)} aria-label={`Try again… ${app.name} ${label(app.id, r.version)}`} onClick={() => ask(app, r.version)}>Try again…</button> : null;
+    : action === 'redeploy' ? <button className="btn quiet" disabled={!mayAsk(app)} aria-label={`Try again… ${app.name} ${label(app.id, r.version)}`} onClick={() => ask(app, r.version)}>Try again…</button> : null;
   const when = ago(past?.at ?? null);
   if (past?.status === 'failed' || here?.wanted === r.version) return <WithAction what={<Cell tone="alarm" mark={<Mark kind="bad" name="Failed" />} top="Failed" sub={when} />}>{button}</WithAction>;
   if (unsure) return <WithAction what={<Cell tone="words" mark={<Mark kind="none" name="No result" />} top={NO_RECORD} sub={when} />}>{button}</WithAction>;
@@ -153,14 +153,14 @@ function Notice({ tone = '', title, text, children }: { tone?: string; title: Re
 /** What a person has to know or do before the table: a failure, a difference, or another way to production. */
 function Notices({ app, st }: { app: App; st: Status }) {
   const board = useBoard();
-  const { config, snapshot, last, busy, ask, label } = board;
+  const { config, snapshot, last, mayAsk, ask, label } = board;
   const back = wayBack(board, app);
   const here = snapshot.apps[app.id]?.[last.id];
   if (st.kind === 'by-hand') {
     return <Notice tone="plain" title={<Reason app={app} st={st} />}
       text={<>{plural(st.waiting ?? 0, 'release')} {st.waiting === 1 ? 'waits' : 'wait'} for {last.name}.{app.target ? <ManualSteps items={[{ app, to: st.to! }]} /> : ' The board only shows this app.'}</>} />;
   }
-  if (!here || busy(app)) return null;
+  if (!here || !mayAsk(app)) return null;
   if (here.wanted && here.version !== null) {
     const [old, asked] = [<Ver app={app.id} v={here.version} />, <Ver app={app.id} v={here.wanted} />];
     return (

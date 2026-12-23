@@ -1,7 +1,7 @@
 // The board. It draws a `Source` and owns what belongs to the page: the list, the search, open rows, the dialog, the address.
 import { useEffect, useLayoutEffect, useReducer, useRef, useState, useSyncExternalStore } from 'react';
 import { Refused, type App, type AppId, type Problem, type ReleaseRequest, type Run, type Snapshot, type Source, type Version } from '../contract.ts';
-import { planList, returnedItems, splitByTarget, versionLabel } from '../model.ts';
+import { planList, provesNoRun, returnedItems, SHOWS_UP_MS, splitByTarget, versionLabel } from '../model.ts';
 import { AppPage } from './AppPage.tsx';
 import { AskDialog } from './AskDialog.tsx';
 import { BoardContext, type BoardView, type Page, type Question } from './context.ts';
@@ -73,8 +73,10 @@ function useFocusKept() {
 /** A start that was accepted. Its run may show up later, and sometimes without an id to know it by. */
 interface Started { id: string | null; url: string | null; apps: AppId[]; known: Set<string>; at: number }
 const isRunOf = (s: Started, run: Run) => (s.id ? run.id === s.id : !s.known.has(run.id) && run.items.some((i) => s.apps.includes(i.app)));
-/** So long an app stays busy without a visible run. After that a person can clear it, because the run may never show up. */
-const SHOWS_UP_MS = 120_000;
+const isVisible = (s: Started, { runs }: Snapshot) => runs.some((r) => isRunOf(s, r));
+/** One app of a start whose answer was lost. It is held until a read or the person settles what became of it. */
+interface Lost extends Started { app: AppId; to: Version }
+const isHeldBy = (s: Lost, snapshot: Snapshot) => !isVisible(s, snapshot) && !provesNoRun(snapshot, s);
 
 export function Board({ source }: { source: Source }) {
   const snapshot = useSyncExternalStore(source.subscribe, source.getSnapshot);
@@ -91,6 +93,7 @@ export function Board({ source }: { source: Source }) {
   const [sending, setSending] = useState(false);
   const [seen, setSeen] = useState(new Set<string>());
   const [started, setStarted] = useState<Started[]>([]);
+  const [lost, setLost] = useState<Lost[]>([]);
   const [said, say] = useState('');
   const [toast, setToast] = useState({ text: '', bad: false, on: false });
   const [arrived, setArrived] = useState<AppId | null>(null);
@@ -125,10 +128,14 @@ export function Board({ source }: { source: Source }) {
     if (!snapshot) return;
     const old = before.current;
     before.current = snapshot;
-    const fresh = snapshot.runs.filter((r) => !seen.has(r.id) && (r.status === 'running' || started.some((s) => isRunOf(s, r))));
+    const fresh = snapshot.runs.filter((r) => !seen.has(r.id) && (r.status === 'running' || [...started, ...lost].some((s) => isRunOf(s, r))));
     if (fresh.length) setSeen(new Set([...seen, ...fresh.map((r) => r.id)]));
-    const hidden = started.filter((s) => !snapshot.runs.some((r) => isRunOf(s, r)));
+    const hidden = started.filter((s) => !isVisible(s, snapshot));
     if (hidden.length < started.length) setStarted(hidden);
+    const unsettled = lost.filter((s) => isHeldBy(s, snapshot));
+    if (unsettled.length < lost.length) setLost(unsettled);
+    const ran = lost.filter((s) => isVisible(s, snapshot)).map((s) => s.app);
+    if (ran.length) setList((now) => new Map([...now].filter(([id]) => !ran.includes(id)))); // it went out after all
     const ours = snapshot.runs.filter((r) => seen.has(r.id) || fresh.includes(r));
 
     for (const run of ours.filter((r) => r.status !== 'running' && !returned.current.has(r.id))) {
@@ -165,7 +172,7 @@ export function Board({ source }: { source: Source }) {
       }
     }
     if (news.length) say(news.join('. '));
-  }, [snapshot, seen, started]);
+  }, [snapshot, seen, started, lost]);
   useFocusKept();
 
   const main = (inside: React.ReactNode) => (
@@ -192,28 +199,40 @@ export function Board({ source }: { source: Source }) {
     }
     return null;
   };
-  const sent = started.filter((s) => !snapshot.runs.some((r) => isRunOf(s, r)));
+  const sent = started.filter((s) => !isVisible(s, snapshot));
   const isSent = (id: AppId) => sent.some((s) => s.apps.includes(id));
-  const busy = (a: App) => isSent(a.id) || current(a) !== null;
+  const held = lost.filter((s) => isHeldBy(s, snapshot));
+  const isHeld = (id: AppId) => held.some((s) => s.app === id);
+  const mayAsk = (a: App) => !isSent(a.id) && current(a) === null;
+  const busy = (a: App) => !mayAsk(a) || isHeld(a.id);
   const plan = planList(config, snapshot, list).filter((i) => !busy(i.app));
 
-  /** One call to the source. Never repeated: when no answer came back, it may have started. */
-  async function send(request: ReleaseRequest): Promise<Problem | null> {
+  /** One call to the source. Never repeated: when no answer came back, it may have started, and its apps are held.
+      `anyway`: the person confirmed that a held app may run twice. */
+  async function send(request: ReleaseRequest, anyway = false): Promise<Problem | null> {
     const apps = request.items.map((i) => i.app);
     const names = apps.map(nameOf).join(', ');
     const twice = apps.find((id) => calling.current.has(id) || isSent(id));
     if (twice) return { code: 'busy', text: `${nameOf(twice)} was sent a moment ago. Wait until its run shows up.`, app: twice };
+    const unsure = anyway ? undefined : apps.find(isHeld);
+    if (unsure) return { code: 'maybe-started', text: `An earlier start of ${nameOf(unsure)} got no answer. Confirm first that it may run twice.`, app: unsure };
     for (const id of apps) calling.current.add(id);
     const known = new Set(source.getSnapshot()!.runs.map((r) => r.id));
     try {
       const { runId, url } = await source.release(request);
       const start: Started = { id: runId, url, apps, known, at: Date.now() };
       setStarted((all) => [...all, start]);
+      setLost((all) => all.filter((s) => !apps.includes(s.app)));
       setList((now) => new Map([...now].filter(([id]) => !apps.includes(id)))); // also what a rollback has overtaken
       if (!source.getSnapshot()?.runs.some((r) => isRunOf(start, r))) say(`Sent: ${names}`);
       return null;
     } catch (e) {
-      return e instanceof Refused ? e.problem : { code: 'maybe-started', text: `No answer came back, so the release of ${names} may have started. Look in GitHub before you try again.` };
+      const problem: Problem = e instanceof Refused ? e.problem : { code: 'maybe-started', text: `No answer came back, so the release of ${names} may have started. Look in GitHub before you try again.` };
+      if (problem.code === 'maybe-started') {
+        const at = Date.now();
+        setLost((all) => [...all.filter((s) => !apps.includes(s.app)), ...request.items.map(({ app: id, to }) => ({ id: null, url: null, apps: [id], app: id, to, known, at }))]);
+      }
+      return problem;
     } finally {
       for (const id of apps) calling.current.delete(id);
     }
@@ -230,7 +249,7 @@ export function Board({ source }: { source: Source }) {
     const items = plan.map(({ app: { id }, from, to }) => ({ app: id, from, to }));
     const groups = snapshot!.can.orderAcrossTargets ? [items] : splitByTarget(config, items);
     const no: Problem[] = [];
-    setList((now) => new Map([...now].filter(([id]) => items.some((i) => i.app === id)))); // what could not go out now is not kept for later
+    setList((now) => new Map([...now].filter(([id]) => items.some((i) => i.app === id) || isHeld(id)))); // what else could not go out now is not kept for later
     for (const [n, group] of groups.entries()) {
       // While an earlier call was open, a person may have taken an app out again.
       const still = n === 0 ? group : group.filter((i) => latest.current.get(i.app) === i.to);
@@ -243,8 +262,8 @@ export function Board({ source }: { source: Source }) {
   }
 
   const view: BoardView = {
-    snapshot, config, last: config.environments.at(-1)!, list, plan, setList, current, busy,
-    mayGoBack: (a) => !busy(a) || (snapshot.can.rollbackWhileRunning && !isSent(a.id)),
+    snapshot, config, last: config.environments.at(-1)!, list, plan, setList, current, busy, mayAsk, held: (a) => isHeld(a.id),
+    mayGoBack: (a) => mayAsk(a) || (snapshot.can.rollbackWhileRunning && !isSent(a.id)),
     label: (id, version) => versionLabel(snapshot, id, version),
     gap: (a, env) => snapshot.gaps.find((g) => g.app === a.id && g.env === env && g.what === 'version')?.text,
     choose: (a, version) => {
@@ -272,8 +291,9 @@ export function Board({ source }: { source: Source }) {
               : page === 'deployments' ? <Deployments about={about} setAbout={setAbout} />
                 : <Dashboard find={find} setFind={setFind} open={open} toggle={(id) => setOpen((now) => { const next = new Set(now); if (!next.delete(id)) next.add(id); return next; })} />}
           </div>
-          <ReleaseList runs={snapshot.runs.filter((r) => seen.has(r.id) || started.some((s) => isRunOf(s, r)))} sent={sent} refusals={refusals} inOrder={inOrder} setInOrder={setInOrder}
+          <ReleaseList runs={snapshot.runs.filter((r) => seen.has(r.id) || started.some((s) => isRunOf(s, r)))} sent={sent} held={held} refusals={refusals} inOrder={inOrder} setInOrder={setInOrder}
             open={sheet} setOpen={setSheet} sending={sending} approve={() => void approve()} say={say}
+            allow={(id) => { setLost((all) => all.filter((s) => s.app !== id)); say(`${nameOf(id)} can be released again`); }}
             clear={sent.some((s) => Date.now() - s.at < SHOWS_UP_MS) ? null : () => { setSeen(new Set()); setStarted([]); setRefusals([]); setSheet(false); }} />
         </>,
       )}

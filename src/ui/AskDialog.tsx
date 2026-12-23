@@ -4,22 +4,24 @@ import type { Problem, ReleaseRequest } from '../contract.ts';
 import { deployMode, earlierVersions, releaseAction, releasesBetween } from '../model.ts';
 import { useBoard, type Question } from './context.ts';
 import { Arrow } from './marks.tsx';
-import { NOT_CHECKED, plural, uncheckedMigrations, Ver, What } from './parts.tsx';
+import { LookInGitHub, NOT_CHECKED, plural, uncheckedMigrations, Ver, What } from './parts.tsx';
 
 interface Props {
   question: Question;
   /** Null when it started, otherwise why not. */
-  send: (request: ReleaseRequest) => Promise<Problem | null>;
+  send: (request: ReleaseRequest, anyway: boolean) => Promise<Problem | null>;
   close: () => void;
   /** For a refusal that arrives after the dialog was closed. */
   refuse: (problem: Problem) => void;
 }
 
 export function AskDialog({ question: { app, from, to, pick }, send, close, refuse }: Props) {
-  const { config, snapshot, last, label } = useBoard();
+  const { config, snapshot, last, label, held } = useBoard();
   const [version, setVersion] = useState(to);
   const [block, setBlock] = useState(true);
   const [why, setWhy] = useState('');
+  /** For an app whose last start got no answer. */
+  const [sure, setSure] = useState(false);
   const [sending, setSending] = useState(false);
   const [problem, setProblem] = useState<Problem | null>(null);
   const dialog = useRef<HTMLDialogElement>(null);
@@ -48,7 +50,8 @@ export function AskDialog({ question: { app, from, to, pick }, send, close, refu
     if (sending) return;
     setSending(true);
     setProblem(null);
-    const no = await send({ items: [{ app: app.id, from, to: version }], inOrder: false, block: mayBlock && block ? why.trim() || 'Rolled back' : null });
+    const no = await send({ items: [{ app: app.id, from, to: version }], inOrder: false, block: mayBlock && block ? why.trim() || 'Rolled back' : null }, sure);
+    setSure(false); // a confirmation is for one start
     if (no && !dialog.current?.open) refuse(no);
     setSending(false);
     if (no) setProblem(no); else dialog.current?.close();
@@ -80,6 +83,10 @@ export function AskDialog({ question: { app, from, to, pick }, send, close, refu
         ) : null}
         {sync ? <p className="advice warn">Changes made by hand in the cluster will be lost.</p> : null}
         <p className="sub">Only {app.name} changes. Other apps stay on their versions.</p>
+        {held(app) ? (
+          <div className="block advice warn"><p><LookInGitHub app={app} />.</p>
+            <label><input type="checkbox" required checked={sure} onChange={(e) => setSure(e.target.checked)} />Start this anyway. An earlier start of {app.name} got no answer: both may run, and the one that writes last decides what runs on {last.name}.</label></div>
+        ) : null}
         {problem ? <p className="advice warn" ref={answer} tabIndex={-1}>{problem.text}</p> : null}
         <div className="buttons"><button type="button" className="btn quiet" onClick={() => dialog.current!.close()}>Cancel</button>
           <button type="submit" disabled={sending} className={`btn ${back ? 'danger' : 'primary'}`}>{back ? `Roll back to ${next}` : sync ? `Sync ${next} again` : `Deploy ${next} again`}</button></div>

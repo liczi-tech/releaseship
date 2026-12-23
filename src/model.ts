@@ -1,6 +1,6 @@
 // Pure rules of the board: no DOM, no network, no clock. Covered by test/model.test.ts, rules.test.ts and config.test.ts.
 // Every app has a release cycle of its own: its versions, its deployments and its rollbacks touch no other app.
-import type { Abilities, App, AppId, BoardConfig, Deployment, EnvId, Gap, Mode, Place, Release, Run, Target, Version } from './contract.ts';
+import type { Abilities, App, AppId, BoardConfig, Deployment, EnvId, Gap, Mode, Place, Release, Run, Snapshot, Target, Version } from './contract.ts';
 
 /** What the rules need to know. A `Snapshot` has it, and so has the data of the demo. */
 export interface Facts {
@@ -231,6 +231,15 @@ export const splitByTarget = <I extends { app: AppId }>(config: BoardConfig, ite
 /** What a run did not start, to put it back into the list. */
 export const returnedItems = (run: Pick<Run, 'items'>): [AppId, Version][] =>
   run.items.flatMap(({ app, to, state }) => (state === 'not-started' && to !== null ? [[app, to]] : []));
+
+/** So long a new run may stay invisible in GitHub. */
+export const SHOWS_UP_MS = 120_000;
+/** Whether a read proves that a start without an answer never became a run. `known` are the runs from before the start. */
+export function provesNoRun({ readAt, gaps, runs }: Pick<Snapshot, 'readAt' | 'gaps' | 'runs'>, { at, known }: { at: number; known: Set<string> }): boolean {
+  if (!(Date.parse(readAt) >= at + SHOWS_UP_MS) || gaps.some((g) => g.what === 'runs')) return false;
+  // A run that does not name its apps yet can be this one.
+  return !runs.some((r) => !known.has(r.id) && r.items.length === 0 && (r.status === 'running' || r.status === 'unknown'));
+}
 
 /** What people read for a version: its label, else the short form of a commit, else the version itself. */
 export const versionLabel = (snapshot: { releases: Record<AppId, Pick<Release, 'version' | 'label'>[]> }, app: AppId, version: Version): string =>

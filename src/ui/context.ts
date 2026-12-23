@@ -23,7 +23,12 @@ export interface BoardView {
   unblock(app: App, version: Version): void;
   /** The app in a run that has not ended, waiting or running. */
   current(app: App): { run: Run; item: RunItem } | null;
+  /** Whether nothing of this app may be put into the list or sent from it: it is in a run, was just sent, or is held. */
   busy(app: App): boolean;
+  /** Whether a start of this app got no answer. It is not sent again before a read or the person settles it. */
+  held(app: App): boolean;
+  /** Whether the dialog may open. A held app may, because the dialog asks for a confirmation. */
+  mayAsk(app: App): boolean;
   /** Whether a rollback of this app may start now. */
   mayGoBack(app: App): boolean;
   label(app: AppId, version: Version): string;
