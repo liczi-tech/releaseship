@@ -547,7 +547,7 @@ test('asking: one unreadable repository is a gap, nothing readable at all is a p
   assert.equal(place(s)!.version, '1');
   assert.equal(gaps(s, 'version', 'catalog').length, 2);
   w.github.instead = () => new Response('', { status: 401 });
-  await assert.rejects(read(both), { name: 'Refused', message: /gh auth login/ });
+  await assert.rejects(read(both), { name: 'Refused', message: 'GitHub does not accept the login. Sign in again.' });
 });
 
 test('asking: a part of the versions that GitHub could not give is a gap', async () => {
@@ -573,6 +573,35 @@ test('asking: a part of the versions that GitHub could not give is a gap', async
   };
   const older = await read(w);
   assert.deepEqual([Object.keys(older.apps.checkout!), older.deployments], [['test'], []]);
+});
+
+// ---- the words of a gap
+test('gaps: the same gap begins with the same words for everybody, whatever the reason is', async () => {
+  const first = {
+    version: /^Version not readable: /, newest: /^New builds are not visible: /, history: /^Older versions are missing: /, result: /^No result for /,
+    changes: /^Changes unknown( for .+)?: /, migrations: /^Migrations are not checked( for .+)?: /, blocks: /^Blocked versions are not known for ".+": /, runs: /^$/,
+  };
+  const told = new Set<string>();
+  const check = (s: Snapshot) => { for (const { what, text } of s.gaps) { told.add(what); assert.match(text, first[what]); assert.doesNotMatch(text, /gh auth|: .*: .*: /); } };
+  check(await read(harborShop()));
+  // One person may not see the repository, for the next one GitHub refuses, is busy, or is down.
+  const reasons = new Set<string>();
+  for (const answer of [undefined, new Response('', { status: 401 }), new Response('', { status: 403 }), new Response('', { status: 429, headers: { 'retry-after': '60' } }), new Response('', { status: 500 })]) {
+    for (const part of [/Versions/, /Results/, /Blocked/, /Code/, /compare/, /Paths/]) {
+      const w = harborShop();
+      w.github.instead = (what, body) => (part.test(what) && !(what.endsWith('Versions') && body.variables.ref === 'refs/heads/main') ? answer?.clone() : undefined);
+      const s = await read(w);
+      check(s);
+      for (const text of gaps(s, 'version', 'website')) reasons.add(text);
+      for (const text of gaps(s, 'version', 'search')) reasons.add(text);
+    }
+  }
+  assert.ok(reasons.size > 4, 'the reasons differ');
+  const long = checkoutOnly({ paths: ['typo'], migrations: ['typo'] });
+  for (let i = 0; i < 31; i++) long.set('prod', long.build());
+  for (let i = 0; i < 501; i++) long.infra.commit();
+  check(await read(long));
+  assert.deepEqual([...told].sort(), ['blocks', 'changes', 'history', 'migrations', 'newest', 'result', 'version']);
 });
 
 // ---- the whole shop

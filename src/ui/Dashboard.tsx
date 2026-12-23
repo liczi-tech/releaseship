@@ -45,7 +45,7 @@ function EnvCell({ app, env, st }: { app: App; env: Environment; st: Status }) {
   if (now && now.item.state !== 'waiting') return <RunCell {...now} />;
   const { kind, name, tone } = healthOf(here);
   // The last column has more room, and names the gap when it is what stands in the way.
-  if (!here) return <Cell tone="words" mark={<Mark kind={kind} name={name} />} top={name} sub={st.kind === 'unknown' ? null : gap(app, env.id)} />;
+  if (!here) return <Cell tone="words" mark={<Mark kind={kind} name={name} />} top={(st.kind !== 'unknown' && gap(app, env.id)) || name} />;
   const version = here.version === null ? 'Not known' : <Ver app={app.id} v={here.version} />;
   if (now) return <Cell mark={<Mark kind="none" name="Waiting" />} top={version} sub="Waits for its turn" />;
   const mark = <Mark kind={kind} tone={kind === 'ok' && env.id === last.id && st.waiting ? 'before' : kind} name={name} />;

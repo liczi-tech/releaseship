@@ -165,9 +165,9 @@ test('an answer that makes no sense is a problem in our words, and the server go
   assert.doesNotMatch(text, /must_not_leak/);
 });
 
-test('the files that the hosted version reuses import nothing from Node', async () => {
+test('the files that the hosted version reuses import nothing from Node, and do not send anybody to gh', async () => {
   for (const file of ['server/api.ts', 'server/github.ts', 'server/read.ts', 'src/live/source.ts']) {
-    assert.doesNotMatch(await readFile(join(ROOT, file), 'utf8'), /node:|process\.|Buffer/, file);
+    assert.doesNotMatch(await readFile(join(ROOT, file), 'utf8'), /node:|process\.|Buffer|\bgh\b/, file);
   }
 });
 
@@ -256,6 +256,7 @@ test('the token is in no answer, header or output, whatever goes wrong', async (
     const board = await ask(port, '/api/board');
     assert.equal(board.status, status, way);
     if (code) assert.equal(JSON.parse(board.body).error.code, code, way);
+    if (way === 'login') assert.match(board.body, /Run: gh auth login\. Then start the server again\./); // this server does use gh
     const answers = [board];
     for (const [path, options] of [['/api/board?fresh=1'], ['/'], ['/nothing'], ['/../secret'], ['/%'], ['/api/nothing'], ['/api/board', { method: 'POST' }], ['/', { method: 'POST' }], ['/', { host: 'example.com' }], ['/api/board', { host: null }]] as [string, object?][]) answers.push(await ask(port, path, options));
     const gone = new Promise((done) => child.removeAllListeners('exit').on('close', done));

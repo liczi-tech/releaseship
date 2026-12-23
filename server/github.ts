@@ -20,14 +20,15 @@ function limited(headers: Headers): Refused {
   return refused('github-limit', `GitHub answers no more requests for now. Try again ${when}.`);
 }
 
-function failure({ status, headers }: Response): Refused {
-  if (status === 401) return refused('github-login', 'GitHub does not accept the login. Run: gh auth login. Then start the server again.');
+function failure({ status, headers }: Response, signIn: string): Refused {
+  if (status === 401) return refused('github-login', `GitHub does not accept the login. ${signIn}`);
   if ((status === 403 || status === 429) && (headers.has('retry-after') || headers.get('x-ratelimit-remaining') === '0')) return limited(headers);
   if (status === 403 || status === 404) return refused('github-refused', 'GitHub does not show this to your account, or it does not exist. Check the names in the configuration.');
   return down();
 }
 
-export function createGitHub({ token, fetch }: { token: string; fetch: typeof globalThis.fetch }): GitHub {
+/** `signIn` is what a person can do when the login is not accepted. It depends on where the token came from. */
+export function createGitHub({ token, fetch, signIn = 'Sign in again.' }: { token: string; fetch: typeof globalThis.fetch; signIn?: string }): GitHub {
   async function ask(method: string, path: string, body?: unknown): Promise<{ content: any; headers: Headers }> {
     try {
       const answer = await fetch(API + path, {
@@ -36,7 +37,7 @@ export function createGitHub({ token, fetch }: { token: string; fetch: typeof gl
         body: body === undefined ? null : JSON.stringify(body),
         signal: AbortSignal.timeout(20_000),
       });
-      if (!answer.ok) throw failure(answer);
+      if (!answer.ok) throw failure(answer, signIn);
       return { content: answer.status === 204 ? null : await answer.json(), headers: answer.headers };
     } catch (e) {
       throw e instanceof Refused ? e : down(); // the message of any other error could quote the request

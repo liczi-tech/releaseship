@@ -33,12 +33,12 @@ const RUN = 'https://github.com/harbor-shop/infra/actions/runs/1';
 test.describe('what is not known', () => {
   test('no place: "Version not readable" and the text of the gap', async ({ page }) => {
     await dashboard(page, 'no-place');
-    const text = 'GitHub has no file k8s/prod/checkout/kustomization.yaml.';
-    await expect(row(page, 'Checkout')).toContainText(`Version not readable${text}`);
+    const text = 'Version not readable: GitHub has no file k8s/prod/checkout/kustomization.yaml.';
+    await expect(row(page, 'Checkout')).toContainText(`Version not readable${text}`); // the cell, then the reason
     await expect(mark(row(page, 'Checkout'), 'Version not readable')).toBeVisible();
     await expect(pick(page, 'Checkout')).toHaveCount(0);
     await checkout(page, 'no-place');
-    await expect(stage(page, 'Production')).toContainText(`Version not readable, ${text}`);
+    await expect(stage(page, 'Production')).toHaveText(`ProductionNot known${text}`);
     await expect(main(page)).not.toContainText('Running now');
   });
 
@@ -256,8 +256,8 @@ test.describe('what is not known', () => {
 
   test('when nothing could be read yet: why, and a button to read again', async ({ page }) => {
     await dashboard(page, 'nothing');
-    await page.evaluate(() => window.script.problem({ code: 'github-login', text: 'GitHub refused the login. Run: gh auth login.' }));
-    await expect(main(page)).toContainText('GitHub refused the login. Run: gh auth login.');
+    await page.evaluate(() => window.script.problem({ code: 'github-login', text: 'GitHub does not accept the login. Sign in again.' }));
+    await expect(main(page)).toContainText('GitHub does not accept the login. Sign in again.');
     await page.getByRole('button', { name: 'Read again' }).click();
     expect(await page.evaluate(() => window.script.refreshed)).toBe(1);
   });

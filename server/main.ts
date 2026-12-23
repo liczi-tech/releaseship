@@ -32,7 +32,7 @@ const token = await promisify(execFile)('gh', ['auth', 'token', '--hostname', 'g
   stop(e.code === 'ENOENT' ? 'The GitHub CLI is missing. Install it from https://cli.github.com. Run: gh auth login' : 'You are not signed in to GitHub. Run: gh auth login'));
 if (!token) stop('You are not signed in to GitHub. Run: gh auth login');
 
-const server = await startServer({ config, github: createGitHub({ token, fetch }), folder: fileURLToPath(new URL('../dist/app/', import.meta.url)), port, dryRun: false, now: Date.now }).catch((e) =>
+const server = await startServer({ config, github: createGitHub({ token, fetch, signIn: 'Run: gh auth login. Then start the server again.' }), folder: fileURLToPath(new URL('../dist/app/', import.meta.url)), port, dryRun: false, now: Date.now }).catch((e) =>
   stop(e.code === 'EADDRINUSE' ? `Port ${port} is in use. Choose another one with --port.`
     : e.code === 'ENOENT' ? 'The page is not built. Run: npm run build' : `The server could not start on port ${port}. Choose another one with --port.`));
 const address = server.address();

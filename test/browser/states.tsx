@@ -51,7 +51,7 @@ const live = (): Snapshot => ({
 const checkout = (s: Snapshot) => s.config.apps[0]!;
 const ROWS: Record<string, (s: Snapshot) => void> = {
   live: () => {},
-  'no-place': (s) => { delete s.apps.checkout!.prod; s.gaps.push({ app: 'checkout', env: 'prod', what: 'version', text: 'GitHub has no file k8s/prod/checkout/kustomization.yaml.' }); },
+  'no-place': (s) => { delete s.apps.checkout!.prod; s.gaps.push({ app: 'checkout', env: 'prod', what: 'version', text: 'Version not readable: GitHub has no file k8s/prod/checkout/kustomization.yaml.' }); },
   unknown: (s) => { s.apps.checkout!.prod!.health = 'unknown'; },
   syncing: (s) => { s.apps.checkout!.prod = { version: V['2.8.1'], health: 'syncing', at: before(1) }; },
   'failed-unknown': (s) => { s.apps.checkout!.prod = { version: null, wanted: V['2.8.1'], health: 'unknown', at: before(5) }; },
@@ -70,7 +70,7 @@ const ROWS: Record<string, (s: Snapshot) => void> = {
   unconfirmed: (s) => { s.apps.checkout!.test!.health = 'unknown'; },
   'newest-unknown': (s) => {
     delete checkout(s).versions.test; checkout(s).gate = 'none'; delete s.apps.checkout!.test;
-    s.releases.checkout!.splice(0, 2); s.gaps.push({ app: 'checkout', env: null, what: 'newest', text: 'Builds are not listed.' });
+    s.releases.checkout!.splice(0, 2); s.gaps.push({ app: 'checkout', env: null, what: 'newest', text: 'New builds are not visible: this app has no environment before production.' });
   },
   running: (s) => { s.runs = [run({})]; },
   refused: (s) => { s.runs = [run({ status: 'refused', refusal: ['checkout: 2.8.1 is blocked.', 'Nothing was deployed.'], items: [item({ state: 'not-started' })] })]; },

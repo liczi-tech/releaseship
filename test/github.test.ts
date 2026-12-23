@@ -36,7 +36,9 @@ test('a request goes to api.github.com, with the login, the version and a time l
 
 test('errors: 401 is the login, 403 and 404 are refused, anything else is down', async () => {
   assert.equal((await problem(says(401))).code, 'github-login');
-  assert.match((await problem(says(401))).text, /gh auth login/);
+  assert.equal((await problem(says(401))).text, 'GitHub does not accept the login. Sign in again.');
+  const local = createGitHub({ token: TOKEN, fetch: async () => says(401)(), signIn: 'Run: gh auth login.' });
+  await assert.rejects(local.rest('GET', '/x'), { message: 'GitHub does not accept the login. Run: gh auth login.' }); // only who uses gh says so
   assert.equal((await problem(says(403))).code, 'github-refused');
   assert.equal((await problem(says(404))).code, 'github-refused');
   assert.equal((await problem(says(500))).code, 'github-down');

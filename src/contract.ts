@@ -71,7 +71,7 @@ export interface Run {
   refusal: string[];
   items: RunItem[];
 }
-/** Something the source could not find out. The board shows the text; the rules treat it as unknown. */
+/** Something the source could not find out. The board shows the text, which begins with the same words for the same `what`; the rules treat it as unknown. */
 export interface Gap {
   app: AppId | null; env: EnvId | null;
   what: 'version' | 'newest' | 'history' | 'result' | 'changes' | 'migrations' | 'blocks' | 'runs';

@@ -46,7 +46,7 @@ function Stage({ app, env, arrived }: { app: App; env: Environment; arrived: boo
       {run ? <RunMark item={run.item} /> : <Mark kind={kind} name={name} />}
       <div className="grow"><h2>{env.name}</h2><p className="version">{moving ? 'Deploying' : version}</p>
         {run ? <div className="sub">{run.item.to === null ? null : <>To <Ver app={app.id} v={run.item.to} />. </>}<Progress {...run} /></div>
-          : <p className={`sub ${tone}`}>{!here ? sentence([name, gap(app, env.id)])
+          : <p className={`sub ${tone}`}>{!here ? gap(app, env.id) ?? name
             : here.wanted ? <AfterFailure app={app.id} here={here} />
               : moving ? <>To {version}</>
                 : sentence([kind === 'drift' ? 'Healthy' : name, sync, ago(here.at)])}</p>}
