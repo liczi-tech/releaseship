@@ -1,6 +1,6 @@
 // Pure rules of the board: no DOM, no network. Everything here is covered by test/model.test.ts.
 // Every app has a release cycle of its own: its versions, its deployments and its rollbacks touch no other app.
-import type { Abilities, App, AppId, BoardConfig, Deployment, EnvId, Gap, Mode, Place, Release, Target, Version } from './contract.ts';
+import type { Abilities, App, AppId, BoardConfig, Deployment, EnvId, Gap, Mode, Place, Release, Run, Target, Version } from './contract.ts';
 import type { DemoDeployment, DemoState } from './demo/data.ts';
 
 /** What the rules need to know. A `Snapshot` has it, and so has the state of the demo. */
@@ -22,6 +22,7 @@ export const GATES: NonNullable<App['gate']>[] = ['healthy', 'none'];
 
 const isObject = (v: unknown): v is Record<string, any> => v !== null && typeof v === 'object' && !Array.isArray(v);
 const isText = (v: unknown): v is string => typeof v === 'string' && v.trim() !== '';
+const COMMIT = /^[0-9a-f]{40}$/;
 const REPO = /^[\w.-]+\/[\w.-]+$/;
 
 /** Every problem in a configuration, as readable sentences. An empty list means it is valid. */
@@ -200,23 +201,38 @@ export function planList<R extends Versioned>(config: BoardConfig, state: Facts 
   });
 }
 
-export type GithubStep = { repo: string; workflow: string; several: string; inOrder: boolean } | { repo: string; tag: string };
+export type GithubStep =
+  | { repo: string; workflow: string; branch: string; several: string; inOrder: boolean }
+  | { repo: string; tag: string }
+  | { repo: string; prefix: string; /** No tag is known for it, so a person has to choose the number. */ commit: string };
 
 /** The same approval done by hand in GitHub: one workflow run per `pin` target, one tag per `tag` app. The board adds nothing to it. */
 export function githubSteps(config: BoardConfig, items: Pick<PlanItem, 'app' | 'to'>[], inOrder: boolean): GithubStep[] {
-  const runs = new Map<string, { repo: string; workflow: string; list: string[] }>();
+  const runs = new Map<string, { repo: string; workflow: string; branch: string; list: string[] }>();
   const tags: GithubStep[] = [];
   for (const { app, to } of items) {
     const target = app.target ? config.targets[app.target] : undefined;
-    if (target?.type === 'tag') tags.push({ repo: target.repo, tag: `${target.prefix}${to}` });
+    if (target?.type === 'tag') tags.push(COMMIT.test(to) ? { repo: target.repo, prefix: target.prefix, commit: to } : { repo: target.repo, tag: `${target.prefix}${to}` });
     if (target?.type !== 'pin') continue;
-    const { repo, workflow } = target;
-    const run = runs.get(app.target!) ?? { repo, workflow, list: [] };
+    const { repo, workflow, branch = 'main' } = target;
+    const run = runs.get(app.target!) ?? { repo, workflow, branch, list: [] };
     runs.set(app.target!, run);
     run.list.push(`${app.id}@${to}`);
   }
   return [...[...runs.values()].map(({ list, ...where }) => ({ ...where, several: list.join(', '), inOrder: inOrder && list.length > 1 })), ...tags];
 }
+
+/** The items of a list by target, in list order. Only apps of one target can wait for each other. */
+export const splitByTarget = <I extends { app: AppId }>(config: BoardConfig, items: I[]): I[][] =>
+  [...Map.groupBy(items, (i) => config.apps.find((a) => a.id === i.app)?.target).values()];
+
+/** What a run did not start, to put it back into the list. */
+export const returnedItems = (run: Pick<Run, 'items'>): [AppId, Version][] =>
+  run.items.flatMap(({ app, to, state }) => (state === 'not-started' && to !== null ? [[app, to]] : []));
+
+/** What people read for a version: its label, else the short form of a commit, else the version itself. */
+export const versionLabel = (snapshot: { releases: Record<AppId, Pick<Release, 'version' | 'label'>[]> }, app: AppId, version: Version): string =>
+  snapshot.releases[app]?.find((r) => r.version === version)?.label ?? (COMMIT.test(version) ? version.slice(0, 7) : version);
 
 /** Moves one app in the list to just before another one, or to the end when `before` is null. */
 export function moveBefore(list: Map<AppId, Version>, id: AppId, before: AppId | null): Map<AppId, Version> {

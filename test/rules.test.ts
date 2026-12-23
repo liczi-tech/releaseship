@@ -1,8 +1,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import type { App, Snapshot } from '../src/contract.ts';
+import type { App, BoardConfig, RunItem } from '../src/contract.ts';
 import { config, state, type DemoState } from '../src/demo/data.ts';
-import { appStatus, earlierVersions, finishDeployment, planList, releaseAction, type Facts } from '../src/model.ts';
+import { appStatus, earlierVersions, finishDeployment, githubSteps, planList, releaseAction, returnedItems, splitByTarget, versionLabel, type Facts } from '../src/model.ts';
 
 // Checkout: 2.8.1 on test, 2.6.0 on production, and 2.4.0 was there before it.
 const app = (id: string): App => config.apps.find((a) => a.id === id)!;
@@ -127,4 +127,37 @@ test('no test environment: "up to date" only when the source can see new builds'
 test('a failure on production is named even when the version on test is not known', () => {
   const s = facts((x) => { Object.assign(x.apps.checkout!.prod!, { version: null, wanted: '2.8.1', health: 'unknown' }); delete x.apps.checkout!.test; });
   assert.deepEqual(status(s), { kind: 'failed', to: '2.8.1' });
+});
+
+test('a list is split by target, in the order of the list', () => {
+  const items = ['checkout', 'website', 'catalog'].map((id) => ({ app: id, from: '1', to: '2' }));
+  assert.deepEqual(splitByTarget(config, items).map((group) => group.map((i) => i.app)), [['checkout', 'catalog'], ['website']]);
+  assert.deepEqual(splitByTarget(config, items.slice(2)), [[{ app: 'catalog', from: '1', to: '2' }]]);
+  assert.deepEqual(splitByTarget(config, []), []);
+});
+
+test('what a run did not start goes back to the list, in order', () => {
+  const item = (app: string, to: string | null, state: RunItem['state']): RunItem => ({ app, from: '1', to, mode: 'deploy', state, phase: null, url: null });
+  const items = [item('catalog', '1.14.1', 'done'), item('checkout', '2.8.1', 'failed'), item('website', '2.8.0', 'not-started'), item('reports', null, 'not-started'), item('storefront', '6.3.1', 'not-started'), item('search', '1.6.0', 'unknown')];
+  assert.deepEqual(returnedItems({ items }), [['website', '2.8.0'], ['storefront', '6.3.1']]); // nobody knows which version of Reports
+});
+
+test('a version is shown by its label, a commit without one by 7 characters', () => {
+  const commit = '9f31c2e0a41d7f3c08e5f717ac9d26d0f7aa3be1';
+  const releases = { releases: { checkout: [{ version: commit, label: '2.8.1' }] } };
+  assert.equal(versionLabel(releases, 'checkout', commit), '2.8.1');
+  assert.equal(versionLabel(releases, 'catalog', commit), '9f31c2e');
+  assert.equal(versionLabel(releases, 'checkout', '0.4.0'), '0.4.0');
+});
+
+test('steps by hand name the branch of the workflow', () => {
+  const other: BoardConfig = structuredClone(config);
+  Object.assign(other.targets.cluster!, { branch: 'release' });
+  assert.deepEqual(githubSteps(other, [{ app: app('checkout'), to: '2.8.1' }], false), [{ repo: 'harbor-shop/infra', workflow: 'promote.yml', branch: 'release', several: 'checkout@2.8.1', inOrder: false }]);
+});
+
+test('steps by hand never invent a tag for a commit, and leave out an app that goes out another way', () => {
+  const commit = '9f31c2e0a41d7f3c08e5f717ac9d26d0f7aa3be1';
+  assert.deepEqual(githubSteps(config, [{ app: app('website'), to: commit }], false), [{ repo: 'harbor-shop/website', prefix: 'v', commit }]);
+  assert.deepEqual(githubSteps(config, [{ app: { ...app('checkout'), target: null }, to: '2.8.1' }], false), []);
 });

@@ -157,7 +157,7 @@ test('the plan follows the order of the list, and moving an app keeps the versio
 
 test('whatever the board approves can also be done in GitHub: one run per target, or one tag', () => {
   const steps = (list, inOrder) => githubSteps(config, planList(config, state, new Map(list)), inOrder);
-  const promote = { repo: 'harbor-shop/infra', workflow: 'promote.yml' };
+  const promote = { repo: 'harbor-shop/infra', workflow: 'promote.yml', branch: 'main' };
   assert.deepEqual(steps([['catalog', '1.14.1'], ['checkout', '2.8.1']], true), [{ ...promote, several: 'catalog@1.14.1, checkout@2.8.1', inOrder: true }]);
   assert.deepEqual(steps([['checkout', '2.8.1']], true), [{ ...promote, several: 'checkout@2.8.1', inOrder: false }]);
   assert.deepEqual(steps([['checkout', '2.8.1'], ['website', '2.8.0']], false), [{ ...promote, several: 'checkout@2.8.1', inOrder: false }, { repo: 'harbor-shop/website', tag: 'v2.8.0' }]);
