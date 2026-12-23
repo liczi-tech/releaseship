@@ -1,6 +1,6 @@
 // Pure rules of the board: no DOM, no network. Everything here is covered by test/model.test.ts.
 // Every app has a release cycle of its own: its versions, its deployments and its rollbacks touch no other app.
-import type { Abilities, App, AppId, BoardConfig, Deployment, EnvId, Mode, Place, Release, Target, Version } from './contract.ts';
+import type { Abilities, App, AppId, BoardConfig, Deployment, EnvId, Gap, Mode, Place, Release, Target, Version } from './contract.ts';
 import type { DemoDeployment, DemoState } from './demo/data.ts';
 
 /** What the rules need to know. A `Snapshot` has it, and so has the state of the demo. */
@@ -11,10 +11,11 @@ export interface Facts {
   blocked: Record<string, string>;
   /** Missing: every kind of target can be started. */
   can?: Pick<Abilities, 'targets'>;
+  gaps?: Pick<Gap, 'app' | 'what'>[];
 }
 export type Why = 'unknown' | 'never-ran' | 'blocked' | 'current' | 'not-tested' | 'unhealthy' | 'unconfirmed' | 'by-hand';
 export interface Verdict { action: Mode | null; why?: Why; /** Nobody recorded whether this version ran. */ unsure?: true }
-export interface Status { kind: 'not-shipped' | 'failed' | 'drift' | 'same' | 'ready' | Why; to?: Version; waiting?: number; direct?: boolean }
+export interface Status { kind: 'not-shipped' | 'failed' | 'drift' | 'same' | 'newest-unknown' | 'ready' | Why; to?: Version; waiting?: number; direct?: boolean }
 
 export const TARGET_TYPES: Target['type'][] = ['pin', 'tag'];
 export const GATES: NonNullable<App['gate']>[] = ['healthy', 'none'];
@@ -157,7 +158,10 @@ export function appStatus(config: BoardConfig, app: App, state: Facts): Status {
   if (here.wanted) return { kind: 'failed', to: here.wanted };
   const mode = deployMode(state.releases[app.id], here.version, next);
   if (mode === null) return { kind: 'unknown' };
-  if (mode !== 'deploy') return { kind: here.sync === 'out' ? 'drift' : 'same' };
+  if (mode !== 'deploy') {
+    if (here.sync === 'out') return { kind: 'drift' };
+    return { kind: !gate && state.gaps?.some((g) => g.app === app.id && g.what === 'newest') ? 'newest-unknown' : 'same' };
+  }
   const { action, why } = releaseAction(config, app, state, next);
   return { kind: action ? 'ready' : why ?? 'unknown', to: next, waiting: releasesBetween(state.releases[app.id] ?? [], here.version, next)?.length, direct: gate === null };
 }

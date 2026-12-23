@@ -116,3 +116,10 @@ test('by hand: after a failure neither the way back nor another try is offered',
   assert.deepEqual(act('2.8.1', s, shown), { action: null, why: 'current' });
   assert.deepEqual(status(s, shown), { kind: 'failed', to: '2.8.1' });
 });
+
+test('no test environment: "up to date" only when the source can see new builds', () => {
+  const newest = (id: string) => facts((s) => { s.apps.reports!.prod!.version = '0.8.1'; s.gaps = [{ app: id, what: 'newest' }, { app: 'reports', what: 'history' }]; });
+  assert.equal(status(newest('reports'), app('reports')).kind, 'newest-unknown');
+  assert.equal(status(newest('checkout'), app('reports')).kind, 'same');
+  assert.equal(status(facts((s) => { s.gaps = [{ app: 'reports', what: 'newest' }]; }), app('reports')).kind, 'ready');
+});
