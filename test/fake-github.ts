@@ -34,25 +34,37 @@ export class FakeRepo {
     const commit = this.commits.get(oid)!;
     commit.statuses.push({ context, state, createdAt: createdAt ?? iso(Date.parse(commit.at) + 300_000) });
   }
+  /** At most this many commits in one answer, so that a test reaches the end of one with a short history. */
+  page = 100;
+  #contents = new Map<string, string>();
+  /** What a commit has below a path. */
+  #content(oid: string, path: string): string {
+    const key = `${oid} ${path}`;
+    if (!this.#contents.has(key)) this.#contents.set(key, JSON.stringify(Object.entries(this.commits.get(oid)?.files ?? {}).filter(([file]) => inside(path, file)).sort()));
+    return this.#contents.get(key)!;
+  }
   /**
-   * A commit and everything before it, newest first. With a path only what changed it, and as Git does it: where a parent
-   * has the same content, only that parent is followed. So a commit can be missing although it is in the history.
+   * A commit and everything before it, in the order of `git log`: always the newest of those whose child was shown, and of
+   * equal ones the first that was found. With a path only what changed it, and as Git does it: where a parent has the
+   * same content, only that parent is followed. So a commit can be missing although it is in the history.
    */
   log(oid: string, path?: string): FakeCommit[] {
-    const content = (c: FakeCommit | undefined) => JSON.stringify(Object.entries(c?.files ?? {}).filter(([file]) => inside(path!, file)).sort());
-    const seen = new Set<string>();
     const found: FakeCommit[] = [];
-    const todo = [oid];
-    for (let next; (next = todo.pop());) {
-      const commit = this.commits.get(next);
-      if (!commit || seen.has(next)) continue;
-      seen.add(next);
-      const same = path === undefined ? undefined : commit.parents.find((parent) => content(this.commits.get(parent)) === content(commit));
-      if (same) { todo.push(same); continue; }
-      todo.push(...commit.parents);
-      if (path === undefined || commit.parents.length || content(commit) !== '[]') found.push(commit);
+    const seen = new Set([oid]);
+    const todo = [this.commits.get(oid)!];
+    for (let commit; (commit = todo.shift());) {
+      const mine = commit.oid;
+      const same = path === undefined ? undefined : commit.parents.find((parent) => this.#content(parent, path) === this.#content(mine, path));
+      if (!same && (path === undefined || commit.parents.length || this.#content(mine, path) !== '[]')) found.push(commit);
+      for (const parent of same ? [same] : commit.parents) {
+        const next = this.commits.get(parent);
+        if (!next || seen.has(parent)) continue;
+        seen.add(parent);
+        const older = todo.findIndex((c) => c.at < next.at);
+        todo.splice(older < 0 ? todo.length : older, 0, next);
+      }
     }
-    return found.sort((a, b) => b.at.localeCompare(a.at));
+    return found;
   }
 }
 const iso = (time: number) => new Date(time).toISOString().replace('.000Z', 'Z');
@@ -129,21 +141,28 @@ function run(root: Node, main: Selection[]) {
 /** At the end of a file: GitHub says that it gave only a part. */
 export const TOO_LONG = '# and so on\n';
 const blob = (text: string): Node => ({ __typename: 'Blob', text, isTruncated: text.endsWith(TOO_LONG) });
+/** GitHub cuts a long first line, and the rest of it begins the body. */
+function split(message: string): { messageHeadline: string; messageBody: string } {
+  const [first = '', ...rest] = message.split('\n');
+  const body = rest.join('\n').trim();
+  return first.length > 72 ? { messageHeadline: `${first.slice(0, 69)}…`, messageBody: `…${first.slice(69)}\n\n${body}`.trim() } : { messageHeadline: first, messageBody: body };
+}
 function commitNode(repo: FakeRepo, c: FakeCommit): Node {
   return {
-    __typename: 'Commit', oid: c.oid, committedDate: c.at, messageHeadline: c.message.split('\n')[0], messageBody: c.message.split('\n').slice(1).join('\n').trim(),
+    __typename: 'Commit', oid: c.oid, committedDate: c.at, message: c.message, ...split(c.message),
     author: { __typename: 'GitActor', name: c.by, user: c.login && { __typename: 'User', login: c.login } },
-    parents: ({ first }: { first: number }) => ({ __typename: 'Commits', nodes: c.parents.slice(0, first).map((oid) => ({ __typename: 'Commit', oid })) }),
+    parents: ({ first }: { first: number }) => ({ __typename: 'Commits', totalCount: c.parents.length, nodes: c.parents.slice(0, first).map((oid) => ({ __typename: 'Commit', oid })) }),
     status: c.statuses.length === 0 ? null : { __typename: 'Status', contexts: [...Map.groupBy(c.statuses, (s) => s.context).values()].map((s) => ({ __typename: 'StatusContext', ...s.at(-1)! })) },
     file: ({ path }: { path: string }) => {
       if (!(path in c.files)) throw new NotFound(`Could not resolve file for path '${path}'.`);
       return { __typename: 'TreeEntry', object: blob(c.files[path]!) };
     },
-    history: ({ first, after, path }: { first: number; after?: string; path?: string }) => {
-      if (first > 100) throw new Error('GraphQL: at most 100');
+    history: ({ first, after, path }: { first?: number; after?: string; path?: string }) => {
+      if (first! > 100) throw new Error('GraphQL: at most 100');
       const all = repo.log(c.oid, path);
       const from = after ? Number(after) : 0;
-      return { __typename: 'History', nodes: all.slice(from, from + first).map((x) => commitNode(repo, x)), pageInfo: { __typename: 'PageInfo', hasNextPage: all.length > from + first, endCursor: String(from + first) } };
+      const to = from + Math.min(first ?? 0, repo.page);
+      return { __typename: 'History', totalCount: all.length, nodes: all.slice(from, to).map((x) => commitNode(repo, x)), pageInfo: { __typename: 'PageInfo', hasNextPage: all.length > to, endCursor: String(to) } };
     },
   };
 }
@@ -266,8 +285,9 @@ export class FakeGitHub {
     const repo = repoOf(name ?? '');
     if (!repo?.commits.has(older!) || !repo.commits.has(newer!)) return Response.json({ message: 'Not Found' }, { status: 404 });
     const [a, b] = [repo.log(older!), repo.log(newer!)];
-    const ahead = b.filter((c) => !a.includes(c)).reverse();
-    const behind = a.filter((c) => !b.includes(c)).length;
+    const [inA, inB] = [new Set(a), new Set(b)];
+    const ahead = b.filter((c) => !inA.has(c)).reverse();
+    const behind = a.filter((c) => !inB.has(c)).length;
     return Response.json({
       status: ahead.length ? (behind ? 'diverged' : 'ahead') : behind ? 'behind' : 'identical', ahead_by: ahead.length, behind_by: behind, total_commits: ahead.length,
       commits: ahead.slice(0, Number(url.searchParams.get('per_page') ?? 30)).map((c) => ({ sha: c.oid, parents: c.parents.map((sha) => ({ sha })), author: c.login && { login: c.login }, commit: { message: c.message, author: { name: c.by, date: c.at }, committer: { name: 'GitHub', date: c.at } } })),
