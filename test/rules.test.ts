@@ -40,3 +40,12 @@ test('bug: test has { version: null, wanted: 2.8.1, health: unknown }, so 2.8.1 
 test('gate: a version that failed on test is refused, whatever still runs there is healthy', () => {
   assert.deepEqual(act('2.8.1', onTest({ version: '2.8.0', wanted: '2.8.1', health: 'healthy' })), { action: null, why: 'unhealthy' });
 });
+
+test('gate: no result on test yet is not the same as unhealthy, and not releasable', () => {
+  for (const health of ['unknown', 'syncing'] as const) {
+    const s = onTest({ version: '2.8.1', health });
+    assert.deepEqual(act('2.8.1', s), { action: null, why: 'unconfirmed' }, health);
+    assert.deepEqual(status(s), { kind: 'unconfirmed', to: '2.8.1', waiting: 4, direct: false }, health);
+  }
+  assert.deepEqual(act('2.8.1', onTest({ version: '2.8.1', health: 'degraded' })), { action: null, why: 'unhealthy' });
+});

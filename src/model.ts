@@ -10,7 +10,7 @@ export interface Facts {
   deployments: Pick<Deployment, 'app' | 'from' | 'to' | 'status'>[];
   blocked: Record<string, string>;
 }
-export type Why = 'unknown' | 'never-ran' | 'blocked' | 'current' | 'not-tested' | 'unhealthy';
+export type Why = 'unknown' | 'never-ran' | 'blocked' | 'current' | 'not-tested' | 'unhealthy' | 'unconfirmed';
 export interface Verdict { action: Mode | null; why?: Why }
 export interface Status { kind: 'not-shipped' | 'failed' | 'drift' | 'same' | 'ready' | Why; to?: Version; waiting?: number; direct?: boolean }
 
@@ -113,7 +113,10 @@ export function releaseAction(config: BoardConfig, app: App, state: Facts, versi
     const ahead = there ? deployMode(state.releases[app.id], wanted(there), version) : null;
     if (!there || ahead === null) return { action: null, why: 'unknown' };
     if (ahead === 'deploy') return { action: null, why: 'not-tested' };
-    if (ahead === 'redeploy' && (there.wanted || there.health !== 'healthy')) return { action: null, why: 'unhealthy' };
+    if (ahead === 'redeploy') {
+      if (there.wanted || there.health === 'degraded') return { action: null, why: 'unhealthy' };
+      if (there.health !== 'healthy') return { action: null, why: 'unconfirmed' };
+    }
   }
   return { action: 'deploy' };
 }
