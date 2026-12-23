@@ -23,13 +23,24 @@ test('the schema and the contract name the same fields, and the same ones are re
     assert.deepEqual(list.filter(([, need]) => need === 'required').map(([f]) => f).sort(), [...part.required].sort(), `${name}, required`);
   };
   const [pin, tag] = ['pin', 'tag'].map((type) => schema.$defs.target.oneOf.find((t: any) => t.properties.type.const === type));
-  same('board', fields<BoardConfig>({ version: 'required', title: 'required', environments: 'required', targets: 'required', apps: 'required' }), schema);
+  same('board', fields<BoardConfig>({ version: 'required', title: 'required', environments: 'required', targets: 'required', apps: 'required', dryRun: 'optional' }), schema);
   same('pin', fields<Pin>({ type: 'required', repo: 'required', workflow: 'required', branch: 'optional', blocked: 'optional' }), pin);
   same('tag', fields<Tag>({ type: 'required', repo: 'required', prefix: 'required' }), tag);
   same('version file', fields<VersionFile>({ repo: 'required', file: 'required', image: 'required', branch: 'optional' }), schema.$defs.source);
   same('app', fields<App>({ id: 'required', name: 'required', group: 'optional', repo: 'required', paths: 'optional', migrations: 'optional', target: 'optional', gate: 'optional', versions: 'required' }), schema.$defs.app);
   assert.deepEqual(schema.$defs.app.properties.target.type, ['string', 'null']);
   assert.equal(schema.properties.targets.minProperties, undefined);
+});
+
+test('a trial: only true, false or nothing at all, and a typing mistake never turns it into a release', () => {
+  const said = (more: object) => errors((c) => { Object.assign(c, more); });
+  for (const dryRun of [true, false, undefined]) assert.deepEqual(said({ dryRun }), []);
+  for (const dryRun of [null, 'true', 1, 0, '', {}]) assert.deepEqual(said({ dryRun }), ['dryRun must be true or false.'], JSON.stringify(dryRun));
+  assert.deepEqual(said({ dryrun: true }), ['"dryrun" is not a field of this file.']);
+  assert.deepEqual(said({ dryRun: true, 'dry-run': false, $schema: 'x' }), ['"dry-run" is not a field of this file.']);
+  assert.ok(validateConfig(JSON.parse('{"__proto__": {"dryRun": true}}')).includes('"__proto__" is not a field of this file.'));
+  const schema = JSON.parse(readFileSync(new URL('../schema/releaseship.schema.json', import.meta.url), 'utf8'));
+  assert.deepEqual([schema.properties.dryRun.type, schema.additionalProperties], ['boolean', false]);
 });
 
 test('an app with "target": null is valid, and a board where no app needs a target too', () => {

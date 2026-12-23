@@ -21,6 +21,11 @@
       "type": "string",
       "minLength": 1
     },
+    "dryRun": {
+      "type": "boolean",
+      "default": false,
+      "description": "true: a trial. The workflow only shows its plan, and nothing is deployed."
+    },
     "environments": {
       "type": "array",
       "minItems": 2,

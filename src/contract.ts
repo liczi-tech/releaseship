@@ -21,6 +21,8 @@ export interface App {
 }
 export interface BoardConfig {
   version: 1; title: string; environments: { id: EnvId; name: string }[]; targets: Record<string, Target>; apps: App[];
+  /** A trial: the workflow only shows its plan, and nothing is deployed. */
+  dryRun?: boolean;
 }
 
 // ---- what the board shows

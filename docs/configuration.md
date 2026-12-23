@@ -33,6 +33,9 @@ Add `"$schema"` and your editor checks it while you type:
 | `environments` | in promotion order; the last one is production |
 | `targets` | how things get to production, by name; `{}` when no app needs one |
 | `apps` | one entry per row of the board |
+| `dryRun` | optional. `true` is a trial: every start sends `dry_run`, so the workflow only shows its plan, and every page says "Trial: nothing is deployed" |
+
+Any other field here is an error. Otherwise a typing mistake such as `"dryrun"` would turn a trial into a release.
 
 ## Targets
 

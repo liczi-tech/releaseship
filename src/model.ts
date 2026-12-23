@@ -28,6 +28,7 @@ const COMMIT = /^[0-9a-f]{40}$/;
 // These become parts of addresses at GitHub. `fetch` resolves "..", so a name with it could call another repository.
 const REPO = /^[A-Za-z0-9][\w.-]*\/(?!\.{1,2}$)[\w.-]+$/;
 const WORKFLOW = /^[A-Za-z0-9._-]+\.ya?ml$/;
+const FIELDS = ['$schema', 'version', 'title', 'environments', 'targets', 'apps', 'dryRun'];
 const BRANCH = /^(?!.*\.\.)[^:\s\x00-\x1f\x7f]+$/;
 
 export const isRepo = (v: unknown): v is string => typeof v === 'string' && REPO.test(v);
@@ -39,6 +40,9 @@ export function validateConfig(config: unknown): string[] {
   const errors: string[] = [];
   if (config.version !== 1) errors.push('version must be 1.');
   if (!isText(config.title)) errors.push('title is missing.');
+  // "dryrun" must not turn a trial into a release.
+  for (const field of Object.keys(config)) if (!FIELDS.includes(field)) errors.push(`"${field}" is not a field of this file.`);
+  if (config.dryRun !== undefined && typeof config.dryRun !== 'boolean') errors.push('dryRun must be true or false.');
 
   const envs: any[] = Array.isArray(config.environments) ? config.environments : [];
   if (envs.length < 2) errors.push('environments needs at least two entries, in promotion order.');
