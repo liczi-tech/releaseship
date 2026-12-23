@@ -1,0 +1,738 @@
+// What the board says when something is not known, one test per row of the table in docs/tasks/02-react-board.md, and
+// what it does with answers that the demo never gives. The states come from states.tsx, on a dev server of its own.
+import { test as base, expect, type Locator, type Page } from '@playwright/test';
+import type { ReleaseRequest } from '../../src/contract.ts';
+
+const test = base.extend<{ quiet: void }>({
+  quiet: [async ({ page }, use) => {
+    const said: string[] = [];
+    page.on('console', (m) => { if (['error', 'warning'].includes(m.type())) said.push(m.text()); });
+    page.on('pageerror', (e) => said.push(e.message));
+    await use();
+    expect(said).toEqual([]);
+  }, { auto: true }],
+});
+
+const main = (page: Page) => page.getByRole('main');
+const panel = (page: Page) => page.getByRole('complementary', { name: /^To deploy/ });
+const row = (page: Page, name: string) => page.getByRole('row').filter({ has: page.getByRole('link', { name, exact: true }) });
+const releaseRow = (page: Page, version: string) => page.getByRole('row').filter({ has: page.getByRole('rowheader', { name: new RegExp(`^${version.replaceAll('.', '\\.')} `) }) });
+const stage = (page: Page, name: string) => page.getByRole('list', { name: 'The way to Production' }).getByRole('listitem').filter({ has: page.getByRole('heading', { name, exact: true }) });
+const mark = (within: Locator, name: string) => within.getByRole('img', { name, exact: true });
+const pick = (page: Page, name: string) => page.getByRole('checkbox', { name: new RegExp(`^Add ${name} `) });
+const approve = (page: Page) => panel(page).getByRole('button', { name: /^Approve and deploy/ });
+const order = (page: Page) => panel(page).locator('[data-app]').evaluateAll((rows) => rows.map((r) => (r as HTMLElement).dataset.app));
+const grip = (page: Page, name: string) => panel(page).getByRole('button', { name: new RegExp(`^Move ${name}, `) });
+
+const dashboard = (page: Page, state: string) => page.goto(`?row=${state}#/`);
+const checkout = (page: Page, state: string) => page.goto(`?row=${state}#/apps/checkout`);
+const show = (page: Page, state: string) => page.evaluate((to) => window.script.show(to), state);
+const asked = (page: Page): Promise<ReleaseRequest[]> => page.evaluate(() => window.script.asked);
+const RUN = 'https://github.com/harbor-shop/infra/actions/runs/1';
+
+test.describe('what is not known', () => {
+  test('no place: "Version not readable" and the text of the gap', async ({ page }) => {
+    await dashboard(page, 'no-place');
+    const text = 'Version not readable: GitHub has no file k8s/prod/checkout/kustomization.yaml.';
+    await expect(row(page, 'Checkout')).toContainText(`Version not readable${text}`); // the cell, then the reason
+    await expect(mark(row(page, 'Checkout'), 'Version not readable')).toBeVisible();
+    await expect(pick(page, 'Checkout')).toHaveCount(0);
+    await checkout(page, 'no-place');
+    await expect(stage(page, 'Production')).toHaveText(`ProductionNot known${text}`);
+    await expect(main(page)).not.toContainText('Running now');
+  });
+
+  test('health unknown: a neutral mark, the version, "No result reported"', async ({ page }) => {
+    await dashboard(page, 'unknown');
+    const cell = row(page, 'Checkout').getByRole('cell').nth(2);
+    await expect(cell).toHaveText('2.6.0No result reported');
+    await expect(mark(cell, 'No result reported')).toHaveClass('mark none');
+    await checkout(page, 'unknown');
+    await expect(stage(page, 'Production')).toContainText('No result reported');
+    for (const place of [stage(page, 'Production'), releaseRow(page, '2.6.0').getByRole('cell').last()]) {
+      await expect(mark(place, 'No result reported')).toBeVisible();
+      await expect(place).not.toContainText(/Healthy|Running now/);
+      await expect(mark(place, 'Healthy')).toHaveCount(0);
+    }
+  });
+
+  test('health syncing: a blue mark, "Deploying", and the new version is not shown as running', async ({ page }) => {
+    await dashboard(page, 'syncing');
+    const cell = row(page, 'Checkout').getByRole('cell').nth(2);
+    await expect(cell).toHaveText('To 2.8.1Deploying');
+    await expect(mark(cell, 'Deploying')).toHaveClass('mark run');
+    await checkout(page, 'syncing');
+    await expect(stage(page, 'Production')).toContainText('DeployingTo 2.8.1');
+    await expect(mark(releaseRow(page, '2.8.1'), 'Deploying')).toBeVisible();
+    await expect(main(page)).not.toContainText('Running now');
+    await page.goto('?row=syncing#/deployments');
+    await expect(main(page)).not.toContainText('Running now');
+  });
+
+  test('wanted without a version: "X failed. What runs now is not known."', async ({ page }) => {
+    await dashboard(page, 'failed-unknown');
+    await expect(row(page, 'Checkout')).toContainText('2.8.1 failed. What runs now is not known.');
+    await expect(mark(row(page, 'Checkout'), 'Failed')).toBeVisible();
+    await checkout(page, 'failed-unknown');
+    await expect(stage(page, 'Production')).toContainText('2.8.1 failed. What runs now is not known.');
+    await expect(main(page)).not.toContainText('still runs');
+    await page.getByRole('button', { name: 'Back to 2.6.0…' }).click();
+    await expect(page.getByRole('dialog', { name: 'Roll back Checkout' })).toContainText('Git asks for2.8.1');
+  });
+
+  test('wanted with a version: "X failed. Y still runs."', async ({ page }) => {
+    await checkout(page, 'failed-known');
+    await expect(stage(page, 'Production')).toContainText('2.8.1 failed. 2.6.0 still runs.');
+    await expect(mark(stage(page, 'Production'), 'Failed')).toBeVisible();
+    await expect(main(page)).toContainText('2.6.0 still runs, but Git asks for 2.8.1.');
+    await expect(page.getByRole('button', { name: 'Back to 2.6.0…' })).toBeVisible();
+  });
+
+  test('sync missing on a live board: nothing about sync', async ({ page }) => {
+    await checkout(page, 'live');
+    await expect(stage(page, 'Production')).toContainText(/Healthy, 9 days ago/);
+    await expect(main(page)).not.toContainText(/sync/i);
+    await dashboard(page, 'live');
+    await expect(main(page)).not.toContainText(/sync/i);
+  });
+
+  test('migration null: "Migrations are not checked for this app"', async ({ page }) => {
+    const text = 'Migrations are not checked for this app';
+    await dashboard(page, 'migration-null');
+    await pick(page, 'Checkout').check();
+    await expect(panel(page)).toContainText(text);
+    await checkout(page, 'migration-null');
+    await page.getByRole('button', { name: 'Roll back Checkout to 2.5.0' }).click();
+    const dialog = page.getByRole('dialog');
+    await expect(dialog).toContainText(text);
+    await expect(dialog).not.toContainText('No database migration');
+  });
+
+  test('changes null: "Changes unknown"', async ({ page }) => {
+    await dashboard(page, 'changes-null');
+    await row(page, 'Checkout').getByRole('button', { name: /^2 releases/ }).click();
+    await expect(page.getByRole('table').getByRole('listitem').filter({ hasText: 'Refund button' })).toContainText('Changes unknown');
+    await checkout(page, 'changes-null');
+    await expect(releaseRow(page, '2.8.0')).toContainText('Changes unknown');
+    await expect(main(page)).not.toContainText('No changes');
+  });
+
+  test('rollback with unsure: the button, and "No result was recorded for this version"', async ({ page }) => {
+    await checkout(page, 'unsure');
+    const old = releaseRow(page, '2.5.0');
+    await expect(old).toContainText('No result was recorded for this version');
+    await expect(old).not.toContainText('Ran before');
+    await expect(mark(old, 'Ran before')).toHaveCount(0);
+    await old.getByRole('button', { name: 'Roll back Checkout to 2.5.0' }).click();
+    await expect(page.getByRole('dialog')).toContainText('No result was recorded for this version');
+  });
+
+  test('rollback to a version that production has left, after one that failed: the button, and what is known', async ({ page }) => {
+    await checkout(page, 'rollback-failed');
+    await expect(releaseRow(page, '2.5.0')).toContainText('Failed');
+    await expect(releaseRow(page, '2.4.0').getByRole('button')).toHaveCount(0); // never seen on production
+    await releaseRow(page, '2.5.0').getByRole('button', { name: 'Roll back Checkout to 2.5.0' }).click();
+    await expect(page.getByRole('dialog')).toContainText('A deployment of this version failed, and no other result shows that it ran well.');
+  });
+
+  test('by hand, target null: what waits, and "Goes to production another way"', async ({ page }) => {
+    await dashboard(page, 'by-hand');
+    await expect(row(page, 'Checkout').getByRole('button', { name: '2 releases Goes to production another way' })).toBeVisible();
+    await expect(pick(page, 'Checkout')).toHaveCount(0);
+    await expect(row(page, 'Checkout').getByRole('checkbox')).toHaveCount(0);
+    await checkout(page, 'by-hand');
+    await expect(main(page)).toContainText('Goes to production another way2 releases wait for Production.');
+    await expect(main(page).getByRole('button', { name: /list|Roll back/ })).toHaveCount(0);
+  });
+
+  test('by hand, target tag: "Releases by tag are not built yet", and the manual step', async ({ page }) => {
+    const step = 'Push a new tag that starts with v to harbor-shop/website, on this commit';
+    await dashboard(page, 'by-hand-tag');
+    const news = row(page, 'Checkout').getByRole('button', { name: '2 releases Releases by tag are not built yet' });
+    await expect(row(page, 'Checkout').getByRole('checkbox')).toHaveCount(0);
+    await news.click();
+    await expect(page.getByRole('table')).toContainText(`${step}${'0281'.repeat(10)}`);
+    await checkout(page, 'by-hand-tag');
+    await expect(main(page)).toContainText('Releases by tag are not built yet');
+    await expect(main(page)).toContainText(step);
+  });
+
+  test('unconfirmed: "X has no result on Test yet"', async ({ page }) => {
+    await dashboard(page, 'unconfirmed');
+    await expect(row(page, 'Checkout')).toContainText('2.8.1 has no result on Test yet');
+    await expect(row(page, 'Checkout')).not.toContainText('not healthy');
+    await expect(row(page, 'Checkout').getByRole('checkbox')).toHaveCount(0);
+    await checkout(page, 'unconfirmed');
+    await expect(releaseRow(page, '2.8.1')).toContainText('No result on Test yet');
+    await expect(main(page)).not.toContainText(/not healthy/i);
+  });
+
+  test('newest unknown: "New builds are not visible: this app has no test environment"', async ({ page }) => {
+    const text = 'New builds are not visible: this app has no test environment';
+    await dashboard(page, 'newest-unknown');
+    await expect(row(page, 'Checkout')).toContainText(text);
+    await expect(page.getByRole('rowheader', { name: /^New builds not visible/ })).toBeVisible();
+    await expect(main(page)).not.toContainText('Up to date');
+    await checkout(page, 'newest-unknown');
+    await expect(stage(page, 'Build')).toContainText(text);
+  });
+
+  test('a run item without a phase: "Running in GitHub" with a link', async ({ page }) => {
+    await dashboard(page, 'running');
+    for (const place of [row(page, 'Checkout'), panel(page)]) {
+      await expect(place.getByRole('link', { name: 'Running in GitHub' })).toHaveAttribute('href', RUN);
+      await expect(mark(place, 'Deploying')).toBeVisible();
+    }
+    await expect(page.locator('body')).not.toContainText(/Writing the version|is syncing|Checking health/);
+    await expect(pick(page, 'Checkout')).toHaveCount(0);
+  });
+
+  test('a refused run: each sentence, a link to the run, and not "Failed"', async ({ page }) => {
+    await dashboard(page, 'running');
+    await show(page, 'refused');
+    await expect(panel(page)).toContainText('The workflow refused the list');
+    for (const text of ['checkout: 2.8.1 is blocked.', 'Nothing was deployed.']) await expect(panel(page).getByText(text, { exact: true })).toBeVisible();
+    await expect(panel(page).getByRole('link', { name: 'Open the run in GitHub' })).toHaveAttribute('href', RUN);
+    await expect(panel(page)).not.toContainText(/failed/i);
+    await expect.poll(() => order(page)).toEqual(['checkout']);
+    await expect(panel(page)).toContainText('1 app is back in the list.');
+    await expect(page.getByRole('status')).toHaveText('The workflow refused the list');
+  });
+
+  for (const [state, href] of [['run-unknown', RUN], ['item-unknown', `${RUN}/job/7`]] as const) {
+    test(`${state === 'run-unknown' ? 'a run' : 'an item'} without a result: "No result. Look in GitHub before you try again."`, async ({ page }) => {
+      await dashboard(page, 'running');
+      await show(page, state);
+      await expect(panel(page).getByRole('link', { name: 'No result. Look in GitHub before you try again.' })).toHaveAttribute('href', href);
+      await expect(mark(panel(page), 'No result')).toBeVisible();
+      await expect(panel(page)).not.toContainText(/Runs on Production|Finished/);
+    });
+  }
+
+  test('a problem: its text above the page, how old the data is, and the old data stays', async ({ page }) => {
+    await dashboard(page, 'old');
+    await page.evaluate(() => window.script.problem({ code: 'offline', text: 'The local server does not answer. Start it again.' }));
+    for (const address of ['#/', '#/deployments', '#/apps/checkout']) {
+      await page.evaluate((to) => { location.hash = to; }, address);
+      await expect(main(page)).toContainText('The local server does not answer. Start it again.What you see was read 12 min ago.');
+      await expect(main(page)).toContainText('2.6.0');
+    }
+    await expect(page.getByRole('status')).toHaveText('The local server does not answer. Start it again.');
+    await page.getByRole('button', { name: 'Read again' }).click();
+    expect(await page.evaluate(() => window.script.refreshed)).toBe(1);
+    await page.evaluate(() => window.script.problem(null));
+    await expect(main(page)).not.toContainText('does not answer');
+  });
+
+  test('dry run: "Trial: nothing is deployed" on every page', async ({ page }) => {
+    await dashboard(page, 'trial');
+    for (const address of ['#/', '#/deployments', '#/apps/checkout']) {
+      await page.evaluate((to) => { location.hash = to; }, address);
+      await expect(main(page).getByText('Trial: nothing is deployed')).toBeVisible();
+    }
+    await show(page, 'running');
+    await show(page, 'trial-done');
+    await expect(panel(page)).toContainText('Trial: the workflow accepted the list, and nothing was deployed.');
+    await expect(panel(page)).toContainText('1 app is back in the list.');
+    await expect(panel(page)).not.toContainText(/Runs on Production|did not start/);
+  });
+
+  test('an app without a result in a run that still goes: "No result" on every page, not "Deploying"', async ({ page }) => {
+    await dashboard(page, 'item-lost');
+    await expect(row(page, 'Checkout').getByRole('link', { name: 'No result. Look in GitHub before you try again.' })).toBeVisible();
+    await expect(mark(row(page, 'Checkout'), 'Deploying')).toHaveCount(0);
+    await expect(row(page, 'Checkout').getByRole('checkbox')).toHaveCount(0);
+    await checkout(page, 'item-lost');
+    await expect(main(page).locator('.content')).toContainText('No result. Look in GitHub before you try again.');
+    await expect(main(page).locator('.content')).not.toContainText(/Deploying|Running in GitHub/);
+    await page.goto('?row=item-lost#/deployments');
+    await expect(main(page).getByRole('listitem').filter({ hasText: 'Checkout 2.8.1' }).first()).toContainText('No result.');
+  });
+
+  test('while a run deploys, the new version is not the headline of Production', async ({ page }) => {
+    await checkout(page, 'running-syncing');
+    await expect(stage(page, 'Production')).toContainText('ProductionDeployingTo 2.8.1. Running in GitHub');
+  });
+
+  test('when nothing could be read yet: why, and a button to read again', async ({ page }) => {
+    await dashboard(page, 'nothing');
+    await page.evaluate(() => window.script.problem({ code: 'github-login', text: 'GitHub does not accept the login. Sign in again.' }));
+    await expect(main(page)).toContainText('GitHub does not accept the login. Sign in again.');
+    await page.getByRole('button', { name: 'Read again' }).click();
+    expect(await page.evaluate(() => window.script.refreshed)).toBe(1);
+  });
+
+  test('a problem that comes back is said again', async ({ page }) => {
+    await dashboard(page, 'live');
+    const problem = (on: boolean) => page.evaluate((yes) => window.script.problem(yes ? { code: 'offline', text: 'No answer.' } : null), on);
+    for (const on of [true, false, true]) {
+      await problem(on);
+      await expect(page.getByRole('status')).toHaveText(on ? 'No answer.' : '');
+    }
+  });
+});
+
+test.describe('around the table', () => {
+  test('the head of an environment counts only healthy as healthy, and names the rest', async ({ page }) => {
+    await dashboard(page, 'mixed');
+    await expect(page.getByRole('columnheader', { name: /^Production/ })).toHaveText('Production1 healthy, 2 not known');
+    await expect(page.getByRole('columnheader', { name: /^Test/ })).toHaveText('Test2 healthy, 1 deploying');
+  });
+
+  test('without the ability to unblock, "Unblock" is a link to the file in GitHub', async ({ page }) => {
+    await checkout(page, 'blocked');
+    await expect(releaseRow(page, '2.8.0')).toContainText('BlockedRefunds fail');
+    await expect(releaseRow(page, '2.8.0').getByRole('link', { name: 'Unblock 2.8.0 in GitHub' })).toHaveAttribute('href', 'https://github.com/harbor-shop/infra/blob/main/k8s/blocked.yaml');
+    await expect(page.getByRole('button', { name: /Unblock/ })).toHaveCount(0);
+  });
+
+  test('the dialog starts with the first version that surely ran, even if an unsure one is newer', async ({ page }) => {
+    await checkout(page, 'unsure');
+    await stage(page, 'Production').getByRole('button', { name: 'Roll back Checkout' }).click();
+    const version = page.getByRole('dialog').getByRole('combobox', { name: 'Version to go back to' });
+    await expect(version.locator('option')).toHaveText(['2.5.0', '2.4.0']);
+    await expect(version.locator('option:checked')).toHaveText('2.4.0');
+  });
+
+  test('a version is shown by its label, with the full one in the title and in the manual step', async ({ page }) => {
+    await dashboard(page, 'live');
+    const full = '0281'.repeat(10);
+    await pick(page, 'Checkout').check();
+    await expect(row(page, 'Checkout').getByTitle(full)).toHaveText('2.8.1');
+    await expect(page.getByText(full)).toBeHidden(); // only in the closed manual step
+    await panel(page).getByText('Do it in GitHub instead').click();
+    await expect(panel(page).getByText(`checkout@${full}`)).toBeVisible();
+  });
+
+  test('several changes of one release can be opened, and none is said to be none', async ({ page }) => {
+    await checkout(page, 'changes-many');
+    await expect(releaseRow(page, '2.8.0')).toContainText('No changes');
+    await releaseRow(page, '2.8.1').getByText('2 changes').click();
+    await expect(releaseRow(page, '2.8.1').getByRole('listitem').filter({ hasText: 'Add an index' })).toContainText('Database migration');
+  });
+
+  test('only the demo has the switch that makes a deployment fail, and the title says demo', async ({ page }) => {
+    await dashboard(page, 'live');
+    await expect(page.getByRole('heading', { level: 1 })).toHaveText('Harbor Shop');
+    await expect(page).toHaveTitle('Harbor Shop, ReleaseShip');
+    await expect(page.getByRole('checkbox', { name: /fail/ })).toHaveCount(0);
+  });
+
+  test('a rollback may start while the app deploys, when the source allows it', async ({ page }) => {
+    await checkout(page, 'running');
+    await expect(releaseRow(page, '2.5.0').getByRole('button', { name: /^Roll back/ })).toBeEnabled();
+  });
+
+  test('at 360 px no state is wider than the window', async ({ page }) => {
+    await page.setViewportSize({ width: 360, height: 740 });
+    for (const state of ['no-place', 'unknown', 'syncing', 'failed-unknown', 'unsure', 'by-hand-tag', 'unconfirmed', 'newest-unknown', 'running', 'changes-many', 'blocked', 'trial', 'mixed']) {
+      for (const go of [dashboard, checkout]) {
+        await go(page, state);
+        await expect(page.getByRole('heading', { level: 1 })).toBeVisible();
+        expect(await page.evaluate(() => document.documentElement.scrollWidth), `${state} ${go.name}`).toBeLessThanOrEqual(360);
+      }
+    }
+  });
+});
+
+test.describe('approving on a live source', () => {
+  const all = async (page: Page) => { await dashboard(page, 'live'); await page.getByRole('checkbox', { name: 'Add everything that is ready to the list' }).check(); };
+
+  test('one call per workflow, one after another, without an order; the button is disabled meanwhile', async ({ page }) => {
+    await all(page);
+    await expect(panel(page).getByRole('button', { name: 'In this order' })).toBeDisabled();
+    await expect(panel(page)).toContainText('Different workflows release these apps, so they cannot wait for each other.');
+    await approve(page).dblclick();
+    await expect(approve(page)).toBeDisabled();
+    expect((await asked(page)).map((r) => r.items.map((i) => i.app))).toEqual([['checkout', 'catalog']]);
+    await page.evaluate(() => window.script.answer({ runId: 'run-1' }));
+    await expect.poll(async () => (await asked(page)).length).toBe(2);
+    await expect.poll(() => order(page)).toEqual(['search']);
+    await page.evaluate(() => window.script.answer({ runId: 'run-2' }));
+    await expect(approve(page)).toHaveCount(0);
+    expect(await asked(page)).toEqual([
+      { items: [{ app: 'checkout', from: '0260'.repeat(10), to: '0281'.repeat(10) }, { app: 'catalog', from: 'catalog-2', to: 'catalog-3' }], inOrder: false, block: null },
+      { items: [{ app: 'search', from: 'search-2', to: 'search-3' }], inOrder: false, block: null }]);
+    // The runs are not visible yet, so nothing can be sent a second time.
+    await expect(panel(page)).toContainText('Sent: Search. Waiting for GitHub to show the run.');
+    await expect(page.getByRole('status')).toHaveText('Sent: Search');
+    await expect(page.getByRole('table').getByRole('checkbox')).toHaveCount(0);
+    await expect(panel(page).getByRole('button', { name: 'Clear' })).toHaveCount(0); // it would forget the start
+    await show(page, 'running');
+    await expect(panel(page)).not.toContainText('Sent: Checkout');
+    await expect(panel(page)).toContainText('Sent: Search');
+    await expect(panel(page).getByRole('link', { name: 'Running in GitHub' })).toBeVisible();
+    await show(page, 'live'); // the run is gone from the answer, which does not make it a new start
+    await expect(panel(page)).not.toContainText('Sent: Checkout');
+    await expect(pick(page, 'Checkout')).toBeVisible();
+  });
+
+  test('a start without the id of its run is known by its app', async ({ page }) => {
+    await dashboard(page, 'live');
+    await pick(page, 'Checkout').check();
+    await page.evaluate(() => { window.script.answers = [{ runId: null }]; });
+    await approve(page).click();
+    await expect(panel(page)).toContainText('Sent: Checkout');
+    await show(page, 'refused'); // so quick that nobody saw it running
+    await expect(panel(page)).toContainText('The workflow refused the list');
+    await expect(panel(page)).not.toContainText('Sent:');
+    await expect.poll(() => order(page)).toEqual(['checkout']);
+  });
+
+  test('a start whose run never shows up can be cleared after two minutes', async ({ page }) => {
+    await page.clock.install();
+    await dashboard(page, 'live');
+    await pick(page, 'Checkout').check();
+    await page.evaluate(() => { window.script.answers = [{ runId: 'lost' }]; });
+    await approve(page).click();
+    await expect(panel(page)).toContainText('Sent: Checkout');
+    await page.clock.runFor(100_000);
+    await expect(panel(page).getByRole('button', { name: 'Clear' })).toHaveCount(0);
+    await page.clock.runFor(60_000);
+    await panel(page).getByRole('button', { name: 'Clear' }).click();
+    await expect(pick(page, 'Checkout')).toBeEnabled();
+  });
+
+  test('an app taken out while an earlier call is open is not sent', async ({ page }) => {
+    await all(page);
+    await approve(page).click();
+    await panel(page).getByRole('button', { name: 'Remove Search' }).click();
+    await page.evaluate(() => window.script.answer({ runId: 'run-1' }));
+    await expect(panel(page)).toContainText('Sent: Checkout, Catalog');
+    expect((await asked(page)).length).toBe(1);
+  });
+
+  test('a rollback that is on its way is not sent twice, and takes its app out of the list', async ({ page }) => {
+    await checkout(page, 'live');
+    await releaseRow(page, '2.8.1').getByRole('button', { name: 'Add to the list: Checkout 2.8.1' }).click();
+    const rollBack = async () => {
+      await page.getByRole('button', { name: 'Roll back Checkout to 2.5.0' }).click();
+      await page.getByRole('dialog').getByRole('button', { name: 'Roll back to 2.5.0' }).click();
+    };
+    await rollBack();
+    await page.keyboard.press('Escape');
+    await rollBack();
+    await expect(page.getByRole('dialog').getByText('Checkout was sent a moment ago. Wait until its run shows up.')).toBeFocused();
+    expect((await asked(page)).length).toBe(1);
+    await page.keyboard.press('Escape');
+    await page.evaluate(() => window.script.answer({ runId: 'run-1' }));
+    await expect(panel(page)).toContainText('Sent: Checkout');
+    await show(page, 'live');
+    await expect.poll(() => order(page)).toEqual([]);
+    await expect(page.getByRole('button', { name: 'Roll back Checkout to 2.5.0' })).toBeDisabled();
+  });
+
+  test('a refused rollback is told, also on a narrow page, and does not land in the list', async ({ page }) => {
+    await page.setViewportSize({ width: 360, height: 740 });
+    await checkout(page, 'live');
+    await page.getByRole('button', { name: 'Roll back Checkout to 2.4.0' }).click();
+    await page.getByRole('dialog').getByRole('button', { name: 'Roll back to 2.4.0' }).click();
+    await page.keyboard.press('Escape');
+    await page.evaluate(() => window.script.answer({ refuse: { code: 'busy', text: 'Checkout is still deploying.', app: 'checkout' } }));
+    await expect(panel(page).getByText('Checkout is still deploying.')).toBeFocused();
+    await panel(page).getByRole('button', { name: 'Close' }).click();
+    await page.evaluate(() => { window.script.answers = [{ runId: 'run-1' }]; });
+    await page.getByRole('button', { name: 'Roll back Checkout to 2.4.0' }).click();
+    await page.getByRole('dialog').getByRole('button', { name: 'Roll back to 2.4.0' }).click();
+    await show(page, 'rollback-refused');
+    await expect(panel(page).getByText('2.4.0 is not in the registry.')).toBeVisible();
+    await expect(panel(page)).not.toContainText('back in the list');
+    await page.evaluate(() => { location.hash = '#/'; });
+    await expect(pick(page, 'Checkout')).not.toBeChecked();
+  });
+
+  test('apps of one workflow keep their order', async ({ page }) => {
+    await dashboard(page, 'live');
+    await pick(page, 'Checkout').check();
+    await pick(page, 'Catalog').check();
+    await panel(page).getByRole('button', { name: 'In this order' }).click();
+    await approve(page).click();
+    expect((await asked(page)).map((r) => r.inOrder)).toEqual([true]);
+  });
+
+  test('a refusal: its apps stay, the text stands next to the app it names and has the focus', async ({ page }) => {
+    await all(page);
+    await page.evaluate(() => { window.script.answers = [{ refuse: { code: 'blocked', text: 'Catalog 1.3.0 was blocked a minute ago.', app: 'catalog' } }, { runId: 'run-2' }]; });
+    await approve(page).click();
+    const text = panel(page).locator('[data-app=catalog]').getByText('Catalog 1.3.0 was blocked a minute ago.');
+    await expect(text).toBeFocused();
+    await expect.poll(() => order(page)).toEqual(['checkout', 'catalog']); // Search went out
+    await expect(approve(page)).toBeEnabled();
+    expect((await asked(page)).length).toBe(2); // nothing is sent again by itself
+    await pick(page, 'Checkout').uncheck();
+    await expect(pick(page, 'Checkout')).toBeFocused(); // an old refusal does not take the focus back
+    await expect(text).toBeVisible();
+  });
+
+  /** Picks these apps and approves them, and no answer comes back. */
+  const lose = async (page: Page, ...names: string[]) => {
+    for (const name of names) await pick(page, name).check();
+    await page.evaluate(() => { window.script.answers.push({ break: 'Failed to fetch' }); });
+    await approve(page).click();
+  };
+  const heldNote = (page: Page, text: string) => panel(page).locator('[data-refusal=maybe-started]').filter({ hasText: text });
+  const heldText = (what: string) => `No answer came back for ${what}, so it may have started. Look in GitHub first. If it did start and you allow another try, it can be deployed twice.`;
+  const allow = (page: Page, name: string) => panel(page).getByRole('button', { name: `Allow another try: ${name}` });
+
+  test('no answer: the app is held, and one more click sends nothing', async ({ page }) => {
+    await dashboard(page, 'live');
+    await lose(page, 'Checkout');
+    const text = heldNote(page, heldText('Checkout 2.8.1'));
+    await expect(text).toBeFocused();
+    await expect(text.getByRole('link', { name: 'Look in GitHub first' })).toHaveAttribute('href', 'https://github.com/harbor-shop/infra/actions/workflows/promote.yml');
+    await expect(approve(page)).toHaveCount(0);
+    await expect(pick(page, 'Checkout')).toHaveCount(0);
+    await expect(panel(page).getByRole('button', { name: 'Clear' })).toHaveCount(0); // it would forget the start
+    await page.getByRole('checkbox', { name: 'Add everything that is ready to the list' }).check();
+    await expect.poll(() => order(page)).toEqual(['catalog', 'search']);
+    expect((await asked(page)).length).toBe(1);
+  });
+
+  test('no answer, told by the server: held in the same way', async ({ page }) => {
+    await dashboard(page, 'live');
+    await pick(page, 'Checkout').check();
+    await page.evaluate(() => { window.script.answers = [{ refuse: { code: 'maybe-started', text: 'GitHub did not answer. The release may have started. Look in GitHub before you try again.' } }]; });
+    await approve(page).click();
+    await expect(panel(page).getByText(heldText('Checkout 2.8.1'))).toBeVisible();
+    await expect(approve(page)).toHaveCount(0);
+  });
+
+  test('of two apps the held one stays behind, until the person allows another try', async ({ page }) => {
+    await dashboard(page, 'live');
+    await lose(page, 'Checkout');
+    await pick(page, 'Catalog').check();
+    await page.evaluate(() => { window.script.answers = [{ runId: 'run-7' }, { runId: 'run-8' }]; });
+    await expect(approve(page)).toHaveText('Approve and deploy 1 app');
+    await approve(page).click();
+    await expect(panel(page)).toContainText('Sent: Catalog');
+    await show(page, 'catalog-done');
+    await expect(panel(page)).toContainText('Runs on Production');
+    await expect(panel(page)).not.toContainText('Finished'); // nobody knows that about Checkout
+    expect((await asked(page)).map((r) => r.items.map((i) => i.app))).toEqual([['checkout'], ['catalog']]);
+    await expect(panel(page)).toContainText(heldText('Checkout 2.8.1'));
+    await allow(page, 'Checkout').click();
+    await expect(page.getByRole('status')).toHaveText('Checkout can be released again');
+    await expect(panel(page)).not.toContainText('No answer came back');
+    expect((await asked(page)).length).toBe(2); // allowing sends nothing
+    await expect.poll(() => order(page)).toEqual(['checkout']);
+    await approve(page).click();
+    await expect(panel(page)).toContainText('Sent: Checkout');
+    expect((await asked(page)).at(-1)!.items.map((i) => i.app)).toEqual(['checkout']);
+  });
+
+  test('two workflows, and only the first gives no answer: only its app is held', async ({ page }) => {
+    await dashboard(page, 'live');
+    await pick(page, 'Search').check();
+    await page.evaluate(() => { window.script.answers = [{ break: 'Failed to fetch' }, { runId: 'run-7' }]; });
+    await pick(page, 'Checkout').check();
+    await approve(page).click();
+    await expect(panel(page)).toContainText('Sent: Checkout');
+    await expect(heldNote(page, heldText('Search 1.3.0'))).toBeFocused();
+    expect((await asked(page)).map((r) => r.items.map((i) => i.app))).toEqual([['search'], ['checkout']]);
+  });
+
+  test('one lost call with two apps: each is held, and allowed, on its own', async ({ page }) => {
+    await page.clock.install();
+    await dashboard(page, 'live');
+    await lose(page, 'Checkout', 'Catalog');
+    await page.clock.runFor(150_000);
+    await show(page, 'running'); // Checkout is in it, and Catalog may still follow
+    await expect(allow(page, 'Checkout')).toHaveCount(0);
+    await expect.poll(() => order(page)).toEqual([]);
+    await allow(page, 'Catalog').click();
+    await expect.poll(() => order(page)).toEqual(['catalog']);
+    await expect(panel(page)).not.toContainText('No answer came back');
+    await expect(panel(page).getByRole('link', { name: 'Running in GitHub' })).toBeVisible();
+    await show(page, 'live'); // over: Checkout is not put into the list again by itself
+    await expect.poll(() => order(page)).toEqual(['catalog']);
+    await expect(pick(page, 'Checkout')).not.toBeChecked();
+  });
+
+  test('a held app is free after a read that is two minutes younger than the start and shows no run', async ({ page }) => {
+    await page.clock.install();
+    await dashboard(page, 'live');
+    await lose(page, 'Checkout');
+    await show(page, 'live'); // read right after the start: GitHub may not show the run yet
+    await expect(allow(page, 'Checkout')).toBeVisible();
+    await page.clock.runFor(150_000);
+    await expect(allow(page, 'Checkout')).toBeVisible(); // time alone proves nothing
+    await expect(approve(page)).toHaveCount(0);
+    await show(page, 'live');
+    await expect(allow(page, 'Checkout')).toHaveCount(0);
+    await expect(approve(page)).toBeEnabled();
+    expect((await asked(page)).length).toBe(1);
+  });
+
+  test('a rollback of a held app needs a confirmation in words, and is then sent', async ({ page }) => {
+    await dashboard(page, 'live');
+    await lose(page, 'Checkout');
+    await page.evaluate(() => { location.hash = '#/apps/checkout'; });
+    await expect(releaseRow(page, '2.8.1').getByRole('button')).toBeDisabled(); // no second deployment
+    await page.getByRole('button', { name: 'Roll back Checkout to 2.5.0' }).click();
+    const dialog = page.getByRole('dialog');
+    const sure = dialog.getByRole('checkbox', { name: 'Start this anyway. An earlier start of Checkout got no answer: both may run, and the one that writes last decides what runs on Production.' });
+    await dialog.getByRole('button', { name: 'Roll back to 2.5.0' }).click();
+    await expect(sure).toBeFocused(); // the browser asks for it
+    expect((await asked(page)).length).toBe(1);
+    await sure.check();
+    await page.evaluate(() => { window.script.answers = [{ runId: 'run-9' }]; });
+    await dialog.getByRole('button', { name: 'Roll back to 2.5.0' }).click();
+    await expect(dialog).toHaveCount(0);
+    expect((await asked(page)).at(-1)!.items).toEqual([{ app: 'checkout', from: '0260'.repeat(10), to: '0250'.repeat(10) }]);
+    await expect(panel(page)).toContainText('Sent: Checkout');
+    await expect(panel(page)).not.toContainText('No answer came back'); // the new start took its place
+  });
+
+  test('a rollback without an answer: the next click in the same dialog sends nothing without the confirmation', async ({ page }) => {
+    await checkout(page, 'live');
+    await page.getByRole('button', { name: 'Roll back Checkout to 2.5.0' }).click();
+    const dialog = page.getByRole('dialog');
+    const send = dialog.getByRole('button', { name: 'Roll back to 2.5.0' });
+    await expect(dialog.getByRole('checkbox', { name: /^Start this anyway/ })).toHaveCount(0);
+    for (const n of [1, 2]) {
+      await page.evaluate(() => { window.script.answers = [{ break: 'Failed to fetch' }]; });
+      await send.click();
+      await expect(dialog.getByText('No answer came back, so the release of Checkout may have started. Look in GitHub before you try again.')).toBeFocused();
+      await expect(dialog.getByRole('checkbox', { name: /^Start this anyway/ })).not.toBeChecked(); // each confirmation is for one start
+      await send.click();
+      expect((await asked(page)).length).toBe(n);
+      await dialog.getByRole('checkbox', { name: /^Start this anyway/ }).check();
+    }
+    await page.keyboard.press('Escape');
+    await expect(panel(page).getByText(heldText('Checkout 2.5.0'))).toBeVisible();
+    await show(page, 'running'); // one of the two starts
+    await expect(panel(page).getByRole('link', { name: 'Running in GitHub' })).toBeVisible();
+    await expect(allow(page, 'Checkout')).toBeVisible();
+  });
+
+  test('a rollback without an answer whose run shows up while the dialog is open: another one still needs the confirmation', async ({ page }) => {
+    await checkout(page, 'live');
+    await page.getByRole('button', { name: 'Roll back Checkout to 2.5.0' }).click();
+    const dialog = page.getByRole('dialog');
+    await page.evaluate(() => { window.script.answers = [{ break: 'Failed to fetch' }]; });
+    await dialog.getByRole('button', { name: 'Roll back to 2.5.0' }).click();
+    await show(page, 'running');
+    await dialog.getByRole('button', { name: 'Roll back to 2.5.0' }).click();
+    await expect(dialog.getByRole('checkbox', { name: /^Start this anyway/ })).toBeFocused();
+    expect((await asked(page)).length).toBe(1);
+  });
+
+  test('an app that got held while an earlier call was open does not go out with the rest of the list', async ({ page }) => {
+    await dashboard(page, 'live');
+    for (const name of ['Search', 'Checkout', 'Catalog']) await pick(page, name).check();
+    await approve(page).click(); // the call for Search stays open
+    await page.evaluate(() => { location.hash = '#/apps/checkout'; });
+    await page.getByRole('button', { name: 'Roll back Checkout to 2.5.0' }).click();
+    await page.evaluate(() => { window.script.answers = [{ break: 'Failed to fetch' }, { runId: 'run-8' }]; });
+    await page.getByRole('dialog').getByRole('button', { name: 'Roll back to 2.5.0' }).click();
+    await expect(page.getByRole('dialog').getByRole('checkbox', { name: /^Start this anyway/ })).toBeVisible();
+    await page.evaluate(() => { window.script.answer({ runId: 'run-7' }); });
+    await expect(panel(page)).toContainText('Sent: Catalog');
+    expect((await asked(page)).map((r) => r.items.map((i) => `${i.app} ${i.to}`))).toEqual([['search search-3'], [`checkout ${'0250'.repeat(10)}`], ['catalog catalog-3']]);
+  });
+
+  test('a start without an answer that ran unseen is found in the deployments, and is not offered again by itself', async ({ page }) => {
+    await page.clock.install();
+    await dashboard(page, 'live');
+    await lose(page, 'Checkout');
+    await page.clock.runFor(150_000);
+    await show(page, 'ran-unseen');
+    await expect(allow(page, 'Checkout')).toHaveCount(0);
+    await expect.poll(() => order(page)).toEqual([]);
+    await expect(pick(page, 'Checkout')).not.toBeChecked();
+  });
+
+  test('after a failure the way back stays open for a held app', async ({ page }) => {
+    await checkout(page, 'failed-known');
+    const back = page.getByRole('button', { name: 'Back to 2.6.0…' });
+    await back.click();
+    await page.evaluate(() => { window.script.answers = [{ break: 'Failed to fetch' }]; });
+    await page.getByRole('dialog').getByRole('button', { name: 'Roll back to 2.6.0' }).click();
+    await expect(page.getByRole('dialog').getByRole('checkbox', { name: /^Start this anyway/ })).toBeVisible();
+    await page.keyboard.press('Escape');
+    await expect(back).toBeVisible();
+    await expect(releaseRow(page, '2.8.1').getByRole('button', { name: /^Try again/ })).toBeEnabled();
+  });
+
+  test('a refused rollback: the dialog stays open, with the text', async ({ page }) => {
+    await checkout(page, 'live');
+    await page.getByRole('button', { name: 'Roll back Checkout to 2.5.0' }).click();
+    const dialog = page.getByRole('dialog');
+    await dialog.getByRole('button', { name: 'Roll back to 2.5.0' }).click();
+    await expect(dialog.getByRole('button', { name: 'Roll back to 2.5.0' })).toBeDisabled();
+    await page.evaluate(() => window.script.answer({ refuse: { code: 'moved', text: 'Git asks for another version now.', app: 'checkout' } }));
+    await expect(dialog.getByText('Git asks for another version now.')).toBeFocused();
+    expect(await asked(page)).toEqual([{ items: [{ app: 'checkout', from: '0260'.repeat(10), to: '0250'.repeat(10) }], inOrder: false, block: 'Rolled back' }]);
+    await dialog.getByRole('button', { name: 'Roll back to 2.5.0' }).click();
+    await page.keyboard.press('Escape');
+    await page.evaluate(() => window.script.answer({ refuse: { code: 'busy', text: 'Checkout is still deploying.', app: 'checkout' } }));
+    await expect(panel(page).getByText('Checkout is still deploying.')).toBeFocused(); // closed too early, still told
+  });
+
+  test('what a run did not start goes back into the list once', async ({ page }) => {
+    await dashboard(page, 'running');
+    await show(page, 'run-failed');
+    await expect(panel(page)).toContainText('Failed. What runs now is not known.');
+    await expect(panel(page)).toContainText('1 app after it did not start and is back in the list.');
+    await expect.poll(() => order(page)).toEqual(['catalog']);
+    await panel(page).getByRole('button', { name: 'Remove Catalog' }).click();
+    await show(page, 'run-failed');
+    await expect.poll(() => order(page)).toEqual([]);
+    await panel(page).getByRole('button', { name: 'Clear' }).click();
+    await show(page, 'run-failed');
+    await expect(panel(page)).toContainText('Nothing chosen yet');
+  });
+});
+
+test.describe('while data arrives', () => {
+  test('a poll that brings nothing new says nothing, and keeps focus and an open dialog', async ({ page }) => {
+    await dashboard(page, 'live');
+    await pick(page, 'Checkout').check();
+    await expect(page.getByRole('status')).toHaveText('Checkout 2.8.1 added to the list');
+    await page.getByRole('status').evaluate((el) => { new MutationObserver(() => { el.dataset.changed = 'yes'; }).observe(el, { childList: true, characterData: true, subtree: true }); });
+    await show(page, 'live');
+    await expect(pick(page, 'Checkout')).toBeFocused();
+    await page.waitForTimeout(100);
+    expect(await page.getByRole('status').getAttribute('data-changed')).toBeNull();
+    await page.evaluate(() => { location.hash = '#/apps/checkout'; });
+    await page.getByRole('button', { name: 'Roll back Checkout to 2.4.0' }).click();
+    await page.getByRole('textbox', { name: 'Reason for blocking' }).fill('Stock is');
+    await show(page, 'live');
+    await page.keyboard.type(' wrong');
+    await expect(page.getByRole('textbox', { name: 'Reason for blocking' })).toHaveValue('Stock is wrong');
+  });
+
+  test('new data does not move the rows while one is dragged', async ({ page }) => {
+    await dashboard(page, 'live');
+    for (const name of ['Search', 'Checkout', 'Catalog']) await pick(page, name).check();
+    const [from, to] = [await grip(page, 'Search').boundingBox(), await grip(page, 'Catalog').boundingBox()];
+    const x = from!.x + from!.width / 2;
+    await page.mouse.move(x, from!.y + 16);
+    await page.mouse.down();
+    await page.mouse.move(x, to!.y + 16, { steps: 6 });
+    const y = (await grip(page, 'Search').boundingBox())!.y;
+    await show(page, 'blocked'); // a new snapshot
+    await show(page, 'running'); // Checkout leaves the list
+    expect((await grip(page, 'Search').boundingBox())!.y).toBe(y);
+    expect(await order(page)).toEqual(['search', 'checkout', 'catalog']);
+    await page.mouse.up();
+    await expect.poll(() => order(page)).toEqual(['catalog', 'search']);
+    await expect(grip(page, 'Search')).toBeFocused();
+  });
+
+  test('when the focused element disappears, the focus goes to the heading of the list', async ({ page }) => {
+    await dashboard(page, 'running');
+    const heading = panel(page).getByRole('heading', { level: 2 });
+    await pick(page, 'Catalog').check();
+    await panel(page).getByRole('button', { name: 'Remove Catalog' }).press('Enter');
+    await expect(heading).toBeFocused();
+    await pick(page, 'Catalog').check();
+    await page.evaluate(() => { window.script.answers = [{ runId: 'run-1' }]; });
+    await approve(page).press('Enter');
+    await expect(approve(page)).toHaveCount(0);
+    await expect(heading).toBeFocused();
+    await show(page, 'item-unknown');
+    await panel(page).getByRole('button', { name: 'Clear' }).press('Enter');
+    await expect(heading).toBeFocused();
+  });
+});

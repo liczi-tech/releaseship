@@ -7,7 +7,7 @@ fix, open an issue first.
 npm ci
 npx playwright install chromium   # once, for the browser tests
 npm run dev       # the demo, drawn again when you save a file
-npm test          # the rules, the configuration and the static server
+npm test          # everything without a browser: the rules, reading GitHub, the server
 npm run check     # everything CI runs: also types, both builds and the browser tests
 ```
 

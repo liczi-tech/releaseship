@@ -1,0 +1,397 @@
+// Turns GitHub's answers into what the board shows. What it cannot find out becomes a gap, never a good guess.
+import { parse } from 'yaml';
+import { Refused, type App, type BoardConfig, type Change, type Deployment, type EnvId, type Gap, type Place, type Release, type Snapshot, type VersionFile } from '../src/contract.ts';
+import { deployMode, isObject } from '../src/model.ts';
+import type { GitHub, GraphqlError } from './github.ts';
+
+const COMMIT = /^(?:sha-)?([0-9a-f]{40})$/;
+const PERSON = 'author { name user { login } }';
+const FILES = 10; // in one request
+const EDITS = 30; // commits read per file
+const PAGES = 5; // of 100 commits, for the results of a branch
+
+/** How a gap begins, by what is missing and never by the reason: the reason depends on who asks. The page uses the same words. */
+const FIRST_WORDS: Record<Gap['what'], string> = {
+  version: 'Version not readable', newest: 'New builds are not visible', history: 'Older versions are missing', result: 'No result',
+  changes: 'Changes unknown', migrations: 'Migrations are not checked', blocks: 'Blocked versions are not known', runs: 'Runs are not visible',
+};
+
+type Oid = string;
+type Answer = Awaited<ReturnType<GitHub['graphql']>>;
+interface Author { name: string | null; user: { login: string } | null }
+interface FileCommit { oid: Oid; committedDate: string; author: Author | null; messageBody?: string; file: { object: { text?: string | null; isTruncated?: boolean } | null } | null }
+interface FileHistory { nodes: FileCommit[]; pageInfo: { hasNextPage: boolean } }
+interface BranchCommit { oid: Oid; parents: { nodes: { oid: Oid }[] }; status: { contexts: { context: string; state: string; createdAt: string }[] } | null }
+type Result = 'healthy' | 'failed' | 'syncing' | 'unknown';
+/** A commit that gave an app another version in one environment. */
+interface VersionChange { /** null: the file cannot be read there. */ version: string | null; from: string | null; oid: Oid; at: string; by: string | null; /** The oldest commit read, so it may have been so before. */ edge: boolean }
+/** One app in one environment, and what is known about it. */
+interface Spot { app: App; env: EnvId; source: VersionFile; /** Newest first. */ changes: VersionChange[]; results: Map<Oid, { state: Result; at: string; /** The commit it was reported for. */ on: Oid }> }
+interface CodeCommit { oid: Oid; title: string; by: string; at: string }
+interface Range { ahead: boolean; whole: boolean; /** Newest first. */ commits: CodeCommit[] }
+/** The commits that touch a path, back from one commit. */
+interface Touches { oids: Set<Oid>; oldest: string; complete: boolean }
+
+const who = (author: Author | null) => author?.user?.login ?? author?.name ?? '';
+const short = (version: string) => (COMMIT.test(version) ? version.slice(0, 7) : version);
+const newestFirst = (a: { at: string }, b: { at: string }) => (a.at < b.at ? 1 : a.at > b.at ? -1 : 0);
+
+/** Every value stays text: 1.10 is not 1.1, and 123456e7 is not a number. */
+function readYaml(text: string | null | undefined): Record<string, unknown> {
+  try {
+    const content: unknown = parse(text ?? '', { schema: 'failsafe', logLevel: 'error' });
+    return isObject(content) ? content : {};
+  } catch { return {}; }
+}
+
+/** The version of an image in a Kustomization: the commit its tag names, else the tag. Null when the file does not say one clearly. */
+export function versionOf(text: string | null | undefined, image: string): string | null {
+  const { images } = readYaml(text);
+  const mine = Array.isArray(images) ? images.filter((i) => isObject(i) && i.name === image) : [];
+  const tag = mine.length === 1 ? mine[0].newTag : null;
+  return typeof tag === 'string' && tag !== '' ? COMMIT.exec(tag)?.[1] ?? tag : null;
+}
+
+/** Whether an entry in the list of blocked versions means this one. Both can be a commit cut to 7 characters or more. */
+function sameVersion(entry: string, version: string): boolean {
+  const [a, b] = [entry, version].map((v) => v.replace(/^sha-/, '')) as [string, string];
+  return entry === version || ([a, b].every((v) => /^[0-9a-f]{7,40}$/.test(v)) && (a.startsWith(b) || b.startsWith(a)));
+}
+
+const textAt = (commit: Pick<FileCommit, 'file'> | null | undefined) => (commit?.file?.object?.isTruncated ? null : commit?.file?.object?.text);
+
+/** The commits that changed the version of an image. One that only touches other lines is left out. */
+function versionChanges({ nodes, pageInfo }: FileHistory, image: string): VersionChange[] {
+  const changes: VersionChange[] = [];
+  let before: string | null | undefined;
+  for (const [i, node] of [...nodes].reverse().entries()) {
+    const version = versionOf(textAt(node), image);
+    if (version === before) continue;
+    const released = [...(node.messageBody ?? '').matchAll(/^Released-by:(.*)$/gim)].at(-1)?.[1]?.trim();
+    changes.unshift({ version, from: before ?? null, oid: node.oid, at: node.committedDate, by: released || who(node.author) || null, edge: i === 0 && pageInfo.hasNextPage });
+    before = version;
+  }
+  return changes;
+}
+
+const RESULTS: Record<string, Result> = { SUCCESS: 'healthy', FAILURE: 'failed', ERROR: 'failed', PENDING: 'syncing', EXPECTED: 'syncing' };
+
+/** The last result of each change: on its commit or one built on it, but not on one that has the next change too. */
+function resultsOf(changes: VersionChange[], context: string, commits: BranchCommit[], after: (oid: Oid) => Set<Oid>): Spot['results'] {
+  const results: Spot['results'] = new Map();
+  for (const { oid, status } of commits) {
+    const found = status?.contexts.find((c) => c.context === context);
+    const change = found && changes.find((c) => after(c.oid).has(oid));
+    if (!change || (results.get(change.oid)?.at ?? '') >= found.createdAt) continue;
+    results.set(change.oid, { state: RESULTS[found.state] ?? 'unknown', at: found.createdAt, on: oid });
+  }
+  return results;
+}
+
+/** For each commit: itself and every commit that was read and is built on it. */
+function descendants(commits: BranchCommit[]): (oid: Oid) => Set<Oid> {
+  const children = new Map<Oid, Oid[]>();
+  for (const { oid, parents } of commits) for (const parent of parents.nodes) children.set(parent.oid, [...children.get(parent.oid) ?? [], oid]);
+  const known = new Map<Oid, Set<Oid>>();
+  return (start) => {
+    let found = known.get(start);
+    if (!found) {
+      known.set(start, found = new Set([start]));
+      for (const oid of found) for (const child of children.get(oid) ?? []) found.add(child); // a Set also visits what is added on the way
+    }
+    return found;
+  };
+}
+
+const chunks = <T>(list: T[], size: number): T[][] => Array.from({ length: Math.ceil(list.length / size) }, (_, i) => list.slice(i * size, (i + 1) * size));
+/** Whether an error of a partial answer spoils this field. One without a path, or above the fields, spoils all of them. Something that does not exist is an answer. */
+const spoils = (errors: GraphqlError[], field: string) => errors.some(({ type, path = [] }) => type !== 'NOT_FOUND' && (path.includes(field) || !path.some((p) => /^[a-z]\d+$/.test(String(p)))));
+/** At most this many jobs at the same time. */
+function atMost(limit: number) {
+  let running = 0;
+  const waiting: (() => void)[] = [];
+  return async <T>(job: () => Promise<T>): Promise<T> => {
+    if (running < limit) running++;
+    else await new Promise<void>((go) => waiting.push(go)); // takes over the place of the one that ends
+    try { return await job(); } finally { const next = waiting.shift(); if (next) next(); else running--; }
+  };
+}
+/** What GitHub refused, as a value. Anything else is a mistake of ours and goes on. */
+const orRefused = <T>(job: Promise<T>): Promise<T | Refused> => job.catch((e) => { if (e instanceof Refused) return e; throw e; });
+
+/** Answers that never change. Losing it costs requests and nothing else. */
+export type Cache = Map<string, Promise<unknown>>;
+
+export async function readBoard({ config, github, now, dryRun, cache }: { config: BoardConfig; github: GitHub; now: number; dryRun: boolean; cache: Cache }): Promise<Snapshot> {
+  const production = config.environments.at(-1)!.id;
+  const envName = (id: EnvId) => config.environments.find((e) => e.id === id)!.name;
+  const gaps: Gap[] = [];
+  const gap = (app: App | null, env: EnvId | null, what: Gap['what'], why: string, about?: string) => gaps.push({ app: app?.id ?? null, env, what, text: `${FIRST_WORDS[what]}${about ? ` for ${about}` : ''}: ${why}` });
+  const inTurn = atMost(4);
+  const inRepo = (repo: string) => { const [owner, name] = repo.split('/'); return { owner, name }; };
+  const query = (text: string, variables: Record<string, unknown>) => inTurn(() => github.graphql(text, variables));
+  // shortcut: grows by a few entries per release, clear it when a server runs for months
+  function once<T>(key: unknown[], load: () => Promise<T>): Promise<T> {
+    const id = JSON.stringify(key);
+    if (!cache.has(id)) { const answer = load(); cache.set(id, answer); answer.catch(() => cache.delete(id)); }
+    return cache.get(id) as Promise<T>;
+  }
+  const notShown = (repo: string) => `GitHub does not show ${repo} to your account, or it does not exist.`;
+  /** Asks a repository for many small things that never change, several in a request, and for each only once. */
+  function each<I, T>(kind: string, repo: string, items: I[], size: number, field: (item: I) => string, read: (value: any, item: I) => T): Promise<(T | Refused)[]> {
+    const key = (item: I) => [kind, repo, item];
+    for (const some of chunks(items.filter((item) => !cache.has(JSON.stringify(key(item)))), size)) {
+      const answer = query(`query ${kind}($owner: String!, $name: String!) { repository(owner: $owner, name: $name) {\n${some.map((item, i) => `x${i}: ${field(item)}`).join('\n')} } }`, inRepo(repo));
+      for (const [i, item] of some.entries()) once(key(item), async () => {
+        const { data: { repository }, errors } = await answer;
+        if (!repository) throw new Refused({ code: 'github-refused', text: notShown(repo) });
+        if (spoils(errors, `x${i}`)) throw new Refused({ code: 'github-down', text: `GitHub gave only a part of the answer for ${repo}.` });
+        return read(repository[`x${i}`], item);
+      });
+    }
+    return Promise.all(items.map((item) => orRefused(cache.get(JSON.stringify(key(item))) as Promise<T>)));
+  }
+
+  // ---- versions and results: everything on a branch is read as it was at one commit
+  const spots: Spot[] = config.apps.flatMap((app) => config.environments.filter((e) => Object.hasOwn(app.versions, e.id)).map((e) => ({ app, env: e.id, source: app.versions[e.id]!, changes: [], results: new Map() })));
+  const refusals: Refused[] = [];
+  let answered = false;
+
+  async function readBranch(repo: string, branch: string, mine: Spot[]) {
+    const files = chunks([...Map.groupBy(mine, (s) => s.source.file)], FILES);
+    const lost = (some: Spot[], text: string) => { for (const s of some) gap(s.app, s.env, 'version', text); };
+
+    /** The first request finds the tip of the branch, the others start there too: no file may be ahead of the results. */
+    async function readFiles(group: typeof files[number], tip: Oid | null): Promise<Oid | null> {
+      const here = tip ? group.flatMap(([, users]) => users) : mine; // without a tip nothing on this branch can be read
+      const answer = await orRefused(query(`query Versions($owner: String!, $name: String!, ${tip ? '$tip: GitObjectID!' : '$ref: String!'}) {
+        repository(owner: $owner, name: $name) { ${tip ? 'object(oid: $tip)' : 'ref(qualifiedName: $ref) { target'} { ... on Commit { oid
+          ${group.map(([file, users], i) => `f${i}: history(first: ${EDITS}, path: ${JSON.stringify(file)}) { pageInfo { hasNextPage } nodes {
+            oid committedDate ${PERSON} ${users.some((u) => u.env === production) ? 'messageBody' : ''}
+            file(path: ${JSON.stringify(file)}) { object { ... on Blob { text isTruncated } } } } }`).join('\n')}
+        } } ${tip ? '' : '}'} } }`, { ...inRepo(repo), ...(tip ? { tip } : { ref: `refs/heads/${branch}` }) }));
+      if (answer instanceof Refused) { refusals.push(answer); lost(here, answer.problem.text); return null; }
+      answered = true;
+      const { data: { repository }, errors } = answer;
+      const commit = tip ? repository?.object : repository?.ref?.target;
+      if (!commit) {
+        lost(here, !repository ? notShown(repo) : spoils(errors, '') ? `GitHub did not answer for ${repo}.` : `There is no branch ${branch} in ${repo}.`);
+        return null;
+      }
+      for (const [i, [file, users]] of group.entries()) {
+        const history: FileHistory | null = commit[`f${i}`];
+        if (!history || spoils(errors, `f${i}`)) { lost(users, `GitHub did not give the history of ${file}.`); continue; }
+        for (const spot of users) {
+          spot.changes = versionChanges(history, spot.source.image);
+          if (spot.changes[0]?.version == null) {
+            lost([spot], history.nodes[0]?.file ? `${file} on branch ${branch} of ${repo} has no readable tag for ${spot.source.image}.` : `There is no ${file} on branch ${branch} of ${repo}.`);
+          }
+          if (history.pageInfo.hasNextPage) gap(spot.app, spot.env, 'history', `only the last ${EDITS} changes of the version file for ${envName(spot.env)} were read.`);
+        }
+      }
+      return commit.oid;
+    }
+    const tip = await readFiles(files[0]!, null);
+    if (!tip) return;
+    await Promise.all(files.slice(1).map((group) => readFiles(group, tip)));
+
+    const commits: BranchCommit[] = [];
+    const read = new Set<Oid>();
+    const current = mine.flatMap((s) => (s.changes[0]?.version == null ? [] : [s.changes[0].oid]));
+    let problem = '';
+    for (let page = 0, cursor: string | null = null; page < PAGES && current.some((oid) => !read.has(oid)); page++) {
+      const answer: Refused | Answer = await orRefused(query(`query Results($owner: String!, $name: String!, $tip: GitObjectID!, $cursor: String) {
+        repository(owner: $owner, name: $name) { object(oid: $tip) { ... on Commit { history(first: 100, after: $cursor) { pageInfo { hasNextPage endCursor }
+          nodes { oid parents(first: 10) { nodes { oid } } status { contexts { context state createdAt } } } } } } } }`, { ...inRepo(repo), tip, cursor }));
+      const history: { nodes: BranchCommit[]; pageInfo: { hasNextPage: boolean; endCursor: string } } | undefined = answer instanceof Refused || answer.errors.length ? undefined : answer.data.repository?.object?.history;
+      if (!history) { problem = answer instanceof Refused ? answer.problem.text : 'GitHub gave only a part of them.'; break; }
+      commits.push(...history.nodes);
+      for (const { oid } of history.nodes) read.add(oid);
+      if (!history.pageInfo.hasNextPage) break;
+      cursor = history.pageInfo.endCursor;
+    }
+    const after = descendants(commits);
+    for (const spot of mine) spot.results = resultsOf(spot.changes, `argocd/${spot.env}/${spot.app.id}`, commits, after);
+    // Where branches were merged, Git can leave a change out of the history of a file. So look what the file said at the commit with the result.
+    const doubtful = commits.some((c) => c.parents.nodes.length > 1) ? mine.flatMap((spot) => spot.changes.flatMap(({ oid, version }) => {
+      const on = spot.results.get(oid)?.on ?? oid;
+      return on === oid ? [] : [{ spot, oid, version, look: { on, file: spot.source.file } }];
+    })) : [];
+    const texts = await each('Files', repo, doubtful.map((d) => d.look), FILES, ({ on, file }) => `object(oid: ${JSON.stringify(on)}) { ... on Commit { file(path: ${JSON.stringify(file)}) { object { ... on Blob { text isTruncated } } } } }`, textAt);
+    for (const [i, { spot, oid, version }] of doubtful.entries()) {
+      const text = texts[i];
+      if (text instanceof Refused || versionOf(text, spot.source.image) !== version) spot.results.delete(oid);
+    }
+    for (const spot of mine) {
+      const [now] = spot.changes;
+      if (now?.version == null || (spot.results.get(now.oid)?.state ?? 'unknown') !== 'unknown') continue;
+      gap(spot.app, spot.env, 'result', read.has(now.oid) ? `none was found${now.edge ? ' in what was read' : ''}. Argo CD has to report it to GitHub.`
+        : problem || `it went there before the last ${commits.length} commits of ${repo}, so nobody looked it up.`, `${short(now.version)} on ${envName(spot.env)}`);
+    }
+    if (commits.length && mine.some((s) => s.changes.slice(1).some((c) => !read.has(c.oid)))) {
+      gap(null, null, 'result', `only the last ${commits.length} commits of ${repo}, branch ${branch}, were read.`, 'older deployments');
+    }
+  }
+  const branches = Map.groupBy(spots, ({ source: { repo, branch = 'main' } }) => JSON.stringify([repo, branch]));
+  const reading = Promise.all([...branches].map(([key, mine]) => { const [repo, branch] = JSON.parse(key); return readBranch(repo, branch, mine); }));
+
+  // ---- blocked versions
+  async function readBlocked(id: string): Promise<{ app: string; version: string; reason: string }[]> {
+    const target = config.targets[id]!;
+    const lost = (why: string) => { gap(null, null, 'blocks', why, `"${id}"`); return []; };
+    if (target.type !== 'pin') return lost('releases by tag have no list of them.');
+    if (!target.blocked) return lost('the configuration names no file for them.');
+    const { repo, branch = 'main', blocked: file } = target;
+    const answer = await orRefused(query('query Blocked($owner: String!, $name: String!, $file: String!) { repository(owner: $owner, name: $name) { object(expression: $file) { ... on Blob { text isTruncated } } } }', { ...inRepo(repo), file: `refs/heads/${branch}:${file}` }));
+    if (answer instanceof Refused) return lost(answer.problem.text);
+    const blob = answer.data.repository?.object;
+    if (typeof blob?.text !== 'string' || blob.isTruncated) return lost(`${file} on branch ${branch} of ${repo} cannot be read.`);
+    const { blocked } = readYaml(blob.text);
+    if (!Array.isArray(blocked)) return lost(`${file} has no list "blocked".`);
+    const entries = blocked.flatMap((e) => (isObject(e) && typeof e.app === 'string' && typeof e.version === 'string' ? [{ app: e.app, version: e.version, reason: typeof e.reason === 'string' && e.reason.trim() || 'No reason was given.' }] : []));
+    if (entries.length < blocked.length) lost(`an entry in ${file} has no app or no version.`);
+    return entries;
+  }
+  const targets = [...new Set(config.apps.flatMap((a) => a.target ?? []))];
+  const [blocks] = await Promise.all([Promise.all(targets.map(async (id) => [id, await readBlocked(id)] as const)), reading]);
+  if (!answered && refusals[0]) throw refusals[0];
+
+  // ---- the code behind the versions
+  const known = new Map<string, CodeCommit | Refused>(); // by repository and commit
+  const codeKey = (repo: string, oid: Oid) => `${repo}@${oid}`;
+  const wanted = Map.groupBy(spots.flatMap((s) => s.changes.flatMap((c) => (c.version && COMMIT.test(c.version) ? [{ repo: s.app.repo, oid: c.version }] : []))), (c) => c.repo);
+  await Promise.all([...wanted].map(async ([repo, uses]) => {
+    const oids = [...new Set(uses.map((u) => u.oid))];
+    const commits = await each('Code', repo, oids, 50, (oid) => `object(oid: ${JSON.stringify(oid)}) { ... on Commit { oid committedDate messageHeadline ${PERSON} } }`, (c): CodeCommit => {
+      if (!c?.oid) throw new Refused({ code: 'github-refused', text: `The commit is not in ${repo}.` });
+      return { oid: c.oid, title: c.messageHeadline, by: who(c.author), at: c.committedDate };
+    });
+    for (const [i, oid] of oids.entries()) known.set(codeKey(repo, oid), commits[i]!);
+  }));
+
+  /** What the newer commit adds to the older one. */
+  const rangeOf = (repo: string, older: Oid, newer: Oid) => once([repo, older, newer], async (): Promise<Range> => {
+    const found = await inTurn(() => github.rest('GET', `/repos/${repo}/compare/${older}...${newer}?per_page=100`));
+    const commits: CodeCommit[] = found.commits.map((c: any) => ({ oid: c.sha, title: c.commit.message.split('\n')[0], by: c.author?.login ?? c.commit.author?.name ?? '', at: c.commit.committer.date }));
+    return { ahead: found.status === 'ahead', whole: found.total_commits === commits.length, commits: commits.reverse() };
+  });
+  async function readReleases(app: App, before: Spot | undefined, prod: Spot | undefined): Promise<Release[]> {
+    const first = spots.find((s) => s.app === app)!;
+    const seen = [before, prod].flatMap((s) => s?.changes ?? []);
+    /** The oldest change to this version. */
+    const began = (changes: VersionChange[], version: string) => changes.filter((c) => c.version === version).sort(newestFirst).at(-1);
+    const code = (version: string) => { const commit = known.get(codeKey(app.repo, version)); return commit instanceof Refused ? undefined : commit; };
+    /** Production can have a version that left test before the oldest change that was read there. It is older than all of those. */
+    const past = (version: string) => before?.changes.at(-1)?.edge && !began(before.changes, version);
+    const order = [...new Set(seen.flatMap((c) => c.version ?? []))].map((version) => ({ version, at: began(seen, version)!.at }))
+      .sort((a, b) => Number(past(a.version) ?? 0) - Number(past(b.version) ?? 0) || newestFirst(a, b)); // on test first, when both began at once
+    if (order.every(({ version }) => code(version))) order.sort((a, b) => newestFirst(code(a.version)!, code(b.version)!));
+
+    // Why something is not known, with the versions it is true for: one gap instead of one per release.
+    const reasons = { changes: new Map<string, string[]>(), migrations: new Map<string, string[]>() };
+    const because = (version: string, reason: string, what: keyof typeof reasons = 'changes') => { reasons[what].set(reason, [...reasons[what].get(reason) ?? [], short(version)]); return null; };
+    const ranges = await Promise.all(order.map(async ({ version }, i): Promise<Range | null> => {
+      const older = order[i + 1]?.version;
+      if (!COMMIT.test(version)) return because(version, 'the image tag names no commit.');
+      const own = known.get(codeKey(app.repo, version));
+      if (own instanceof Refused) return because(version, own.problem.text);
+      if (!older) return null; // the oldest release that is known has nothing to be compared with
+      if (!code(older)) return because(version, 'the commit of the release before is not known.');
+      const range = await orRefused(rangeOf(app.repo, older, version));
+      if (range instanceof Refused) return because(version, range.problem.text);
+      if (!range.ahead) return because(version, 'not built on the release before.');
+      if (!range.whole) because(version, 'there are more than 100 commits since the release before.');
+      return range;
+    }));
+
+    // The history of each path, from each release. From the newest release alone, a later merge can hide a commit that an older one has.
+    const { paths = [], migrations = [] } = app;
+    const all = [...paths, ...migrations];
+    const asked = order.flatMap(({ version }, i) => (ranges[i] ? all.map((path) => ({ start: version, path })) : []));
+    const histories = await each('Paths', app.repo, asked, FILES, ({ start, path }) => `object(oid: ${JSON.stringify(start)}) { ... on Commit { history(first: 100, path: ${JSON.stringify(path.replace(/\/+$/, ''))}) { pageInfo { hasNextPage } nodes { oid committedDate } } } }`, (commit): Touches => {
+      const { nodes, pageInfo } = commit.history;
+      return { oids: new Set(nodes.map((n: { oid: Oid }) => n.oid)), oldest: nodes.at(-1)?.committedDate ?? '', complete: !pageInfo.hasNextPage };
+    });
+    /** A path that no commit touches is more likely a typing mistake than a folder without changes. */
+    const mistaken = new Set(all.filter((path) => { const mine = histories.filter((_, i) => asked[i]!.path === path); return mine.length > 0 && mine.every((h) => !(h instanceof Refused) && h.oids.size === 0); }));
+    for (const path of mistaken) gap(app, null, paths.includes(path) ? 'changes' : 'migrations', `no commit touches ${path} in ${app.repo}. Check it in the configuration.`);
+    /** Whether a commit of a release touches one of the paths. Null when nobody can tell. */
+    const touched = (version: string, some: string[], commit: CodeCommit): boolean | null => {
+      const mine = some.map((path) => ({ path, history: histories[asked.findIndex((a) => a.start === version && a.path === path)]! }));
+      if (mine.some(({ history }) => !(history instanceof Refused) && history.oids.has(commit.oid))) return true;
+      return mine.every(({ path, history }) => !(history instanceof Refused) && !mistaken.has(path) && (history.complete || commit.at > history.oldest)) ? false : null;
+    };
+
+    const releases = await Promise.all(order.map(async ({ version }, i): Promise<Release> => {
+      const commit = code(version);
+      const range = ranges[i];
+      const reached = began(first.changes, version);
+      const release: Release = {
+        version, label: short(version), commit: commit?.oid ?? null, title: commit?.title ?? '', by: commit?.by ?? '', at: !reached || reached.edge ? null : reached.at,
+        migration: null, tested: lastResult(before, version), changes: null,
+      };
+      if (!range) return release;
+      const refused = histories.find((h, n) => asked[n]!.start === version && h instanceof Refused);
+      const hasMigration = (c: CodeCommit) => (migrations.length ? touched(version, migrations, c) : null);
+      const found = range.commits.map(hasMigration);
+      release.migration = found.includes(true) ? true : range.whole && !found.includes(null) ? false : null;
+      const mine = range.commits.map((c) => (paths.length ? touched(version, paths, c) : true));
+      const why = refused instanceof Refused ? refused.problem.text : 'the history of its paths was not read that far.';
+      if (mine.includes(null) && !paths.some((p) => mistaken.has(p))) because(version, why);
+      if (migrations.length && range.whole && release.migration === null && !migrations.some((p) => mistaken.has(p))) because(version, why, 'migrations');
+      if (!range.whole || mine.includes(null)) return release;
+      const changes: Change[] = range.commits.filter((_, n) => mine[n]).map((c) => ({ commit: c.oid, title: c.title, by: c.by, migration: hasMigration(c) }));
+      return { ...release, changes, title: changes[0]?.title ?? release.title, by: changes[0]?.by ?? release.by };
+    }));
+    for (const [reason, labels] of reasons.changes) gap(app, null, 'changes', reason, labels.join(', '));
+    for (const [reason, labels] of reasons.migrations) gap(app, null, 'migrations', reason, labels.join(', '));
+    if (!app.migrations && order.length) gap(app, null, 'migrations', 'the configuration names no folders for them.');
+    if (prod && !before) gap(app, null, 'newest', 'this app has no environment before production.');
+    return releases;
+  }
+  /** Of all the times this version was there. */
+  function lastResult(spot: Spot | undefined, version: string): Release['tested'] {
+    const last = (spot?.changes ?? []).flatMap((c) => (c.version === version ? spot!.results.get(c.oid) ?? [] : [])).sort(newestFirst)[0];
+    return last?.state === 'healthy' || last?.state === 'failed' ? last.state : 'unknown';
+  }
+  function placeOf({ changes: [now], results }: Spot): Place | null {
+    if (now?.version == null) return null;
+    const state = results.get(now.oid)?.state ?? 'unknown';
+    const at = now.edge ? null : now.at;
+    // Which version runs after a failure is not in Git.
+    return state === 'failed' ? { version: null, wanted: now.version, health: 'unknown', at } : { version: now.version, health: state, at };
+  }
+  const deploymentsOf = ({ app, source, changes, results }: Spot, releases: Release[]): Deployment[] => changes.flatMap(({ version, from, oid, at, by, edge }, i) => {
+    if (version === null) return [];
+    const state = results.get(oid)?.state;
+    // The oldest commit that was read may not be the one that released it, so nobody is named for it.
+    // One that was replaced while it was running does not run any more.
+    const status = state === 'healthy' ? 'done' : state === 'failed' ? 'failed' : state === 'syncing' && i === 0 ? 'running' : 'unknown';
+    return [{ id: `${app.id}@${oid}`, app: app.id, from, to: version, by: edge ? null : by, at, mode: deployMode(releases, from, version), status, url: edge ? null : `https://github.com/${source.repo}/commit/${oid}` }];
+  });
+
+  const apps = await Promise.all(config.apps.map(async (app) => {
+    const mine = spots.filter((s) => s.app === app);
+    const prod = mine.find((s) => s.env === production);
+    const releases = await readReleases(app, mine.filter((s) => s !== prod).at(-1), prod);
+    const entries = blocks.find(([id]) => id === app.target)?.[1].filter((e) => e.app === app.id) ?? [];
+    return {
+      id: app.id, releases, deployments: prod ? deploymentsOf(prod, releases) : [],
+      places: Object.fromEntries(mine.flatMap((s) => { const place = placeOf(s); return place ? [[s.env, place]] : []; })),
+      blocked: releases.flatMap(({ version }) => {
+        const entry = entries.find((e) => sameVersion(e.version, version));
+        return entry ? [[`${app.id}@${version}`, entry.reason] as const] : [];
+      }),
+    };
+  }));
+  return {
+    kind: 'live', config, readAt: new Date(now).toISOString(), dryRun,
+    can: { targets: [], unblock: false, orderAcrossTargets: false, rollbackWhileRunning: true },
+    releases: Object.fromEntries(apps.map((a) => [a.id, a.releases])),
+    apps: Object.fromEntries(apps.map((a) => [a.id, a.places])),
+    deployments: apps.flatMap((a) => a.deployments).sort(newestFirst),
+    blocked: Object.fromEntries(apps.flatMap((a) => a.blocked)),
+    runs: [],
+    gaps: gaps.filter((g, i) => gaps.findIndex((o) => o.app === g.app && o.env === g.env && o.text === g.text) === i),
+  };
+}

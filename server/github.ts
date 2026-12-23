@@ -1,0 +1,56 @@
+// The only way out to GitHub. Every failure leaves here in our own words: never a request, a header or GitHub's raw answer.
+import { Refused, type ProblemCode } from '../src/contract.ts';
+
+const API = 'https://api.github.com';
+
+export interface GraphqlError { type?: string; path?: (string | number)[] }
+export interface GitHub {
+  /** GitHub can answer a part. What it could not is null in `data` and named in `errors`. */
+  graphql(query: string, variables: Record<string, unknown>): Promise<{ data: any; errors: GraphqlError[] }>;
+  rest(method: string, path: string, body?: unknown): Promise<any>;
+}
+
+const refused = (code: ProblemCode, text: string) => new Refused({ code, text });
+const down = () => refused('github-down', 'GitHub did not answer as expected. Try again in a minute.');
+
+function limited(headers: Headers): Refused {
+  const wait = headers.get('retry-after');
+  const end = new Date(wait === null ? Number(headers.get('x-ratelimit-reset') ?? NaN) * 1000 : Date.now() + Number(wait) * 1000);
+  const when = Number.isNaN(end.getTime()) ? 'later' : `after ${end.toISOString().slice(11, 16)} UTC`;
+  return refused('github-limit', `GitHub answers no more requests for now. Try again ${when}.`);
+}
+
+function failure({ status, headers }: Response, signIn: string): Refused {
+  if (status === 401) return refused('github-login', `GitHub does not accept the login. ${signIn}`);
+  if ((status === 403 || status === 429) && (headers.has('retry-after') || headers.get('x-ratelimit-remaining') === '0')) return limited(headers);
+  if (status === 403 || status === 404) return refused('github-refused', 'GitHub does not show this to your account, or it does not exist. Check the names in the configuration.');
+  return down();
+}
+
+/** `signIn` is what a person can do when the login is not accepted. It depends on where the token came from. */
+export function createGitHub({ token, fetch, signIn = 'Sign in again.' }: { token: string; fetch: typeof globalThis.fetch; signIn?: string }): GitHub {
+  async function ask(method: string, path: string, body?: unknown): Promise<{ content: any; headers: Headers }> {
+    try {
+      const answer = await fetch(API + path, {
+        method,
+        headers: { Authorization: `Bearer ${token}`, Accept: 'application/vnd.github+json', 'User-Agent': 'ReleaseShip', 'X-GitHub-Api-Version': '2026-03-10' },
+        body: body === undefined ? null : JSON.stringify(body),
+        signal: AbortSignal.timeout(20_000),
+      });
+      if (!answer.ok) throw failure(answer, signIn);
+      return { content: answer.status === 204 ? null : await answer.json(), headers: answer.headers };
+    } catch (e) {
+      throw e instanceof Refused ? e : down(); // the message of any other error could quote the request
+    }
+  }
+  return {
+    rest: async (method, path, body) => (await ask(method, path, body)).content,
+    async graphql(query, variables) {
+      const { content, headers } = await ask('POST', '/graphql', { query, variables });
+      const errors: GraphqlError[] = content?.errors ?? [];
+      if (errors.some((e) => e.type?.startsWith('RATE_LIMIT'))) throw limited(headers); // seen with and without -ED
+      if (!content?.data) throw down();
+      return { data: content.data, errors: errors.map(({ type, path }) => ({ type, path })) };
+    },
+  };
+}

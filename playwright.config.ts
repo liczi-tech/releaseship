@@ -1,6 +1,7 @@
 import { defineConfig } from '@playwright/test';
 
 const PORT = 8795;
+const STATES = 8796;
 
 export default defineConfig({
   testDir: 'test/browser',
@@ -13,8 +14,13 @@ export default defineConfig({
   use: { trace: 'retain-on-failure', viewport: { width: 1280, height: 800 } },
   // The tests open addresses such as "#/apps/checkout", so the page itself is decided here.
   projects: [
-    { name: 'served', use: { baseURL: `http://127.0.0.1:${PORT}/demo.html` } },
+    { name: 'served', testIgnore: /states\.spec/, use: { baseURL: `http://127.0.0.1:${PORT}/demo.html` } },
     { name: 'file', grep: /@main/, use: { baseURL: new URL('dist/releaseship-demo.html', import.meta.url).href } },
+    { name: 'states', testMatch: /states\.spec/, use: { baseURL: `http://127.0.0.1:${STATES}/test/browser/states.html` } },
   ],
-  webServer: { command: 'node scripts/preview.ts', env: { PORT: String(PORT) }, url: `http://127.0.0.1:${PORT}/demo.html` },
+  webServer: [
+    { command: 'node scripts/preview.ts', env: { PORT: String(PORT) }, url: `http://127.0.0.1:${PORT}/demo.html` },
+    // The states are not part of the build, so a dev server draws them.
+    { command: `npx vite --host 127.0.0.1 --port ${STATES} --strictPort`, url: `http://127.0.0.1:${STATES}/test/browser/states.html` },
+  ],
 });

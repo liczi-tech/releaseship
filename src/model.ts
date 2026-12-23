@@ -1,9 +1,8 @@
 // Pure rules of the board: no DOM, no network, no clock. Covered by test/model.test.ts, rules.test.ts and config.test.ts.
 // Every app has a release cycle of its own: its versions, its deployments and its rollbacks touch no other app.
-import type { Abilities, App, AppId, BoardConfig, Deployment, EnvId, Gap, Mode, Place, Release, Run, Target, Version } from './contract.ts';
-import type { DemoDeployment, DemoState } from './demo/data.ts';
+import type { Abilities, App, AppId, BoardConfig, Deployment, EnvId, Gap, Mode, Place, Release, Run, Snapshot, Target, Version } from './contract.ts';
 
-/** What the rules need to know. A `Snapshot` has it, and so has the state of the demo. */
+/** What the rules need to know. A `Snapshot` has it, and so has the data of the demo. */
 export interface Facts {
   releases: Record<AppId, Pick<Release, 'version' | 'tested'>[]>;
   apps: Record<AppId, Record<EnvId, Pick<Place, 'version' | 'wanted' | 'health' | 'sync'>>>;
@@ -14,13 +13,13 @@ export interface Facts {
   gaps?: Pick<Gap, 'app' | 'what'>[];
 }
 export type Why = 'unknown' | 'never-ran' | 'blocked' | 'current' | 'not-tested' | 'unhealthy' | 'unconfirmed' | 'by-hand';
-export interface Verdict { action: Mode | null; why?: Why; /** Nobody recorded whether this version ran. */ unsure?: true }
+export interface Verdict { action: Mode | null; why?: Why; /** Nothing proves that this version ran well. */ unsure?: true }
 export interface Status { kind: 'not-shipped' | 'failed' | 'drift' | 'same' | 'newest-unknown' | 'ready' | Why; to?: Version; waiting?: number; direct?: boolean }
 
 export const TARGET_TYPES: Target['type'][] = ['pin', 'tag'];
 export const GATES: NonNullable<App['gate']>[] = ['healthy', 'none'];
 
-const isObject = (v: unknown): v is Record<string, any> => v !== null && typeof v === 'object' && !Array.isArray(v);
+export const isObject = (v: unknown): v is Record<string, any> => v !== null && typeof v === 'object' && !Array.isArray(v);
 const isText = (v: unknown): v is string => typeof v === 'string' && v.trim() !== '';
 const isList = (v: unknown) => Array.isArray(v) && v.length > 0 && v.every(isText);
 /** An id ends up in "app@version, app@version", which the workflow takes apart again. */
@@ -97,7 +96,7 @@ const place = (releases: Versioned[] | undefined, version: Version | null) => (r
 const wanted = (here: Pick<Place, 'version' | 'wanted'>) => here.wanted ?? here.version;
 const lastEnv = (config: BoardConfig) => config.environments.at(-1)!.id;
 /** The environment an app has to pass before production, or null. */
-const gateEnv = (config: BoardConfig, app: App) => config.environments.map((e) => e.id).filter((id) => id in app.versions).at(-2) ?? null;
+export const gateEnv = (config: BoardConfig, app: App) => config.environments.map((e) => e.id).filter((id) => id in app.versions).at(-2) ?? null;
 
 /** Decided by the order of releases, not by the look of the number. Null when a version is not in the list. */
 export function deployMode(releases: Versioned[] | undefined, current: Version | null, target: Version | null): Mode | null {
@@ -113,13 +112,15 @@ export function releasesBetween<R extends Versioned>(releases: R[], from: Versio
   return a === -1 || b === -1 ? null : releases.slice(Math.min(a, b), Math.max(a, b));
 }
 
-/** Whether a version ran on production. Its own deployments decide; that a later one left it counts only without them. */
+/** Whether a version ran on production. Its own deployments decide. That production left it counts only if it was there before the first of them. */
 function ranThere(state: Facts, appId: AppId, version: Version): 'yes' | 'no' | 'unsure' {
   const mine = state.deployments.filter((d) => d.app === appId);
   const results = mine.filter((d) => d.to === version).map((d) => d.status);
   if (results.length === 0) return mine.some((d) => d.from === version) ? 'yes' : 'no';
   if (results.includes('done')) return 'yes';
-  return results.every((r) => r === 'failed') ? 'no' : 'unsure';
+  // The list is newest first, so the last index is the oldest.
+  const wasThere = mine.findLastIndex((d) => d.from === version) > mine.findLastIndex((d) => d.to === version);
+  return results.every((r) => r === 'failed') && !wasThere ? 'no' : 'unsure';
 }
 
 /** Whether the board can start a release of this app at all. */
@@ -186,19 +187,6 @@ export function earlierVersions(config: BoardConfig, app: App, state: Facts): Ve
   return (state.releases[app.id] ?? []).map((r) => r.version).filter((v) => releaseAction(config, app, state, v).action === 'rollback');
 }
 
-/** Writes down how a deployment ended. A failed one leaves the old version running while Git asks for the new one. */
-export function finishDeployment(state: DemoState, env: EnvId, { app, to, by }: { app: AppId; to: Version; by: string }, ok: boolean): DemoDeployment {
-  const places = state.apps[app]!;
-  const here = places[env]!;
-  const from = wanted(here);
-  const id = Math.max(0, ...state.deployments.map((d) => d.id)) + 1;
-  const written: DemoDeployment = { id, app, from, to, by, ago: 0, mode: deployMode(state.releases[app], from, to), status: ok ? 'done' : 'failed' };
-  state.deployments.unshift(written);
-  if (ok) places[env] = to === here.version ? { version: to, ago: here.ago, health: here.health } : { version: to, ago: 0, health: 'healthy' };
-  else if (to !== here.version) places[env] = { ...here, wanted: to };
-  return written;
-}
-
 /** The release that says most about a waiting version: one with a migration, else the newest that is more than a patch. */
 export const headline = <R extends Pick<Release, 'version'> & { migration?: boolean | null }>(releases: R[]): R | null => releases.find((r) => r.migration) ?? releases.find((r) => r.version.endsWith('.0')) ?? releases[0] ?? null;
 
@@ -243,6 +231,31 @@ export const splitByTarget = <I extends { app: AppId }>(config: BoardConfig, ite
 /** What a run did not start, to put it back into the list. */
 export const returnedItems = (run: Pick<Run, 'items'>): [AppId, Version][] =>
   run.items.flatMap(({ app, to, state }) => (state === 'not-started' && to !== null ? [[app, to]] : []));
+
+/** So long a new run may stay invisible in GitHub. */
+export const SHOWS_UP_MS = 120_000;
+/** One app of a start whose answer was lost. */
+export interface LostStart {
+  app: AppId; to: Version;
+  /** All apps of the same call. Their run can name one before the other. */
+  call: AppId[];
+  /** How many starts of this app are without an answer, when the person allowed another one. */
+  starts: number;
+  /** The ids of the runs and deployments from before the first of them. */
+  known: Set<string>;
+  at: number;
+}
+/** Whether a run came after the start and has its app. */
+export const isRunFor = ({ app, known }: Pick<LostStart, 'app' | 'known'>, run: Run) => !known.has(run.id) && run.items.some((i) => i.app === app);
+/** What a read says about a start without an answer. `held`: it settles nothing, so the app must not be sent again by itself. */
+export function fateOf({ readAt, runs, deployments, gaps }: Pick<Snapshot, 'readAt' | 'runs' | 'deployments' | 'gaps'>, start: LostStart): 'held' | 'ran' | 'none' {
+  // A run that ended may be gone from the list, but its deployment is in Git. One start can show up as both.
+  const seen = Math.max(runs.filter((r) => isRunFor(start, r)).length, deployments.filter((d) => d.app === start.app && d.to === start.to && !start.known.has(d.id)).length);
+  if (seen >= start.starts) return 'ran';
+  if (!(Date.parse(readAt) >= start.at + SHOWS_UP_MS) || gaps.some((g) => g.what === 'runs')) return 'held';
+  const mayStillBeIt = (r: Run) => !start.known.has(r.id) && (r.status === 'running' || r.status === 'unknown') && (r.items.length === 0 || r.items.some((i) => start.call.includes(i.app)));
+  return runs.some(mayStillBeIt) ? 'held' : seen ? 'ran' : 'none';
+}
 
 /** What people read for a version: its label, else the short form of a commit, else the version itself. */
 export const versionLabel = (snapshot: { releases: Record<AppId, Pick<Release, 'version' | 'label'>[]> }, app: AppId, version: Version): string =>

@@ -1,0 +1,31 @@
+// The small drawn parts: status marks and icons.
+export type MarkKind = 'ok' | 'bad' | 'run' | 'back' | 'none' | 'drift' | 'build';
+
+const GLYPH: Record<MarkKind, string> = {
+  ok: 'M8 12.4l2.8 2.8L16 9.6',
+  bad: 'M9 9l6 6M15 9l-6 6',
+  run: 'M12 16V8.4M8.8 11.4L12 8.2l3.2 3.2',
+  back: 'M15.6 15.4a4 4 0 0 0-3.8-5.6H8.6M10.8 7.4L8.4 9.8l2.4 2.4',
+  none: 'M9 12h6',
+  drift: 'M8 10.2h7.6l-1.8-1.8M16 13.8H8.4l1.8 1.8',
+  build: 'M9.4 9.9a1.3 1.3 0 1 0 0-2.6a1.3 1.3 0 1 0 0 2.6M14.6 9.9a1.3 1.3 0 1 0 0-2.6a1.3 1.3 0 1 0 0 2.6M9.4 16.7a1.3 1.3 0 1 0 0-2.6a1.3 1.3 0 1 0 0 2.6M9.4 9.9v4.2M14.6 9.9c0 2.6-5.2 1.6-5.2 4.2',
+};
+
+/** The status mark: a hexagon, like the scales of the family logo. The sign inside carries the meaning, colour only helps. */
+export const Mark = ({ kind, tone = kind, name }: { kind: MarkKind; tone?: string; name?: string }) => (
+  <svg className={`mark ${tone}`} viewBox="0 0 24 24" {...(name ? { role: 'img', 'aria-label': name } : { 'aria-hidden': true })}>
+    <path className="shape" d="M7.5 4h9L21 12l-4.5 8h-9L3 12z" />
+    <path className="glyph" d={GLYPH[kind]} />
+  </svg>
+);
+
+const Icon = ({ name, d }: { name: string; d: string }) => <svg className={`icon ${name}`} viewBox="0 0 16 16" aria-hidden="true"><path d={d} /></svg>;
+export const Chevron = () => <Icon name="chevron" d="M4 6l4 4 4-4" />;
+export const Arrow = () => <Icon name="arrow" d="M2.5 8h10M9 4.5L12.5 8 9 11.5" />;
+export const Up = () => <Icon name="up" d="M8 13V3.5M4 7l4-4 4 4" />;
+export const Cross = () => <Icon name="cross" d="M4 4l8 8M12 4l-8 8" />;
+export const Dots = () => (
+  <svg className="dots" viewBox="0 0 10 16" aria-hidden="true">
+    {[3, 8, 13].flatMap((y) => [2.5, 7.5].map((x) => <circle key={`${x} ${y}`} cx={x} cy={y} r={1.3} />))}
+  </svg>
+);

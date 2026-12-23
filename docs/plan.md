@@ -12,10 +12,10 @@ Later the same code also runs as one hosted board: anybody signs in with GitHub 
 
 ## Where it stands
 
-- **Works:** a clickable demo on invented data, the rules behind it with 18 tests, the configuration format.
+- **Works:** the board in React, as a demo on invented data and as a live page that reads GitHub through a local server.
 - **Tried, outside this repository:** the workflow that releases, and Argo CD reporting results to GitHub.
-- **Missing:** anything that reads GitHub or starts the workflow.
-- **Next:** 02 and 03, then 06, then 04.
+- **Missing:** the sign-in, and starting the workflow.
+- **Next:** 06, which is in progress, then 04.
 
 ## Milestones
 
@@ -34,11 +34,11 @@ Status is one of: ready, waiting, in progress, in review, done.
 | Id | Task | Depends on | Status | Who |
 | --- | --- | --- | --- | --- |
 | 01 | [Ground: Vite, TypeScript, the contract, safer rules](tasks/01-ground.md) | | done | agent |
-| 02 | [The board in React, on the demo source](tasks/02-react-board.md) | 01 | in progress | agent |
-| 03 | [Read GitHub: the local server and the live source](tasks/03-read-github.md) | 01 | in progress | agent |
+| 02 | [The board in React, on the demo source](tasks/02-react-board.md) | 01 | done | agent |
+| 03 | [Read GitHub: the local server and the live source](tasks/03-read-github.md) | 01 | done | agent |
 | 04 | [Start releases: checks, dispatch, runs](tasks/04-start-releases.md) | 06 | waiting | agent |
 | 05 | [Live end to end, and the documents](tasks/05-live-end-to-end.md) | 02, 04 | waiting | agent |
-| 06 | [Sign in with GitHub](tasks/06-sign-in.md), built before 04 | 02, 03 | waiting | agent |
+| 06 | [Sign in with GitHub](tasks/06-sign-in.md), built before 04 | 02, 03 | in progress | agent |
 | 07 | [One hosted board for everybody](tasks/07-hosted.md), three pull requests | C | waiting | agent |
 | 08 | The release workflow and the Argo CD settings as a template for customers | C | waiting | agent |
 | A | Write the real configuration, outside the repository. Open the board and compare five apps with GitHub | 02, 03 | waiting | owner |
