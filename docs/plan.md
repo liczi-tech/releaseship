@@ -17,7 +17,7 @@ sees their own projects, or runs the same page with an App of their own.
   server.
 - **Tried, outside this repository:** the workflow that releases, and Argo CD reporting results to GitHub.
 - **Missing:** the sign-in, and starting the workflow.
-- **Next:** 06, then 09 and 04. The local server is replaced by a static page ([decision 5](decisions.md)); a first
+- **Next:** 06, which is in progress, then 09 and 04. The local server is replaced by a static page ([decision 5](decisions.md)); a first
   version of 06 with sessions on a server was stopped.
 
 ## Milestones
@@ -41,7 +41,7 @@ Status is one of: ready, waiting, in progress, in review, done.
 | 03 | [Read GitHub: the local server and the live source](tasks/03-read-github.md) | 01 | done | agent |
 | 04 | [Start releases: checks, dispatch, runs](tasks/04-start-releases.md) | 06 | waiting | agent |
 | 05 | [Live end to end, and the documents](tasks/05-live-end-to-end.md) | 02, 04, 09 | waiting | agent |
-| 06 | [The static page, and signing in](tasks/06-static-page.md), built before 04 | 02, 03 | ready | agent |
+| 06 | [The static page, and signing in](tasks/06-static-page.md), built before 04 | 02, 03 | in progress | agent |
 | 07 | [One public board for everybody](tasks/07-hosted.md), two pull requests | C | waiting | agent |
 | 08 | The release workflow and the Argo CD settings as a template for customers | C | waiting | agent |
 | 09 | [Fewer requests for the first read](tasks/09-fewer-requests.md) | 06 | waiting | agent |
