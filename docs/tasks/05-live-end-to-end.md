@@ -9,19 +9,34 @@ what exists now, and the owner has a short guide for his first trial run.
 
 ## Read first
 
-- `AGENTS.md`, `docs/plan.md` (steps A to D), `docs/decisions.md`
-- `src/main-live.tsx`, `src/live/source.ts`, `server/local.ts`, `test/fake-github.ts`, `test/browser/states.html`
-- `README.md:8-11`, `:44-101`, `SECURITY.md:9-27`, `docs/design.md`, `docs/comparison.md:13`
+- `AGENTS.md`, `docs/plan.md` (steps A to E), `docs/decisions.md`, `docs/tasks/06-sign-in.md`
+- `src/main-live.tsx`, `src/live/source.ts`, `server/local.ts`, `test/fake-github.ts`, `test/browser/states.html`,
+  `test/browser/states.tsx`, `test/browser/live.spec.ts`, `test/browser/login.spec.ts`
+- `README.md:8-11`, `:44-101`, `SECURITY.md`, `docs/design.md`, `docs/comparison.md:13`
 
 ## Contract
 
 `test/browser/live-server.ts` starts the real `server/local.ts` and `server/api.ts` on the built page, with
-`test/fake-github.ts` as `fetch` and an invented token. Nothing in `server/` gets a switch or a variable for tests: the
-fake comes in through the arguments that exist.
+`test/fake-github.ts` as `fetch`, and signs in through the fake, as in `test/browser/login.spec.ts`. Extend what the
+earlier tasks left for `live.spec.ts` instead of starting a second one. Nothing in `server/` gets a switch or a
+variable for tests: the fake comes in through the arguments that exist.
 
 The fake can be told, per test: which app fails, that `plan` refuses, that the answer to the dispatch is lost, that
 GitHub is down, that a person changes a version in Git, and that it goes to the next step now. Tests do not wait for
 real minutes: polling times are arguments of `createLiveSource` and `createApi`.
+
+`test/browser/states.tsx` can play any state or answer without a server. Use it for what the fake GitHub cannot reach.
+
+### What real data looks like
+
+Task 03 found these. The page has to survive all of them, and none may look like good news:
+
+- A version that names no commit has an empty `title` and `by`.
+- The oldest deployment that was read can have `by` and `url` null. Its `at` is then only the latest possible time.
+- Gaps about blocked versions, and about results that were not read, have `app: null`.
+- Results are read only back to the current versions. Older deployments are often `unknown`, so a rollback to them is
+  offered as `unsure`.
+- The first read of a large board takes minutes, not seconds.
 
 ## Steps, test first
 
@@ -35,26 +50,38 @@ real minutes: polling times are arguments of `createLiveSource` and `createApi`.
    - a rollback starts while the same app is still deploying;
    - `plan` refuses with two sentences: both are on the page, and the list is back;
    - somebody changed production in between: the page says so and shows the new version;
-   - the answer is lost: the page tells the person to look in GitHub, and the fake saw one dispatch;
+   - the answer is lost: the page tells the person to look in GitHub, holds these apps, and the fake saw one
+     dispatch. A rollback of a held app goes out only after the person confirms;
    - GitHub is down, then back: old data with its age, then new data;
    - a row is being dragged and the focus is in the search field while new data arrives: neither is lost;
    - the dry run says so on every page;
+   - the first read takes long: the page says that it is still reading, and that a large board can take minutes;
+   - the 8 hours end while a release is running: the page says so, and after a new sign-in the run is still there;
+   - signing in as a second person: nothing of the first person's data or list is left on the page;
+   - somebody without write access approves: the page says that GitHub refused and that nothing started;
    - keyboard only: the whole way from the dashboard to an approved list;
-   - 360 px, light and dark; no message in the console; the token is nowhere in the page or its requests.
+   - 360 px, light and dark; no message in the console; "Made by Liczi Tech" is there and covers nothing; the token
+     is nowhere in the page or its requests.
 2. Fix what these find, where it belongs: rules in the model, reading in the server, drawing in `src/ui`.
 3. **Documents.** Say it once, link to the rest.
-   - `README.md`: status, a section "Use it on your repositories" (requirements, configuration, `npm start`, the
-     trial run), the roadmap. Nothing may still say that the board does not connect to GitHub.
-   - `SECURITY.md`: "Today" describes the local server, with a table of risks and rules like the one for the planned
-     function. Name the limit: another program or account on the same Mac can reach the port, and a program can send
-     any `Origin`. The checks stop other websites, not local software.
+   - `README.md`: status, a section "Use it on your repositories" (requirements, configuration, the App and the
+     sign-in, `npm start`, the trial run), the roadmap with the hosted board. Nothing may still say that the board
+     does not connect to GitHub.
+   - `SECURITY.md`: "Today" describes the local server, and the table of risks says what is built. Name the limit:
+     another program of the same user can read the App file and the memory of the server, and it can wait on the
+     port for a sign-in. The checks stop other websites and other people, not that.
    - `docs/design.md`: "Parts" with both ways to host, the open questions that are answered, and what the board reads.
-   - `docs/requirements.md`: the workflow writes each refusal as `::error::`, at most 10 per step; `app` has to be sent
-     even with a list; `block` belongs to the whole call; inputs reach a script through `env`, never inside `${{ }}`;
-     the token of the hosted version also needs "Checks: read".
+   - `docs/requirements.md`: the workflow writes each refusal as `::error::`, at most 10 per step; `app` has to be
+     sent even with a list; `block` belongs to the whole call; inputs reach a script through `env`, never inside
+     `${{ }}`.
    - `docs/configuration.md`: an example with one app that is only shown.
    - `docs/trial.md`: steps B and C of the plan as a checklist of one page: what to run, what to look at in GitHub,
-     what proves it, how to stop. Include the first real dispatch: does the page show the run's address?
+     what proves it, how to stop. Include the first real dispatch: does the page show the run's address, and does
+     GitHub name the owner as the one who started it? Include what no test has seen: a private repository, single
+     sign-on, a real result from Argo CD, the real file with blocked versions, Safari, dragging by touch, a screen
+     reader. Step C runs at a real customer: an owner there installs `releaseship-dev` on the chosen repositories
+     and uninstalls it afterwards. **The customer's name, repositories and hosts stay out of the page, the pull
+     request and every screenshot.**
    - `docs/comparison.md:13`, `CHANGELOG.md`, `docs/plan.md`.
 4. Read every changed document once for names of clients, repositories, hosts and people.
 
@@ -62,13 +89,14 @@ real minutes: polling times are arguments of `createLiveSource` and `createApi`.
 
 - `npm run check` passes with the network switched off, on Node 22 and on the newest Node.
 - `npx playwright test live --list` shows every line of step 1.
-- `grep -rnE "does not connect|nothing here is implemented|not deploy anything yet" -i README.md docs SECURITY.md` finds
-  nothing.
+- `grep -rnE "does not connect|nothing here is implemented|not deploy anything yet" -i README.md docs SECURITY.md`
+  finds nothing.
 - Every relative link in the changed documents leads to a file that exists. Show the command you used.
-- By hand, with the network on: `npm start -- --config examples/monorepo.json` starts, and the board names what it
-  cannot read (those repositories are invented) instead of showing an empty or a healthy one. It only reads.
+- By hand, with the network on: `npm start -- --config examples/monorepo.json --login gh` starts, and the board
+  names what it cannot read (those repositories are invented) instead of showing an empty or a healthy one. It only
+  reads.
 - `git diff <merge of 01> --stat -- public/_headers` is empty.
 
 ## Not in this task
 
-A real dispatch, which is the owner's step B. Hosting, sign-in, tags, drift, saving the list.
+A real dispatch, which is the owner's step B. Hosting (07), tags, drift, saving the list.
