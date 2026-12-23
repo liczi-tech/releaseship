@@ -1,0 +1,175 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import type { App, BoardConfig, RunItem, Snapshot } from '../src/contract.ts';
+import { config, state, type DemoState } from '../src/demo/data.ts';
+import { appStatus, earlierVersions, finishDeployment, githubSteps, planList, releaseAction, returnedItems, splitByTarget, versionLabel, type Facts } from '../src/model.ts';
+
+// Checkout: 2.8.1 on test, 2.6.0 on production, and 2.4.0 was there before it.
+const app = (id: string): App => config.apps.find((a) => a.id === id)!;
+const facts = (change: (s: Facts) => void): Facts => { const s: Facts = structuredClone(state); change(s); return s; };
+/** Compiles only while what a source reports has everything the rules need. */
+export const fits = (snapshot: Snapshot): Facts => snapshot;
+const onTest = (place: Facts['apps'][string][string]) => facts((s) => { s.apps.checkout!.test = place; });
+const act = (version: string, s: Facts, a = app('checkout')) => releaseAction(config, a, s, version);
+const status = (s: Facts, a = app('checkout')) => appStatus(config, a, s);
+
+test('gate: when the version on test is not known, nothing can be released', () => {
+  const unknown = { action: null, why: 'unknown' };
+  assert.deepEqual(act('2.8.1', facts((s) => { delete s.apps.checkout!.test; })), unknown);
+  assert.deepEqual(act('2.8.1', onTest({ version: null, health: 'unknown' })), unknown);
+  assert.deepEqual(act('2.8.1', onTest({ version: '9.9.9', health: 'healthy' })), unknown);
+  assert.equal(status(onTest({ version: '9.9.9', health: 'healthy' })).kind, 'unknown');
+});
+
+test('gate: a release is compared with what Git asks for on test, not with what still runs there', () => {
+  const back = onTest({ version: '2.8.1', wanted: '2.7.0', health: 'healthy' });
+  assert.deepEqual(act('2.8.1', back), { action: null, why: 'not-tested' });
+  assert.deepEqual(act('2.6.1', back), { action: 'deploy' });
+});
+
+test('gate: an app with "gate": "none" does not look at test', () => {
+  const free: App = { ...app('checkout'), gate: 'none' };
+  assert.deepEqual(act('2.8.1', onTest({ version: null, health: 'unknown' }), free), { action: 'deploy' });
+});
+
+test('bug: test has { version: null, wanted: 2.8.1, health: unknown }, so 2.8.1 must not be released', () => {
+  const s = onTest({ version: null, wanted: '2.8.1', health: 'unknown' });
+  assert.deepEqual(act('2.8.1', s), { action: null, why: 'unhealthy' });
+  assert.deepEqual(status(s), { kind: 'unhealthy', to: '2.8.1', waiting: 4, direct: false });
+  assert.deepEqual(planList(config, s, new Map([['checkout', '2.8.1']])), []);
+});
+
+test('gate: a version that failed on test is refused, whatever still runs there is healthy', () => {
+  assert.deepEqual(act('2.8.1', onTest({ version: '2.8.0', wanted: '2.8.1', health: 'healthy' })), { action: null, why: 'unhealthy' });
+});
+
+test('gate: no result on test yet is not the same as unhealthy, and not releasable', () => {
+  for (const health of ['unknown', 'syncing'] as const) {
+    const s = onTest({ version: '2.8.1', health });
+    assert.deepEqual(act('2.8.1', s), { action: null, why: 'unconfirmed' }, health);
+    assert.deepEqual(status(s), { kind: 'unconfirmed', to: '2.8.1', waiting: 4, direct: false }, health);
+  }
+  assert.deepEqual(act('2.8.1', onTest({ version: '2.8.1', health: 'degraded' })), { action: null, why: 'unhealthy' });
+});
+
+test('gate: an older version needs a good last result on test, when the source tells one', () => {
+  const tested = (result?: 'healthy' | 'failed' | 'unknown') => facts((s) => { s.releases.checkout![1]!.tested = result; });
+  assert.deepEqual(act('2.8.0', tested('failed')), { action: null, why: 'unhealthy' });
+  assert.deepEqual(act('2.8.0', tested('unknown')), { action: null, why: 'unconfirmed' });
+  assert.deepEqual(act('2.8.0', tested('healthy')), { action: 'deploy' });
+  assert.deepEqual(act('2.8.0', tested()), { action: 'deploy' });
+});
+
+test('bug: 2.8.0 fails, back to 2.6.0, then 2.8.1 goes out: 2.8.0 is not a version to go back to', () => {
+  const s: DemoState = structuredClone(state);
+  const deploy = (to: string, ok: boolean) => finishDeployment(s, 'prod', { app: 'checkout', to, by: 'You' }, ok);
+  deploy('2.8.0', false);
+  deploy('2.6.0', true);
+  deploy('2.8.1', true);
+  assert.deepEqual(earlierVersions(config, app('checkout'), s), ['2.6.0', '2.4.0']);
+  assert.deepEqual(act('2.8.0', s), { action: null, why: 'never-ran' });
+});
+
+test('what was recorded about a version decides whether it ran on production', () => {
+  type Status = Facts['deployments'][number]['status'];
+  const recorded = (...results: Status[]) => act('2.5.0', facts((s) => {
+    s.deployments.unshift(...results.map((status) => ({ app: 'checkout', from: '2.4.0', to: '2.5.0', status })), { app: 'checkout', from: '2.5.0', to: '2.6.0', status: 'done' });
+  }));
+  const no = { action: null, why: 'never-ran' };
+  const unsure = { action: 'rollback', unsure: true };
+  assert.deepEqual(recorded('done'), { action: 'rollback' });
+  assert.deepEqual(recorded('failed', 'done'), { action: 'rollback' });
+  assert.deepEqual(recorded('failed', 'failed'), no);
+  assert.deepEqual(recorded('unknown'), unsure);
+  assert.deepEqual(recorded('running'), unsure);
+  assert.deepEqual(recorded('failed', 'unknown'), unsure); // it did not only fail
+  assert.deepEqual(recorded(), { action: 'rollback' }); // nothing recorded, but it was left
+  assert.deepEqual(act('2.5.0', facts((s) => { s.deployments.unshift({ app: 'catalog', from: '2.5.0', to: '2.5.0', status: 'done' }); })), no);
+});
+
+test('by hand: nothing is offered for an app without a target, or with one the source cannot start', () => {
+  const byHand = { action: null, why: 'by-hand' };
+  const shown: App = { ...app('checkout'), target: null };
+  const can = (...targets: ('pin' | 'tag')[]) => facts((s) => { s.can = { targets }; });
+  for (const [s, a] of [[facts(() => {}), shown], [can(), app('checkout')], [can('tag'), app('checkout')]] as const) {
+    assert.deepEqual(act('2.8.1', s, a), byHand);
+    assert.deepEqual(act('2.4.0', s, a), byHand);
+    assert.deepEqual(act('2.5.0', s, a), byHand); // never ran there, which does not matter
+    assert.deepEqual(status(s, a), { kind: 'by-hand', to: '2.8.1', waiting: 4, direct: false });
+    assert.deepEqual(earlierVersions(config, a, s), []);
+  }
+  assert.deepEqual(act('2.8.1', can('pin')), { action: 'deploy' });
+  assert.deepEqual(act('2.8.0', can('pin', 'tag'), app('website')), { action: 'deploy' });
+  assert.deepEqual(act('2.8.0', can('pin'), app('website')), byHand);
+});
+
+test('by hand: comes before blocks and the gate, but after "unknown" and "up to date"', () => {
+  const shown: App = { ...app('checkout'), target: null };
+  assert.equal(act('2.8.1', facts((s) => { s.blocked['checkout@2.8.1'] = 'Refunds fail'; }), shown).why, 'by-hand');
+  assert.equal(act('2.8.1', onTest({ version: '2.8.1', health: 'degraded' }), shown).why, 'by-hand');
+  assert.equal(act('9.9.9', facts(() => {}), shown).why, 'unknown');
+  assert.equal(status(facts((s) => { s.apps.checkout!.prod!.version = '2.8.1'; }), shown).kind, 'same');
+});
+
+test('by hand: after a failure neither the way back nor another try is offered', () => {
+  const s = facts((x) => { Object.assign(x.apps.checkout!.prod!, { wanted: '2.8.1' }); });
+  const shown: App = { ...app('checkout'), target: null };
+  assert.deepEqual(act('2.6.0', s, shown), { action: null, why: 'by-hand' });
+  assert.deepEqual(act('2.8.1', s, shown), { action: null, why: 'current' });
+  assert.deepEqual(status(s, shown), { kind: 'failed', to: '2.8.1' });
+});
+
+test('no test environment: "up to date" only when the source can see new builds', () => {
+  const newest = (id: string) => facts((s) => { s.apps.reports!.prod!.version = '0.8.1'; s.gaps = [{ app: id, what: 'newest' }, { app: 'reports', what: 'history' }]; });
+  assert.equal(status(newest('reports'), app('reports')).kind, 'newest-unknown');
+  assert.equal(status(newest('checkout'), app('reports')).kind, 'same');
+  assert.equal(status(facts((s) => { s.gaps = [{ app: 'reports', what: 'newest' }]; }), app('reports')).kind, 'ready');
+  assert.equal(status(facts((s) => { s.gaps = [{ app: 'search', what: 'newest' }]; }), app('search')).kind, 'same'); // test says what is new
+});
+
+test('a failure on production is named even when the version on test is not known', () => {
+  const s = facts((x) => { Object.assign(x.apps.checkout!.prod!, { version: null, wanted: '2.8.1', health: 'unknown' }); delete x.apps.checkout!.test; });
+  assert.deepEqual(status(s), { kind: 'failed', to: '2.8.1' });
+});
+
+test('a list is split by target, in the order of the list', () => {
+  const items = ['checkout', 'website', 'catalog'].map((id) => ({ app: id, from: '1', to: '2' }));
+  assert.deepEqual(splitByTarget(config, items).map((group) => group.map((i) => i.app)), [['checkout', 'catalog'], ['website']]);
+  assert.deepEqual(splitByTarget(config, items.slice(2)), [[{ app: 'catalog', from: '1', to: '2' }]]);
+  assert.deepEqual(splitByTarget(config, []), []);
+});
+
+test('what a run did not start goes back to the list, in order', () => {
+  const item = (app: string, to: string | null, state: RunItem['state']): RunItem => ({ app, from: '1', to, mode: 'deploy', state, phase: null, url: null });
+  const items = [item('catalog', '1.14.1', 'done'), item('checkout', '2.8.1', 'failed'), item('website', '2.8.0', 'not-started'), item('reports', null, 'not-started'), item('storefront', '6.3.1', 'not-started'), item('search', '1.6.0', 'unknown')];
+  assert.deepEqual(returnedItems({ items }), [['website', '2.8.0'], ['storefront', '6.3.1']]); // nobody knows which version of Reports
+});
+
+test('a version is shown by its label, a commit without one by 7 characters', () => {
+  const commit = '9f31c2e0a41d7f3c08e5f717ac9d26d0f7aa3be1';
+  const releases = { releases: { checkout: [{ version: commit, label: '2.8.1' }] } };
+  assert.equal(versionLabel(releases, 'checkout', commit), '2.8.1');
+  assert.equal(versionLabel(releases, 'catalog', commit), '9f31c2e');
+  assert.equal(versionLabel(releases, 'checkout', '0.4.0'), '0.4.0');
+});
+
+test('steps by hand name the branch of the workflow', () => {
+  const other: BoardConfig = structuredClone(config);
+  Object.assign(other.targets.cluster!, { branch: 'release' });
+  assert.deepEqual(githubSteps(other, [{ app: app('checkout'), to: '2.8.1' }], false), [{ repo: 'harbor-shop/infra', workflow: 'promote.yml', branch: 'release', several: 'checkout@2.8.1', inOrder: false }]);
+});
+
+test('steps by hand: a run of its own for every target', () => {
+  const two: BoardConfig = structuredClone(config);
+  two.targets.other = { type: 'pin', repo: 'harbor-shop/other', workflow: 'ship.yml' };
+  const items = [{ app: app('checkout'), to: '2.8.1' }, { app: { ...app('storefront'), target: 'other' }, to: '6.3.1' }, { app: app('catalog'), to: '1.14.1' }];
+  assert.deepEqual(githubSteps(two, items, true), [
+    { repo: 'harbor-shop/infra', workflow: 'promote.yml', branch: 'main', several: 'checkout@2.8.1, catalog@1.14.1', inOrder: true },
+    { repo: 'harbor-shop/other', workflow: 'ship.yml', branch: 'main', several: 'storefront@6.3.1', inOrder: false }]);
+});
+
+test('steps by hand never invent a tag for a commit, and leave out an app that goes out another way', () => {
+  const commit = '9f31c2e0a41d7f3c08e5f717ac9d26d0f7aa3be1';
+  assert.deepEqual(githubSteps(config, [{ app: app('website'), to: commit }], false), [{ repo: 'harbor-shop/website', prefix: 'v', commit }]);
+  assert.deepEqual(githubSteps(config, [{ app: { ...app('checkout'), target: null }, to: '2.8.1' }], false), []);
+});

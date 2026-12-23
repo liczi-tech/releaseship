@@ -6,11 +6,27 @@
   "license": "Apache-2.0",
   "type": "module",
   "engines": {
-    "node": ">=22"
+    "node": ">=22.18"
   },
   "scripts": {
-    "dev": "node scripts/serve.mjs",
-    "test": "node --test",
-    "bundle": "node scripts/bundle.mjs"
+    "dev": "vite --host 127.0.0.1 --port 8791 --open /demo.html",
+    "test": "node --test 'test/*.test.ts'",
+    "bundle": "node scripts/bundle.mjs",
+    "test:browser": "npm run build && npm run bundle && playwright test",
+    "build": "tsc --noEmit && vite build",
+    "check": "npm test && npm run test:browser"
+  },
+  "devDependencies": {
+    "@playwright/test": "1.66.1",
+    "@types/node": "26.6.12",
+    "@types/react": "19.3.4",
+    "@types/react-dom": "19.3.0",
+    "@vitejs/plugin-react": "6.3.1",
+    "typescript": "7.1.2",
+    "vite": "8.4.5"
+  },
+  "dependencies": {
+    "react": "19.3.1",
+    "react-dom": "19.3.1"
   }
 }

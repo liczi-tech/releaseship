@@ -1,5 +1,5 @@
-import { appStatus, deployMode, earlierVersions, finishDeployment, githubSteps, headline, moveBefore, planList, releaseAction, releasesBetween } from './model.js';
-import { config, state as demo } from './demo.js';
+import { appStatus, deployMode, earlierVersions, finishDeployment, githubSteps, headline, moveBefore, planList, releaseAction, releasesBetween } from '../model.ts';
+import { config, state as demo } from '../demo/data.ts';
 
 const PHASES = ['Writing the version', 'Argo CD is syncing', 'Checking health'];
 const PHASE_MS = 1300;

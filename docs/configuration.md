@@ -10,7 +10,7 @@ One JSON file. Add `"$schema"` and your editor checks it while you type:
 | `version` | `1` |
 | `title` | shown in the header |
 | `environments` | in promotion order; the last one is production |
-| `targets` | how things get to production, by name |
+| `targets` | how things get to production, by name; `{}` when no app needs one |
 | `apps` | one entry per row of the board |
 
 ## Targets
@@ -19,20 +19,26 @@ One JSON file. Add `"$schema"` and your editor checks it while you type:
 | --- | --- | --- |
 | `repo` | where the workflow lives | where the tag is pushed |
 | `workflow` | file name of a workflow with `workflow_dispatch`; it writes the version into `versions.<production>.file` of the app and takes the inputs in [requirements.md](requirements.md#2-the-workflow) | |
+| `branch` | optional, `main` when missing: where the workflow runs and writes | |
+| `blocked` | optional: path of the file with blocked versions, in the same repository | |
 | `prefix` | | tag prefix, for example `v` |
 
 Apps can share a target. Each deployment still changes one app. Apps released in an order must share one.
+
+A `pin` target and the production files it writes must name the same branch. Otherwise the board would read a file
+that no release changes, so this is an error.
 
 ## Apps
 
 | Field | Meaning |
 | --- | --- |
-| `id`, `name` | the key, which is also the name the workflow knows, and the label |
+| `id`, `name` | the key, which is also the name the workflow knows, and the label. With a `pin` target the key may only have letters, digits, `.`, `_` and `-`, and starts with a letter or a digit |
 | `group` | heading on the dashboard |
 | `repo` | where the code lives, for the list of changes |
 | `paths` | folders or files of this app; in a monorepo, only commits that touch them are in its changelog. Include shared code |
-| `versions` | per environment: `repo`, `file` and `image` of the Kustomize image entry |
-| `target` | key in `targets`; leave it out for an app that never goes to production |
+| `migrations` | optional: folders with database migrations; a commit that touches one has a migration. Without it the board says that migrations are not checked |
+| `versions` | per environment: `repo`, `file` and `image` of the Kustomize image entry, and optionally `branch`, `main` when missing |
+| `target` | key in `targets`. `null`: the board shows the app but cannot release it, because it goes to production another way. Leave it out only for an app that never goes to production |
 | `gate` | `healthy` (default): only a version that is healthy on the previous environment can ship. `none`: no check |
 
 An app with no test environment must say `"gate": "none"`. The board then marks it as going straight

@@ -46,7 +46,7 @@
     },
     "targets": {
       "type": "object",
-      "minProperties": 1,
+      "description": "May be empty when no app needs one.",
       "additionalProperties": {
         "$ref": "#/$defs/target"
       }
@@ -84,6 +84,17 @@
               "type": "string",
               "minLength": 1,
               "description": "Workflow file with a workflow_dispatch trigger"
+            },
+            "branch": {
+              "type": "string",
+              "minLength": 1,
+              "default": "main",
+              "description": "Where the workflow runs and writes. The production files it writes must name the same branch."
+            },
+            "blocked": {
+              "type": "string",
+              "minLength": 1,
+              "description": "Path of the file with blocked versions, in the same repository"
             }
           }
         },
@@ -137,6 +148,12 @@
           "type": "string",
           "minLength": 1,
           "description": "Image name in that file"
+        },
+        "branch": {
+          "type": "string",
+          "minLength": 1,
+          "default": "main",
+          "description": "Branch the file is read from"
         }
       }
     },
@@ -152,7 +169,8 @@
       "properties": {
         "id": {
           "type": "string",
-          "minLength": 1
+          "minLength": 1,
+          "description": "The key, which is also the name the workflow knows. With a pin target: letters, digits, '.', '_' and '-', starting with a letter or a digit."
         },
         "name": {
           "type": "string",
@@ -177,10 +195,22 @@
           },
           "description": "Folders or files of this app. In a monorepo, only commits that touch them are in its changelog."
         },
+        "migrations": {
+          "type": "array",
+          "minItems": 1,
+          "items": {
+            "type": "string",
+            "minLength": 1
+          },
+          "description": "Folders with database migrations. A commit that touches one has a migration. Without it the board says that migrations are not checked."
+        },
         "target": {
-          "type": "string",
+          "type": [
+            "string",
+            "null"
+          ],
           "minLength": 1,
-          "description": "Key in targets. Leave out for an app that never goes to production."
+          "description": "Key in targets. null: shown, but it goes to production another way. Leave out for an app that never goes to production."
         },
         "gate": {
           "enum": [

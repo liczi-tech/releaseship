@@ -43,10 +43,11 @@ Two ways to ship are planned, because repositories differ:
 
 ## Try the demo
 
-Node 22 or newer, no dependencies to install:
+Node 22.18 or newer:
 
 ```bash
-npm run dev      # http://127.0.0.1:8791
+npm ci
+npm run dev      # http://127.0.0.1:8791/demo.html
 npm run bundle   # or one HTML file: dist/releaseship-demo.html
 ```
 

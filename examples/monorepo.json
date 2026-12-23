@@ -1,7 +1,7 @@
 {
   "$schema": "../schema/releaseship.schema.json",
   "version": 1,
-  "title": "Example Org",
+  "title": "Harbor Shop",
   "environments": [
     {
       "id": "test",
@@ -15,55 +15,55 @@
   "targets": {
     "cluster": {
       "type": "pin",
-      "repo": "example-org/infra",
+      "repo": "harbor-shop/infra",
       "workflow": "promote.yml"
     }
   },
   "apps": [
     {
-      "id": "kafka",
-      "name": "Kafka topics",
-      "repo": "example-org/infra",
+      "id": "event-bus",
+      "name": "Event bus",
+      "repo": "harbor-shop/infra",
       "target": "cluster",
       "versions": {
         "test": {
-          "repo": "example-org/infra",
-          "file": "k8s/test/kafka/kustomization.yaml",
-          "image": "ghcr.io/example-org/kafka"
+          "repo": "harbor-shop/infra",
+          "file": "k8s/test/event-bus/kustomization.yaml",
+          "image": "ghcr.io/harbor-shop/event-bus"
         },
         "prod": {
-          "repo": "example-org/infra",
-          "file": "k8s/prod/kafka/kustomization.yaml",
-          "image": "ghcr.io/example-org/kafka"
+          "repo": "harbor-shop/infra",
+          "file": "k8s/prod/event-bus/kustomization.yaml",
+          "image": "ghcr.io/harbor-shop/event-bus"
         }
       }
     },
     {
-      "id": "orders",
-      "name": "Orders",
-      "repo": "example-org/monorepo",
+      "id": "checkout",
+      "name": "Checkout",
+      "repo": "harbor-shop/shop",
       "paths": [
-        "services/orders",
+        "services/checkout",
         "libs"
       ],
       "target": "cluster",
       "versions": {
         "test": {
-          "repo": "example-org/infra",
-          "file": "k8s/test/orders/kustomization.yaml",
-          "image": "ghcr.io/example-org/orders"
+          "repo": "harbor-shop/infra",
+          "file": "k8s/test/checkout/kustomization.yaml",
+          "image": "ghcr.io/harbor-shop/checkout"
         },
         "prod": {
-          "repo": "example-org/infra",
-          "file": "k8s/prod/orders/kustomization.yaml",
-          "image": "ghcr.io/example-org/orders"
+          "repo": "harbor-shop/infra",
+          "file": "k8s/prod/checkout/kustomization.yaml",
+          "image": "ghcr.io/harbor-shop/checkout"
         }
       }
     },
     {
       "id": "reports",
       "name": "Reports",
-      "repo": "example-org/monorepo",
+      "repo": "harbor-shop/shop",
       "paths": [
         "services/reports",
         "libs"
@@ -72,31 +72,31 @@
       "gate": "none",
       "versions": {
         "prod": {
-          "repo": "example-org/infra",
+          "repo": "harbor-shop/infra",
           "file": "k8s/prod/reports/kustomization.yaml",
-          "image": "ghcr.io/example-org/reports"
+          "image": "ghcr.io/harbor-shop/reports"
         }
       }
     },
     {
-      "id": "web",
-      "name": "Web",
-      "repo": "example-org/monorepo",
+      "id": "storefront",
+      "name": "Storefront",
+      "repo": "harbor-shop/shop",
       "paths": [
-        "services/web",
+        "web/storefront",
         "libs"
       ],
       "target": "cluster",
       "versions": {
         "test": {
-          "repo": "example-org/infra",
-          "file": "k8s/test/web/kustomization.yaml",
-          "image": "ghcr.io/example-org/web"
+          "repo": "harbor-shop/infra",
+          "file": "k8s/test/storefront/kustomization.yaml",
+          "image": "ghcr.io/harbor-shop/storefront"
         },
         "prod": {
-          "repo": "example-org/infra",
-          "file": "k8s/prod/web/kustomization.yaml",
-          "image": "ghcr.io/example-org/web"
+          "repo": "harbor-shop/infra",
+          "file": "k8s/prod/storefront/kustomization.yaml",
+          "image": "ghcr.io/harbor-shop/storefront"
         }
       }
     }

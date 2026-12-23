@@ -32,7 +32,7 @@ Status is one of: ready, waiting, in progress, in review, done.
 
 | Id | Task | Depends on | Status | Who |
 | --- | --- | --- | --- | --- |
-| 01 | [Ground: Vite, TypeScript, the contract, safer rules](tasks/01-ground.md) | | ready | agent |
+| 01 | [Ground: Vite, TypeScript, the contract, safer rules](tasks/01-ground.md) | | in review | agent |
 | 02 | [The board in React, on the demo source](tasks/02-react-board.md) | 01 | waiting | agent |
 | 03 | [Read GitHub: the local server and the live source](tasks/03-read-github.md) | 01 | waiting | agent |
 | 04 | [Start releases: checks, dispatch, runs](tasks/04-start-releases.md) | 03 | waiting | agent |

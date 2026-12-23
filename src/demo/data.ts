@@ -1,12 +1,25 @@
 // Invented data. "Harbor Shop" does not exist; the names, versions and people are made up.
+import type { App, AppId, BoardConfig, Deployment, EnvId, Place, Version, VersionFile } from '../contract.ts';
+
+/** The demo counts time in minutes before now, so its story never gets old. */
+type Aged<T> = Omit<T, 'at'> & { ago: number };
+export interface DemoRelease { version: Version; sha: string; ago: number; by: string; title: string; migration?: boolean }
+export type DemoPlace = Aged<Place>;
+export type DemoDeployment = Aged<Omit<Deployment, 'id' | 'url'>> & { id: number };
+export interface DemoState {
+  releases: Record<AppId, DemoRelease[]>;
+  apps: Record<AppId, Record<EnvId, DemoPlace>>;
+  deployments: DemoDeployment[];
+  blocked: Record<string, string>;
+}
 
 const HOUR = 60;
 const DAY = 24 * HOUR;
-const infra = (env, app) => ({ repo: 'harbor-shop/infra', file: `k8s/${env}/${app}/kustomization.yaml`, image: `ghcr.io/harbor-shop/${app}` });
-const both = (app) => ({ test: infra('test', app), prod: infra('prod', app) });
-const service = (id, name, more) => ({ id, name, group: 'Services', repo: 'harbor-shop/shop', paths: [`services/${id}`, 'libs'], target: 'cluster', versions: both(id), ...more });
+const infra = (env: string, app: string): VersionFile => ({ repo: 'harbor-shop/infra', file: `k8s/${env}/${app}/kustomization.yaml`, image: `ghcr.io/harbor-shop/${app}` });
+const both = (app: string) => ({ test: infra('test', app), prod: infra('prod', app) });
+const service = (id: string, name: string, more?: Partial<App>): App => ({ id, name, group: 'Services', repo: 'harbor-shop/shop', paths: [`services/${id}`, 'libs'], target: 'cluster', versions: both(id), ...more });
 
-export const config = {
+export const config: BoardConfig = {
   version: 1,
   title: 'Harbor Shop',
   environments: [{ id: 'test', name: 'Test' }, { id: 'prod', name: 'Production' }],
@@ -28,14 +41,14 @@ export const config = {
   ],
 };
 
-const at = (version, ago, health = 'healthy') => ({ version, ago, health });
+const at = (version: string, ago: number, health: Place['health'] = 'healthy'): DemoPlace => ({ version, ago, health });
 /** `ago` is when the release reached test (or was built, for an app without test). */
-const release = (version, sha, ago, by, title, more) => ({ version, sha, ago, by, title, ...more });
-const base = (version) => release(version, '9f31c2e', 2 * HOUR, 'Renovate', 'Update the base image (security fixes)');
-const deployed = (id, app, from, to, ago, by, status = 'done') => ({ id, app, from, to, ago, by, status, mode: 'deploy' });
+const release = (version: string, sha: string, ago: number, by: string, title: string, more?: { migration: boolean }): DemoRelease => ({ version, sha, ago, by, title, ...more });
+const base = (version: string) => release(version, '9f31c2e', 2 * HOUR, 'Renovate', 'Update the base image (security fixes)');
+const deployed = (id: number, app: string, from: string, to: string, ago: number, by: string, status: Deployment['status'] = 'done'): DemoDeployment => ({ id, app, from, to, ago, by, status, mode: 'deploy' });
 const migration = { migration: true };
 
-export const state = {
+export const state: DemoState = {
   // Newest first. Every app counts its own versions.
   releases: {
     catalog: [base('1.14.1'),
