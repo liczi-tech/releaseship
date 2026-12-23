@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { appStatus, deployMode, earlierVersions, finishDeployment, GATES, releaseAction, releasesBetween, TARGET_TYPES, validateConfig } from '../public/app/model.js';
+import { appStatus, deployMode, earlierVersions, finishDeployment, GATES, headline, planList, releaseAction, releasesBetween, TARGET_TYPES, validateConfig } from '../public/app/model.js';
 import { config, state } from '../public/app/demo.js';
 
 const app = (id) => config.apps.find((a) => a.id === id);
@@ -121,4 +121,25 @@ test('a cluster that differs from Git needs a look, and deploying the same versi
   const s = copy();
   assert.equal(finishDeployment(s, 'prod', { app: 'inventory', to: '3.3.0', by: 'You' }, true).mode, 'redeploy');
   assert.equal(appStatus(config, app('inventory'), s).kind, 'same');
+});
+
+test('the list keeps each app on its own, and drops a choice that is no longer allowed', () => {
+  const list = new Map([['checkout', '2.8.1'], ['catalog', '1.14.0'], ['payments', '5.1.1'], ['search', '1.4.0']]);
+  const plan = (s) => planList(config, s, list).map((i) => [i.app.id, i.from, i.to, i.releases.length]);
+  assert.deepEqual(plan(state), [['checkout', '2.6.0', '2.8.1', 4], ['catalog', '1.13.0', '1.14.0', 1]]);
+  const s = copy();
+  s.blocked['checkout@2.8.1'] = 'Refunds fail';
+  assert.deepEqual(plan(s).map(([id]) => id), ['catalog']);
+});
+
+test('a failure of one app leaves the others in the list as they were', () => {
+  const s = copy();
+  finishDeployment(s, 'prod', { app: 'checkout', to: '2.8.1', by: 'You' }, false);
+  assert.deepEqual(planList(config, s, new Map([['catalog', '1.14.1']])).length, 1);
+});
+
+test('the headline is the migration, else the newest release that is more than a patch', () => {
+  assert.equal(headline(releasesBetween(state.releases.checkout, '2.6.0', '2.8.1')).version, '2.7.0');
+  assert.equal(headline(releasesBetween(state.releases.catalog, '1.13.0', '1.14.1')).version, '1.14.0');
+  assert.equal(headline([]), null);
 });

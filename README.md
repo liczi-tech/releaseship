@@ -3,16 +3,16 @@
 # ReleaseShip
 
 **A release board for GitHub Actions and Argo CD.** See what runs on test, what is still missing on
-production, deploy one app with one click, and take it back the same way.
+production, pick what should go out, approve the list, and take any app back with one click.
 
 > [!IMPORTANT]
 > **Early work.** This repository holds a clickable demo on invented data, the rules behind it and
 > the configuration format. It does not connect to GitHub or deploy anything yet. See the
 > [roadmap](#roadmap).
 
-![The dashboard: waiting apps on the left, a gate in the middle, production on the right, and a row per app below](docs/board.png)
+![The dashboard: a row per app with its version on test and on production, and the list of apps to approve beside it](docs/board.png)
 
-![One app while it deploys: build, test and production in a line, then a row per release with its state on both](docs/app.png)
+![One app during a rollback, in the dark theme: build, test and production in a line, then a row per release with its state on both](docs/app.png)
 
 ## The problem
 
@@ -23,11 +23,13 @@ Argo CD shows clusters; neither shows releases.
 ## What it does
 
 - **Dashboard:** one row per app, one column per environment, and what waits for production.
-- **Every app has its own release cycle.** Deploying or rolling back one app never touches another.
+- **A list to approve:** tick the apps that should go out, check their changes, then approve them together.
+- **Every app has its own release cycle.** Approved apps deploy side by side; if one fails, the others carry on.
 - **One page per app:** the way from build to production, then a row per release, whether it is on test, and whether it reached production.
-- **Deploy:** first shows every release that goes along, the skipped ones too.
+- **Before you approve,** every waiting release can be read in the table, the skipped ones too.
 - **Rollback** to any version that ran on production. It names the database migrations that stay, and
   can block the bad release so nobody ships it again by accident.
+- **Light and dark theme,** following the system unless you choose.
 
 Two ways to ship are planned, because repositories differ:
 
@@ -45,7 +47,7 @@ npm run dev      # http://127.0.0.1:8791
 npm run bundle   # or one HTML file: dist/releaseship-demo.html
 ```
 
-Tick **Make the next deployment fail** and deploy, to see how an app gets back to a working version.
+Tick **Make the next deployment fail** and approve a list, to see how an app gets back to a working version.
 
 ## How it will work
 
@@ -56,7 +58,8 @@ sequenceDiagram
     participant B as Board (static page + one function)
     participant G as GitHub
     participant A as Argo CD
-    P->>B: Deploy Checkout 2.8.1
+    P->>B: Approve the list
+    loop every app in the list, side by side
     B->>B: check the version again
     B->>G: start the promote workflow, as you
     G->>G: write 2.8.1 into Checkout's production file
@@ -64,6 +67,7 @@ sequenceDiagram
     A->>A: sync Checkout, only Checkout
     A-->>G: report the result as a GitHub deployment
     B->>G: read the result
+    end
 ```
 
 You sign in with GitHub and the board acts with your own permissions. Git and GitHub hold all the

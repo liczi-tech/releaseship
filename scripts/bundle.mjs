@@ -13,6 +13,7 @@ const script = `const model = ${scope(model)};\nconst demoData = ${scope(demo)};
 
 const html = (await read('index.html'))
   .replace(/<link rel="stylesheet"[^>]*>/, () => `<style>${css}</style>`)
+  .replace('<script src="app/theme.js"></script>', `<script>${await read('app/theme.js')}</script>`)
   .replace(/\s*<script type="module"[^>]*><\/script>/, '')
   .replace('href="favicon.svg"', `href="${await data('favicon.svg', 'image/svg+xml')}"`)
   .replace('src="liczi.svg"', `src="${await data('liczi.svg', 'image/svg+xml')}"`)

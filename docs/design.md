@@ -49,10 +49,17 @@ browsers from other sites.
 An access proxy such as Cloudflare Access can stand in front as a second lock. It does not replace
 this sign-in: it says who the visitor is, but gives no token that can start a workflow.
 
-## One app at a time
+## Approved together, deployed apart
 
 Every app has its own versions and its own deployments. We first planned one release for several apps, in
 steps, and dropped it: services of a monorepo ship when they are ready, not together.
+
+The list on the board only collects choices, one version per app. Approving it starts one deployment per
+app, side by side, without an order. An app that fails does not stop or undo the others. If two apps have to
+go out in a fixed order, approve them one after the other.
+
+The list lives in the page. It is not shared with other people, and the demo loses it on reload.
+Every version is checked again on approval; one that is no longer allowed drops out.
 
 Deploying starts a workflow that writes one version into one file, the app's production Kustomization.
 Argo CD syncs that app. The mode follows from the order of releases, as in
@@ -65,10 +72,10 @@ From its [documentation](https://octopus.com/docs) and screenshots, December 202
 
 | In Octopus | Here |
 | --- | --- |
-| Dashboard of projects by environments | The same grid, with the way between test and production drawn in each row |
+| Dashboard of projects by environments | The same grid, with checkboxes and what waits for production; grouped by what needs doing |
 | Pipeline Explorer: "Automatic" and "Manual" on the lines between environments | The same words on the line of one app |
 | A card per environment with a badge when a newer release exists | Build, Test and Production cards; the line says how many releases wait |
-| A row per release, the deploy button in the cell | The same |
+| A row per release, the deploy button in the cell | The same, but the button adds the release to the list |
 | Rollback is deploying an older release again | The same, plus the migrations that stay |
 | Preventing a release from progressing, with a reason | Blocking a release |
 | Argo CD live status: health and sync as two separate things | "Healthy, out of sync" on the card, and an app that differs from Git needs a look |
@@ -77,9 +84,8 @@ From its [documentation](https://octopus.com/docs) and screenshots, December 202
 
 Sync status matters most where production is synced by hand: a merged version is then not yet a running one.
 
-The map on the dashboard is our own: light travels from each waiting app to the gate and stops there until
-someone deploys. It is drawn with SVG and CSS, without a library. It rests when the visitor asks for less
-motion, and can be paused.
+We also tried a dark map with light running from each waiting app to a gate, and dropped it: it looked good
+and read badly. The matrix answers "what runs where" faster.
 
 ## Rollback
 

@@ -132,3 +132,16 @@ export function finishDeployment(state, env, { app, to, by }, ok) {
   else if (to !== here.version) state.apps[app][env] = { ...here, wanted: to };
   return state.deployments[0];
 }
+
+/** The release that says most about a waiting version: one with a migration, else the newest that is more than a patch. */
+export const headline = (releases) => releases.find((r) => r.migration) ?? releases.find((r) => r.version.endsWith('.0')) ?? releases[0] ?? null;
+
+/** What the list of chosen versions would do now. A choice that is no longer allowed drops out instead of being deployed. */
+export function planList(config, state, list) {
+  return [...list].flatMap(([id, to]) => {
+    const app = config.apps.find((a) => a.id === id);
+    if (!app || releaseAction(config, app, state, to).action !== 'deploy') return [];
+    const from = wanted(state.apps[id][lastEnv(config)]);
+    return [{ app, from, to, releases: releasesBetween(state.releases[id], from, to) }];
+  });
+}
