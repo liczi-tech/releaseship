@@ -1,0 +1,223 @@
+// One app: the way of a version from the build to production, then a row per release.
+import { Fragment, type ReactNode } from 'react';
+import type { App, BoardConfig, Release, Version } from '../contract.ts';
+import { appStatus, earlierVersions, gateEnv, releaseAction, type Status } from '../model.ts';
+import { useBoard, type BoardView, type Environment, type Page } from './context.ts';
+import { NOT_VISIBLE, Reason } from './Dashboard.tsx';
+import { Mark } from './marks.tsx';
+import { AfterFailure, ago, BackButton, Cell, healthOf, ManualSteps, Nothing, Outside, PickButton, plural, Progress, RunCell, RunMark, sentence, Ver, What, WithAction } from './parts.tsx';
+
+const NO_RECORD = 'No result was recorded for this version';
+
+/** The version to offer first: the newest that surely ran. An unsure one only when there is nothing better. */
+export function wayBack({ config, snapshot }: BoardView, app: App): Version | undefined {
+  const earlier = earlierVersions(config, app, snapshot);
+  return earlier.find((v) => !releaseAction(config, app, snapshot, v).unsure) ?? earlier[0];
+}
+
+function WireToProduction({ app, st }: { app: App; st: Status }) {
+  const now = useBoard().current(app);
+  const [kind, text] = now && now.item.state !== 'waiting' ? (now.item.state === 'unknown' ? ['wait', 'No result'] : now.item.mode === 'rollback' ? ['run back', 'Going back'] : ['run', 'Deploying'])
+    : st.kind === 'ready' ? ['wait', `Manual, ${st.waiting} waiting`]
+      : st.kind === 'by-hand' ? ['wait', `By hand, ${st.waiting} waiting`]
+        : st.kind === 'unconfirmed' ? ['wait', 'No result yet']
+          : ['same', 'drift', 'newest-unknown'].includes(st.kind) ? ['ok', 'Manual'] : ['stop', 'Manual, stopped'];
+  return <Wire kind={kind!}>{text}</Wire>;
+}
+const Wire = ({ kind, children }: { kind: string; children: ReactNode }) => (
+  <li className={`wire ${kind}`}><span className="line">{kind.startsWith('run') ? <><i /><i /></> : null}</span><span className="label">{children}</span></li>
+);
+
+function Stage({ app, env, arrived }: { app: App; env: Environment; arrived: boolean }) {
+  const board = useBoard();
+  const { snapshot, last, current, mayGoBack, gap } = board;
+  const back = wayBack(board, app);
+  const here = snapshot.apps[app.id]?.[env.id];
+  const onLast = env.id === last.id;
+  const now = onLast ? current(app) : null;
+  const run = now && now.item.state !== 'waiting' ? now : null;
+  const { kind, name, tone } = healthOf(here);
+  const version = !here || here.version === null ? 'Not known' : <Ver app={app.id} v={here.version} />;
+  // Git asks for the new version before it runs, so the version alone would say too much.
+  const moving = Boolean(here && !here.wanted && (here.health === 'syncing' || (here.health === 'unknown' && run?.item.state === 'running' && run.item.to === here.version)));
+  const sync = here?.sync === 'out' ? 'out of sync' : snapshot.kind === 'demo' && 'in sync';
+  return (
+    <li className={`stage card${onLast && arrived ? ' arrived' : ''}`}>
+      {run ? <RunMark item={run.item} /> : <Mark kind={kind} name={name} />}
+      <div className="grow"><h2>{env.name}</h2><p className="version">{moving ? 'Deploying' : version}</p>
+        {run ? <div className="sub">{run.item.to === null ? null : <>To <Ver app={app.id} v={run.item.to} />. </>}<Progress {...run} /></div>
+          : <p className={`sub ${tone}`}>{!here ? sentence([name, gap(app, env.id)])
+            : here.wanted ? <AfterFailure app={app.id} here={here} />
+              : moving ? <>To {version}</>
+                : sentence([kind === 'drift' ? 'Healthy' : name, sync, ago(here.at)])}</p>}
+      </div>
+      {onLast && back && (!run || mayGoBack(app)) ? <BackButton app={app} version={back} pick /> : null}
+    </li>
+  );
+}
+
+function Flow({ app, st, arrived }: { app: App; st: Status; arrived: boolean }) {
+  const { config, snapshot, last } = useBoard();
+  const newest = st.kind === 'newest-unknown' ? undefined : snapshot.releases[app.id]?.[0];
+  const envs = config.environments.filter((e) => e.id in app.versions);
+  return (
+    <ul className={`flow stages-${envs.length + 1}`} aria-label={`The way to ${last.name}`}>
+      <li className="stage card"><Mark kind="build" /><div className="grow"><h2>Build</h2><p className="version">{newest ? <Ver app={app.id} v={newest.version} /> : 'Not known'}</p>
+        <p className="sub">{newest ? newest.commit && <code title={newest.commit}>{newest.commit.slice(0, 7)}</code> : st.kind === 'newest-unknown' ? NOT_VISIBLE : 'No version found'}</p></div></li>
+      {envs.map((env) => (
+        <Fragment key={env.id}>
+          {env.id === last.id ? <WireToProduction app={app} st={st} />
+            : <Wire kind={newest && snapshot.apps[app.id]?.[env.id]?.version === newest.version ? 'ok' : 'wait'}>Automatic</Wire>}
+          <Stage app={app} env={env} arrived={arrived} />
+        </Fragment>
+      ))}
+    </ul>
+  );
+}
+
+/** How strong the green is: what runs now, the one before it, everything older. */
+const strength = (n: number) => (n === 0 ? 'ok' : n === 1 ? 'before' : 'old');
+
+/** The first environment. A release that is no longer there shows its last result, and only the demo may assume a good one. */
+function TestCell({ app, r, i, env }: { app: App; r: Release; i: number; env: Environment }) {
+  const { config, snapshot } = useBoard();
+  const now = snapshot.apps[app.id]?.[env.id];
+  const reached = ago(r.at);
+  if (now && (now.wanted ?? now.version) === r.version) {
+    const { kind, name, tone } = healthOf(now);
+    if (kind !== 'ok' && kind !== 'drift') return <Cell tone={tone} mark={<Mark kind={kind} name={name} />} top={reached ?? name} sub={reached && name} />;
+  } else {
+    const result = (gateEnv(config, app) === env.id ? r.tested : undefined) ?? (snapshot.kind === 'demo' ? 'healthy' : 'unknown');
+    if (result === 'failed') return <Cell tone="alarm" mark={<Mark kind="bad" name="Failed" />} top={reached ?? 'Failed'} sub={reached && 'Failed'} />;
+    if (result === 'unknown') return <Cell mark={<Mark kind="none" name="No result reported" />} top={reached ?? 'Not known'} sub="No result reported" />;
+  }
+  return <Cell mark={<Mark kind="ok" tone={strength(i)} name="Healthy" />} top={reached ?? 'Healthy'} />;
+}
+
+const blockedFile = ({ targets }: BoardConfig, app: App) => {
+  const target = app.target ? targets[app.target] : undefined;
+  return target?.type === 'pin' && target.blocked ? `https://github.com/${target.repo}/blob/${encodeURIComponent(target.branch ?? 'main')}/${encodeURI(target.blocked)}` : null;
+};
+
+function ProductionCell({ app, r, earlier }: { app: App; r: Release; earlier: Version[] }) {
+  const { config, snapshot, last, current, busy, ask, unblock, label } = useBoard();
+  const now = current(app);
+  const here = snapshot.apps[app.id]?.[last.id];
+  if (now?.item.to === r.version && now.item.state !== 'waiting') return <RunCell {...now} />;
+  if (here?.version === r.version) {
+    const { kind, name, tone } = healthOf({ ...here, wanted: undefined });
+    if (kind === 'ok' || kind === 'drift') return <Cell tone={tone} mark={<Mark kind={kind} name={name} />} top="Running now" sub={kind === 'drift' ? name : ago(here.at)} />;
+    return <Cell tone={tone} mark={<Mark kind={kind} name={name} />} top={name} sub={ago(here.at)} />;
+  }
+  const releases = snapshot.releases[app.id] ?? [];
+  const lastTo = (version: Version) => snapshot.deployments.find((d) => d.app === app.id && d.to === version);
+  const { action, why, unsure } = releaseAction(config, app, snapshot, r.version);
+  const past = lastTo(r.version);
+  const reason = snapshot.blocked[`${app.id}@${r.version}`];
+  if (reason !== undefined) {
+    const text = `Unblock ${label(app.id, r.version)}`;
+    const file = blockedFile(config, app);
+    return (
+      <WithAction what={<Cell mark={<Mark kind="none" name="Blocked" />} top="Blocked" sub={reason} />}>
+        {snapshot.can.unblock ? <button className="btn quiet" aria-label={text} onClick={() => unblock(app, r.version)}>Unblock</button>
+          : file ? <Outside href={file} className="btn quiet" aria-label={`${text} in GitHub`}>Unblock</Outside> : null}
+      </WithAction>
+    );
+  }
+  const button = action === 'deploy' ? <PickButton app={app} version={r.version} /> : action === 'rollback' ? <BackButton app={app} version={r.version} />
+    : action === 'redeploy' ? <button className="btn quiet" disabled={busy(app)} aria-label={`Try again… ${app.name} ${label(app.id, r.version)}`} onClick={() => ask(app, r.version)}>Try again…</button> : null;
+  const when = ago(past?.at ?? null);
+  if (past?.status === 'failed' || here?.wanted === r.version) return <WithAction what={<Cell tone="alarm" mark={<Mark kind="bad" name="Failed" />} top="Failed" sub={when} />}>{button}</WithAction>;
+  if (unsure) return <WithAction what={<Cell tone="words" mark={<Mark kind="none" name="No result" />} top={NO_RECORD} sub={when} />}>{button}</WithAction>;
+  if (action === 'rollback' || (why === 'by-hand' && past?.status === 'done')) {
+    const order = earlier.indexOf(r.version);
+    return <WithAction what={<Cell mark={<Mark kind="ok" tone={strength(order < 0 ? 2 : 1 + order)} name="Ran before" />} top={when ?? 'Ran before'} sub={past?.by ? `by ${past.by}` : null} />}>{button}</WithAction>;
+  }
+  if (action) return button;
+  if (past?.status === 'unknown') return <Cell tone="words" mark={<Mark kind="none" name="No result" />} top={NO_RECORD} sub={when} />;
+  const gate = config.environments.find((e) => e.id === gateEnv(config, app))?.name;
+  if (why === 'unhealthy') return <Nothing>Has to be healthy on {gate} first</Nothing>;
+  if (why === 'unconfirmed') return <Nothing>No result on {gate} yet</Nothing>;
+  if (why === 'unknown') return <Nothing>Not known</Nothing>;
+  if (why === 'never-ran') {
+    const later = releases.slice(0, releases.indexOf(r)).reverse().find((x) => x.version === here?.version || lastTo(x.version)?.status === 'done');
+    return <Nothing>{later ? <>Went out with <Ver app={app.id} v={later.version} /></> : 'Never shipped'}</Nothing>;
+  }
+  return <Nothing>Not shipped</Nothing>;
+}
+
+function Notice({ tone = '', title, text, children }: { tone?: string; title: ReactNode; text: ReactNode; children?: ReactNode }) {
+  return <div className={`alert ${tone}`}><div className="grow"><p className="top">{title}</p><div>{text}</div></div>{children}</div>;
+}
+
+/** What a person has to know or do before the table: a failure, a difference, or another way to production. */
+function Notices({ app, st }: { app: App; st: Status }) {
+  const board = useBoard();
+  const { config, snapshot, last, busy, ask, label } = board;
+  const back = wayBack(board, app);
+  const here = snapshot.apps[app.id]?.[last.id];
+  if (st.kind === 'by-hand') {
+    return <Notice tone="plain" title={<Reason app={app} st={st} />}
+      text={<>{plural(st.waiting ?? 0, 'release')} {st.waiting === 1 ? 'waits' : 'wait'} for {last.name}.{app.target ? <ManualSteps items={[{ app, to: st.to! }]} /> : ' The board only shows this app.'}</>} />;
+  }
+  if (!here || busy(app)) return null;
+  if (here.wanted && here.version !== null) {
+    const [old, asked] = [<Ver app={app.id} v={here.version} />, <Ver app={app.id} v={here.wanted} />];
+    return (
+      <Notice title={<>{asked} did not start on {last.name}</>} text={<>{old} still runs, but Git asks for {asked}. Put {old} back, or fix it and deploy a new release.</>}>
+        {releaseAction(config, app, snapshot, here.version).action ? <button className="btn danger" onClick={() => ask(app, here.version!)}>Back to {label(app.id, here.version)}…</button> : null}
+      </Notice>
+    );
+  }
+  if (here.wanted) {
+    return (
+      <Notice title={<AfterFailure app={app.id} here={here} />} text="Look in Argo CD first. Then go back to a version that ran, or fix it and deploy a new release.">
+        {back ? <button className="btn danger" onClick={() => ask(app, back, true)}>Back to {label(app.id, back)}…</button> : null}
+      </Notice>
+    );
+  }
+  if (st.kind !== 'drift' || here.version === null) return null;
+  return (
+    <Notice tone="soft" title={`${last.name} differs from Git`} text={<>Git says <Ver app={app.id} v={here.version} />, but Argo CD found something else in the cluster. Syncing again puts back what Git says.</>}>
+      <button className="btn quiet" onClick={() => ask(app, here.version!)}>Sync again…</button>
+    </Notice>
+  );
+}
+
+export function AppPage({ app, from, arrived }: { app: App; from: Page; arrived: boolean }) {
+  const { config, snapshot, last, list, busy } = useBoard();
+  const st = appStatus(config, app, snapshot);
+  const first = config.environments[0]!;
+  const tested = first.id !== last.id && first.id in app.versions;
+  const ships = last.id in app.versions;
+  const earlier = ships ? earlierVersions(config, app, snapshot) : [];
+  const here = snapshot.apps[app.id]?.[last.id];
+  const running = here && here.health !== 'syncing' && here.health !== 'unknown' ? here.version : null;
+  // Gaps about a version or the newest build are told where that version would stand.
+  const gaps = snapshot.gaps.filter((g) => g.app === app.id && g.what !== 'version' && g.what !== 'newest');
+  return (
+    <>
+      <div className="title">
+        <div><a className="back" href={from === 'deployments' ? '#/deployments' : '#/'}>{from === 'deployments' ? 'Deployments' : 'Dashboard'}</a>
+          <h1 id="page-title" tabIndex={-1}>{app.name}</h1><p className="sub">{app.paths ? `${app.repo}: ${app.paths.join(', ')}` : app.repo}</p></div>
+        {st.kind === 'ready' && !busy(app) ? <PickButton app={app} version={st.to!} primary /> : null}
+      </div>
+      <Notices app={app} st={st} />
+      {gaps.length ? <ul className="advice">{gaps.map((g) => <li key={g.what + g.env + g.text}>{g.text}</li>)}</ul> : null}
+      <Flow app={app} st={st} arrived={arrived} />
+      <div className="card">
+        <table className="versions">
+          <thead><tr><th scope="col"><span className="top">Release</span></th>{tested ? <th scope="col"><span className="top">{first.name}</span></th> : null}<th scope="col"><span className="top">{last.name}</span></th></tr></thead>
+          <tbody>{(snapshot.releases[app.id] ?? []).map((r, i) => (
+            <tr key={r.version} className={list.get(app.id) === r.version ? 'picked' : running === r.version ? 'now' : ''}>
+              <th scope="row"><span className="top"><Ver app={app.id} v={r.version} /></span><span className="change"><What r={r} /></span>
+                <span className="sub">{r.commit ? <code title={r.commit}>{r.commit.slice(0, 7)}</code> : null} {r.by}</span></th>
+              {tested ? <td data-label={first.name}><TestCell app={app} r={r} i={i} env={first} /></td> : null}
+              <td data-label={last.name}>{ships ? <ProductionCell app={app} r={r} earlier={earlier} /> : <Nothing>Not shipped here</Nothing>}</td>
+            </tr>))}
+          </tbody>
+        </table>
+      </div>
+    </>
+  );
+}

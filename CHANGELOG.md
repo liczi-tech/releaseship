@@ -21,3 +21,6 @@ Format: [Keep a Changelog](https://keepachangelog.com/).
 - Rules: a version without a good result on test cannot be released, and one that only ever failed on production is not
   offered for a rollback.
 - Built with Vite and TypeScript, with browser tests around the demo.
+- The board is drawn by React from a source, and the demo is one such source. It says so when something is not known: a
+  version, a result, changes, migrations, how a run ended.
+- The board shows apps that are released another way, a list that the workflow refused, and a trial run.

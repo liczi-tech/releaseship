@@ -30,7 +30,6 @@ swap(/<link rel="stylesheet"[^>]*>/, `<style>${one('.css')}</style>`);
 swap(/<script src="[^"]*theme\.js"><\/script>/, `<script>${inScript(String(await read('theme.js')))}</script>`);
 swap(/\s*<script type="module"[^>]*><\/script>/, '');
 swap(/(?<=href=")[^"]*favicon\.svg/, await image('favicon.svg'));
-swap(/(?<=src=")[^"]*liczi\.svg/, await image('liczi.svg'));
 swap(/(?=<\/body>)/, `<script type="module">${inScript(one('.js'))}</script>`);
 
 await mkdir(new URL('../dist/', import.meta.url), { recursive: true });

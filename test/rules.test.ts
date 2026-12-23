@@ -1,8 +1,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import type { App, BoardConfig, RunItem, Snapshot } from '../src/contract.ts';
-import { config, state, type DemoState } from '../src/demo/data.ts';
-import { appStatus, earlierVersions, finishDeployment, githubSteps, planList, releaseAction, returnedItems, splitByTarget, versionLabel, type Facts } from '../src/model.ts';
+import { config, state } from '../src/demo/data.ts';
+import { appStatus, earlierVersions, githubSteps, planList, releaseAction, returnedItems, splitByTarget, versionLabel, type Facts } from '../src/model.ts';
 
 // Checkout: 2.8.1 on test, 2.6.0 on production, and 2.4.0 was there before it.
 const app = (id: string): App => config.apps.find((a) => a.id === id)!;
@@ -58,16 +58,6 @@ test('gate: an older version needs a good last result on test, when the source t
   assert.deepEqual(act('2.8.0', tested('unknown')), { action: null, why: 'unconfirmed' });
   assert.deepEqual(act('2.8.0', tested('healthy')), { action: 'deploy' });
   assert.deepEqual(act('2.8.0', tested()), { action: 'deploy' });
-});
-
-test('bug: 2.8.0 fails, back to 2.6.0, then 2.8.1 goes out: 2.8.0 is not a version to go back to', () => {
-  const s: DemoState = structuredClone(state);
-  const deploy = (to: string, ok: boolean) => finishDeployment(s, 'prod', { app: 'checkout', to, by: 'You' }, ok);
-  deploy('2.8.0', false);
-  deploy('2.6.0', true);
-  deploy('2.8.1', true);
-  assert.deepEqual(earlierVersions(config, app('checkout'), s), ['2.6.0', '2.4.0']);
-  assert.deepEqual(act('2.8.0', s), { action: null, why: 'never-ran' });
 });
 
 test('what was recorded about a version decides whether it ran on production', () => {

@@ -1,9 +1,8 @@
 // Pure rules of the board: no DOM, no network, no clock. Covered by test/model.test.ts, rules.test.ts and config.test.ts.
 // Every app has a release cycle of its own: its versions, its deployments and its rollbacks touch no other app.
 import type { Abilities, App, AppId, BoardConfig, Deployment, EnvId, Gap, Mode, Place, Release, Run, Target, Version } from './contract.ts';
-import type { DemoDeployment, DemoState } from './demo/data.ts';
 
-/** What the rules need to know. A `Snapshot` has it, and so has the state of the demo. */
+/** What the rules need to know. A `Snapshot` has it, and so has the data of the demo. */
 export interface Facts {
   releases: Record<AppId, Pick<Release, 'version' | 'tested'>[]>;
   apps: Record<AppId, Record<EnvId, Pick<Place, 'version' | 'wanted' | 'health' | 'sync'>>>;
@@ -97,7 +96,7 @@ const place = (releases: Versioned[] | undefined, version: Version | null) => (r
 const wanted = (here: Pick<Place, 'version' | 'wanted'>) => here.wanted ?? here.version;
 const lastEnv = (config: BoardConfig) => config.environments.at(-1)!.id;
 /** The environment an app has to pass before production, or null. */
-const gateEnv = (config: BoardConfig, app: App) => config.environments.map((e) => e.id).filter((id) => id in app.versions).at(-2) ?? null;
+export const gateEnv = (config: BoardConfig, app: App) => config.environments.map((e) => e.id).filter((id) => id in app.versions).at(-2) ?? null;
 
 /** Decided by the order of releases, not by the look of the number. Null when a version is not in the list. */
 export function deployMode(releases: Versioned[] | undefined, current: Version | null, target: Version | null): Mode | null {
@@ -184,19 +183,6 @@ export function appStatus(config: BoardConfig, app: App, state: Facts): Status {
 /** The versions an app can go back to, newest first. After a failure the first one is what still runs. */
 export function earlierVersions(config: BoardConfig, app: App, state: Facts): Version[] {
   return (state.releases[app.id] ?? []).map((r) => r.version).filter((v) => releaseAction(config, app, state, v).action === 'rollback');
-}
-
-/** Writes down how a deployment ended. A failed one leaves the old version running while Git asks for the new one. */
-export function finishDeployment(state: DemoState, env: EnvId, { app, to, by }: { app: AppId; to: Version; by: string }, ok: boolean): DemoDeployment {
-  const places = state.apps[app]!;
-  const here = places[env]!;
-  const from = wanted(here);
-  const id = Math.max(0, ...state.deployments.map((d) => d.id)) + 1;
-  const written: DemoDeployment = { id, app, from, to, by, ago: 0, mode: deployMode(state.releases[app], from, to), status: ok ? 'done' : 'failed' };
-  state.deployments.unshift(written);
-  if (ok) places[env] = to === here.version ? { version: to, ago: here.ago, health: here.health } : { version: to, ago: 0, health: 'healthy' };
-  else if (to !== here.version) places[env] = { ...here, wanted: to };
-  return written;
 }
 
 /** The release that says most about a waiting version: one with a migration, else the newest that is more than a patch. */
