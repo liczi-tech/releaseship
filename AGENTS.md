@@ -30,8 +30,6 @@ Node 22.18 or newer. `npm ci` once, and `npx playwright install chromium` once f
 | `npm run check` | everything above except `dev`. Run it before you say a task is done |
 | `npm start -- --config <file>` | the live board on 127.0.0.1 (from task 03 on) |
 
-Until task 01 is merged there is nothing to install: only `npm run dev`, `npm test` and `npm run bundle` exist.
-
 ## Rules
 
 - **Test first.** Write the test, see it fail for the right reason, then write the code. Bug fixes too.
