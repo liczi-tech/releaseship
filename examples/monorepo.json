@@ -14,10 +14,9 @@
   ],
   "targets": {
     "cluster": {
-      "type": "release-file",
+      "type": "pin",
       "repo": "example-org/infra",
-      "workflow": "release.yml",
-      "file": "k8s/prod/release.json"
+      "workflow": "promote.yml"
     }
   },
   "apps": [
@@ -26,7 +25,6 @@
       "name": "Kafka topics",
       "repo": "example-org/infra",
       "target": "cluster",
-      "step": 1,
       "versions": {
         "test": {
           "repo": "example-org/infra",
@@ -49,7 +47,6 @@
         "libs"
       ],
       "target": "cluster",
-      "step": 2,
       "versions": {
         "test": {
           "repo": "example-org/infra",
@@ -72,7 +69,6 @@
         "libs"
       ],
       "target": "cluster",
-      "step": 2,
       "gate": "none",
       "versions": {
         "prod": {
@@ -91,7 +87,6 @@
         "libs"
       ],
       "target": "cluster",
-      "step": 3,
       "versions": {
         "test": {
           "repo": "example-org/infra",

@@ -68,13 +68,12 @@
           "required": [
             "type",
             "repo",
-            "workflow",
-            "file"
+            "workflow"
           ],
-          "description": "One workflow ships the whole release, in steps.",
+          "description": "A workflow writes the app's version into its production file; Argo CD syncs that app.",
           "properties": {
             "type": {
-              "const": "release-file"
+              "const": "pin"
             },
             "repo": {
               "type": "string",
@@ -85,11 +84,6 @@
               "type": "string",
               "minLength": 1,
               "description": "Workflow file with a workflow_dispatch trigger"
-            },
-            "file": {
-              "type": "string",
-              "minLength": 1,
-              "description": "The release file that workflow commits"
             }
           }
         },
@@ -164,6 +158,11 @@
           "type": "string",
           "minLength": 1
         },
+        "group": {
+          "type": "string",
+          "minLength": 1,
+          "description": "Heading on the dashboard"
+        },
         "repo": {
           "type": "string",
           "pattern": "^[\\w.-]+/[\\w.-]+$",
@@ -182,11 +181,6 @@
           "type": "string",
           "minLength": 1,
           "description": "Key in targets. Leave out for an app that never goes to production."
-        },
-        "step": {
-          "type": "integer",
-          "minimum": 1,
-          "description": "Order inside a release-file target"
         },
         "gate": {
           "enum": [

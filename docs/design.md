@@ -49,34 +49,35 @@ browsers from other sites.
 An access proxy such as Cloudflare Access can stand in front as a second lock. It does not replace
 this sign-in: it says who the visitor is, but gives no token that can start a workflow.
 
-## Ordered releases
+## One app at a time
 
-Preparing a release changes nothing on production. The release workflow writes a file such as:
+Every app has its own versions and its own deployments. We first planned one release for several apps, in
+steps, and dropped it: services of a monorepo ship when they are ready, not together.
 
-```json
-{ "revision": "9f31c2e..." }
-```
+Deploying starts a workflow that writes one version into one file, the app's production Kustomization.
+Argo CD syncs that app. The mode follows from the order of releases, as in
+[Octopus Deploy](https://octopus.com/docs/deployments/patterns/rollbacks): newer is a deployment, older a
+rollback, the same version a redeployment.
 
-An Argo CD ApplicationSet reads it with a Git generator, and its `RollingSync` strategy syncs apps
-step by step.
+## Rollback
 
-We tried this on a throwaway k3s cluster with Argo CD 3.5.2 and five dummy apps, each with a
-migration in a `PreSync` hook:
-
-| Tried | Result |
-| --- | --- |
-| Moving a `prod` branch instead of a file | the step order was lost in 2 of 3 runs |
-| Release file with a commit SHA | the step order held in 4 of 4 runs |
-| A migration fails in step 2 | that app keeps the old version, step 3 does not start, step 1 and the rest of step 2 are already new |
-| Going back while a pod never becomes ready | stuck in 3 of 3 runs, until the running sync operation was terminated |
-
-So a release is **not** a transaction, and a rollback has to terminate running operations first.
-`RollingSync` is a beta feature of Argo CD.
+- **What you can go back to:** versions that ran on production. A release that was skipped there never
+  proved itself, so it is not offered.
+- **It is the same write:** the older version goes into the file, so Git keeps saying what runs.
+- **After a failure** the old version usually still runs while Git asks for the new one. Going back means
+  correcting Git, and the board says so.
+- **A running sync has to be terminated first.** On a throwaway k3s cluster with Argo CD 3.5.2, going back
+  while a pod never became ready got stuck in 3 of 3 runs until the sync operation was terminated. That
+  was with an ApplicationSet and `RollingSync`; with one plain Application per app it is not tried yet.
+- **What stays:** database migrations are not undone, and configuration is reverted in Git. The board
+  names the migrations in between.
+- **Blocking a release** keeps a bad version from being shipped again, because after a rollback it is
+  still the newest one on test.
 
 ## Open questions
 
-- **Holding back one change** needs a revision per app in the release file. Not tried yet.
+- **Where a block is stored.** There is no database, so it has to be a file in Git. Not designed yet.
+- **How a release is marked as having a migration:** by a path such as `**/db/migration/**`, probably.
+- **Version numbers.** The board needs a Git tag per release for "2.8.1". Without one it shows the commit.
 - **Why going back gets stuck** is not explained, only worked around.
 - **Results on the board:** Argo CD Notifications can create GitHub deployments. Not tried yet.
-- **Rollback and configuration:** versions go back. Configuration has to be reverted in Git, and
-  database migrations are not undone.

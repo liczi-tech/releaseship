@@ -3,37 +3,37 @@
 # ReleaseShip
 
 **A release board for GitHub Actions and Argo CD.** See what runs on test, what is still missing on
-production, pick the versions, and ship them together.
+production, deploy one app with one click, and take it back the same way.
 
 > [!IMPORTANT]
 > **Early work.** This repository holds a clickable demo on invented data, the rules behind it and
 > the configuration format. It does not connect to GitHub or deploy anything yet. See the
 > [roadmap](#roadmap).
 
-![The dashboard: test and production at the top, apps grouped by what they need, and the next release in three steps](docs/board.png)
+![The dashboard: one row per app, its version on test and on production, and a Deploy button where they differ](docs/board.png)
 
-![One app: each change with its state on test and on production, grouped by release](docs/app.png)
+![One app while it deploys: build, test and production in a line, then a row per release with its state on both](docs/app.png)
 
 ## The problem
 
-With GitOps, "is it on production yet?" means comparing image tags across folders. Shipping five
-services of one monorepo means five pull requests, or one that nobody can read. GitHub shows
-workflow runs and Argo CD shows clusters; neither shows a release.
+With GitOps, "is it on production yet?" means comparing image tags across folders. In a monorepo with
+ten services, each on its own version, nobody keeps that in their head. GitHub shows workflow runs and
+Argo CD shows clusters; neither shows releases.
 
 ## What it does
 
-- **One row per app:** the version on every environment, its health, and the commits in between.
-- **One page per app:** every change, whether it is on test, and which release took it to production.
-- **One release, many apps:** add versions and configuration changes, hold back what has to wait.
-- **One button:** steps run in order, for example topics, then backends, then the frontend. A failed
-  step stops the ones after it, and the board says exactly what is already on production.
-- **Rollback** of the versions a release changed.
+- **Dashboard:** one row per app, one column per environment, and what waits for production.
+- **Every app has its own release cycle.** Deploying or rolling back one app never touches another.
+- **One page per app:** the way from build to production, then a row per release, whether it is on test, and whether it reached production.
+- **Deploy:** first shows every release that goes along, the skipped ones too.
+- **Rollback** to any version that ran on production. It names the database migrations that stay, and
+  can block the bad release so nobody ships it again by accident.
 
 Two ways to ship are planned, because repositories differ:
 
 | Target | What the button does | Fits |
 | --- | --- | --- |
-| `release-file` | starts one workflow that commits a release file; Argo CD syncs it in steps | a monorepo, or services that depend on each other |
+| `pin` | starts a workflow that writes the version into the app's production file; Argo CD syncs that app | a repository with one Kustomize folder per app |
 | `tag` | pushes a version tag on the tested commit | an app that already deploys from `v*` tags |
 
 ## Try the demo
@@ -45,7 +45,7 @@ npm run dev      # http://127.0.0.1:8791
 npm run bundle   # or one HTML file: dist/releaseship-demo.html
 ```
 
-Tick **Make Checkout fail** and ship, to see a release that stops halfway.
+Tick **Make the next deployment fail** and deploy, to see how an app gets back to a working version.
 
 ## How it will work
 
@@ -56,13 +56,13 @@ sequenceDiagram
     participant B as Board (static page + one function)
     participant G as GitHub
     participant A as Argo CD
-    P->>B: Ship 4 changes
-    B->>B: check versions again
-    B->>G: start the release workflow, as you
-    G->>G: commit the release file
-    A->>G: read the release file
-    A->>A: sync step 1, then 2, then 3
-    A-->>G: report each app as a GitHub deployment
+    P->>B: Deploy Checkout 2.8.1
+    B->>B: check the version again
+    B->>G: start the promote workflow, as you
+    G->>G: write 2.8.1 into Checkout's production file
+    A->>G: read the file
+    A->>A: sync Checkout, only Checkout
+    A-->>G: report the result as a GitHub deployment
     B->>G: read the result
 ```
 
@@ -73,7 +73,7 @@ Details and open questions: [docs/design.md](docs/design.md).
 ## Configuration
 
 One JSON file lists environments, targets and apps. Start from
-[examples/ordered-release.json](examples/ordered-release.json) or
+[examples/monorepo.json](examples/monorepo.json) or
 [examples/tag-per-app.json](examples/tag-per-app.json); every field is in
 [docs/configuration.md](docs/configuration.md).
 
@@ -87,8 +87,8 @@ the [comparison](docs/comparison.md).
 
 1. Demo, rules and configuration format (this).
 2. Read-only board on real repositories.
-3. Shipping by tag.
-4. Shipping by release file, in steps, with rollback.
+3. Deploy and rollback by tag.
+4. Deploy and rollback by version file.
 5. Health from Argo CD on the board.
 
 ## License
