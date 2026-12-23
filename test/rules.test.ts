@@ -57,3 +57,30 @@ test('gate: an older version needs a good last result on test, when the source t
   assert.deepEqual(act('2.8.0', tested('healthy')), { action: 'deploy' });
   assert.deepEqual(act('2.8.0', tested()), { action: 'deploy' });
 });
+
+test('bug: 2.8.0 fails, back to 2.6.0, then 2.8.1 goes out: 2.8.0 is not a version to go back to', () => {
+  const s: DemoState = structuredClone(state);
+  const deploy = (to: string, ok: boolean) => finishDeployment(s, 'prod', { app: 'checkout', to, by: 'You' }, ok);
+  deploy('2.8.0', false);
+  deploy('2.6.0', true);
+  deploy('2.8.1', true);
+  assert.deepEqual(earlierVersions(config, app('checkout'), s), ['2.6.0', '2.4.0']);
+  assert.deepEqual(act('2.8.0', s), { action: null, why: 'never-ran' });
+});
+
+test('what was recorded about a version decides whether it ran on production', () => {
+  type Status = Facts['deployments'][number]['status'];
+  const recorded = (...results: Status[]) => act('2.5.0', facts((s) => {
+    s.deployments.unshift(...results.map((status) => ({ app: 'checkout', from: '2.4.0', to: '2.5.0', status })), { app: 'checkout', from: '2.5.0', to: '2.6.0', status: 'done' });
+  }));
+  const no = { action: null, why: 'never-ran' };
+  const unsure = { action: 'rollback', unsure: true };
+  assert.deepEqual(recorded('done'), { action: 'rollback' });
+  assert.deepEqual(recorded('failed', 'done'), { action: 'rollback' });
+  assert.deepEqual(recorded('failed', 'failed'), no);
+  assert.deepEqual(recorded('unknown'), unsure);
+  assert.deepEqual(recorded('running'), unsure);
+  assert.deepEqual(recorded('failed', 'unknown'), unsure); // it did not only fail
+  assert.deepEqual(recorded(), { action: 'rollback' }); // nothing recorded, but it was left
+  assert.deepEqual(act('2.5.0', facts((s) => { s.deployments.unshift({ app: 'catalog', from: '2.5.0', to: '2.5.0', status: 'done' }); })), no);
+});

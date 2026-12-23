@@ -11,7 +11,7 @@ export interface Facts {
   blocked: Record<string, string>;
 }
 export type Why = 'unknown' | 'never-ran' | 'blocked' | 'current' | 'not-tested' | 'unhealthy' | 'unconfirmed';
-export interface Verdict { action: Mode | null; why?: Why }
+export interface Verdict { action: Mode | null; why?: Why; /** Nobody recorded whether this version ran. */ unsure?: true }
 export interface Status { kind: 'not-shipped' | 'failed' | 'drift' | 'same' | 'ready' | Why; to?: Version; waiting?: number; direct?: boolean }
 
 export const TARGET_TYPES: Target['type'][] = ['pin', 'tag'];
@@ -95,7 +95,14 @@ export function releasesBetween<R extends Versioned>(releases: R[], from: Versio
   return a === -1 || b === -1 ? null : releases.slice(Math.min(a, b), Math.max(a, b));
 }
 
-const ranThere = (state: Facts, appId: AppId, version: Version) => state.deployments.some((d) => d.app === appId && ((d.to === version && d.status === 'done') || d.from === version));
+/** Whether a version ran on production. Its own deployments decide; that a later one left it counts only without them. */
+function ranThere(state: Facts, appId: AppId, version: Version): 'yes' | 'no' | 'unsure' {
+  const mine = state.deployments.filter((d) => d.app === appId);
+  const results = mine.filter((d) => d.to === version).map((d) => d.status);
+  if (results.length === 0) return mine.some((d) => d.from === version) ? 'yes' : 'no';
+  if (results.includes('done')) return 'yes';
+  return results.every((r) => r === 'failed') ? 'no' : 'unsure';
+}
 
 /** What can be done with one release on production, and if nothing, why. */
 export function releaseAction(config: BoardConfig, app: App, state: Facts, version: Version): Verdict {
@@ -104,7 +111,11 @@ export function releaseAction(config: BoardConfig, app: App, state: Facts, versi
   const mode = deployMode(state.releases[app.id], wanted(here), version);
   if (mode === null) return { action: null, why: 'unknown' };
   if (here.wanted && version === here.version) return { action: mode }; // back to what still runs is always allowed
-  if (mode === 'rollback') return ranThere(state, app.id, version) ? { action: mode } : { action: null, why: 'never-ran' };
+  if (mode === 'rollback') {
+    const ran = ranThere(state, app.id, version);
+    if (ran === 'no') return { action: null, why: 'never-ran' };
+    return ran === 'unsure' ? { action: mode, unsure: true } : { action: mode };
+  }
   if (state.blocked[`${app.id}@${version}`]) return { action: null, why: 'blocked' };
   if (mode === 'redeploy') return { action: here.wanted || here.sync === 'out' ? mode : null, why: 'current' };
   const gate = gateEnv(config, app);
