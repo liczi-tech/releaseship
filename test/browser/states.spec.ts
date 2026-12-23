@@ -505,6 +505,9 @@ test.describe('approving on a live source', () => {
     await expect(approve(page)).toHaveText('Approve and deploy 1 app');
     await approve(page).click();
     await expect(panel(page)).toContainText('Sent: Catalog');
+    await show(page, 'catalog-done');
+    await expect(panel(page)).toContainText('Runs on Production');
+    await expect(panel(page)).not.toContainText('Finished'); // nobody knows that about Checkout
     expect((await asked(page)).map((r) => r.items.map((i) => i.app))).toEqual([['checkout'], ['catalog']]);
     await expect(panel(page)).toContainText(heldText('Checkout 2.8.1'));
     await allow(page, 'Checkout').click();
@@ -529,11 +532,15 @@ test.describe('approving on a live source', () => {
   });
 
   test('one lost call with two apps: each is held, and allowed, on its own', async ({ page }) => {
+    await page.clock.install();
     await dashboard(page, 'live');
     await lose(page, 'Checkout', 'Catalog');
+    await page.clock.runFor(150_000);
+    await show(page, 'running'); // Checkout is in it, and Catalog may still follow
+    await expect(allow(page, 'Checkout')).toHaveCount(0);
+    expect(await order(page)).toEqual([]);
     await allow(page, 'Catalog').click();
     expect(await order(page)).toEqual(['catalog']);
-    await show(page, 'running'); // Checkout is in it, Catalog is not
     await expect(panel(page)).not.toContainText('No answer came back');
     await expect(panel(page).getByRole('link', { name: 'Running in GitHub' })).toBeVisible();
     await show(page, 'live'); // over: Checkout is not put into the list again by itself
@@ -593,6 +600,46 @@ test.describe('approving on a live source', () => {
     }
     await page.keyboard.press('Escape');
     await expect(panel(page).getByText(heldText('Checkout 2.5.0'))).toBeVisible();
+    await show(page, 'running'); // one of the two starts
+    await expect(panel(page).getByRole('link', { name: 'Running in GitHub' })).toBeVisible();
+    await expect(allow(page, 'Checkout')).toBeVisible();
+  });
+
+  test('a rollback without an answer whose run shows up while the dialog is open: another one still needs the confirmation', async ({ page }) => {
+    await checkout(page, 'live');
+    await page.getByRole('button', { name: 'Roll back Checkout to 2.5.0' }).click();
+    const dialog = page.getByRole('dialog');
+    await page.evaluate(() => { window.script.answers = [{ break: 'Failed to fetch' }]; });
+    await dialog.getByRole('button', { name: 'Roll back to 2.5.0' }).click();
+    await show(page, 'running');
+    await dialog.getByRole('button', { name: 'Roll back to 2.5.0' }).click();
+    await expect(dialog.getByRole('checkbox', { name: /^Start this anyway/ })).toBeFocused();
+    expect((await asked(page)).length).toBe(1);
+  });
+
+  test('an app that got held while an earlier call was open does not go out with the rest of the list', async ({ page }) => {
+    await dashboard(page, 'live');
+    for (const name of ['Search', 'Checkout', 'Catalog']) await pick(page, name).check();
+    await approve(page).click(); // the call for Search stays open
+    await page.evaluate(() => { location.hash = '#/apps/checkout'; });
+    await page.getByRole('button', { name: 'Roll back Checkout to 2.5.0' }).click();
+    await page.evaluate(() => { window.script.answers = [{ break: 'Failed to fetch' }, { runId: 'run-8' }]; });
+    await page.getByRole('dialog').getByRole('button', { name: 'Roll back to 2.5.0' }).click();
+    await expect(page.getByRole('dialog').getByRole('checkbox', { name: /^Start this anyway/ })).toBeVisible();
+    await page.evaluate(() => { window.script.answer({ runId: 'run-7' }); });
+    await expect(panel(page)).toContainText('Sent: Catalog');
+    expect((await asked(page)).map((r) => r.items.map((i) => `${i.app} ${i.to}`))).toEqual([['search search-3'], [`checkout ${'0250'.repeat(10)}`], ['catalog catalog-3']]);
+  });
+
+  test('a start without an answer that ran unseen is found in the deployments, and is not offered again by itself', async ({ page }) => {
+    await page.clock.install();
+    await dashboard(page, 'live');
+    await lose(page, 'Checkout');
+    await page.clock.runFor(150_000);
+    await show(page, 'ran-unseen');
+    await expect(allow(page, 'Checkout')).toHaveCount(0);
+    expect(await order(page)).toEqual([]);
+    await expect(pick(page, 'Checkout')).not.toBeChecked();
   });
 
   test('after a failure the way back stays open for a held app', async ({ page }) => {

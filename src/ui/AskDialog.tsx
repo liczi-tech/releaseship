@@ -57,6 +57,9 @@ export function AskDialog({ question: { app, from, to, pick }, send, close, refu
     if (no) setProblem(no); else dialog.current?.close();
   }
 
+  // A run that shows up while the dialog is open does not make the same click safe.
+  const unanswered = held(app) || problem?.code === 'maybe-started';
+
   return (
     <dialog ref={dialog} aria-labelledby="ask-title" onClose={close} onClick={(e) => { if (e.target === dialog.current) dialog.current.close(); }}>
       <form onSubmit={(e) => { e.preventDefault(); void submit(); }}>
@@ -83,7 +86,7 @@ export function AskDialog({ question: { app, from, to, pick }, send, close, refu
         ) : null}
         {sync ? <p className="advice warn">Changes made by hand in the cluster will be lost.</p> : null}
         <p className="sub">Only {app.name} changes. Other apps stay on their versions.</p>
-        {held(app) ? (
+        {unanswered ? (
           <div className="block advice warn"><p><LookInGitHub app={app} />.</p>
             <label><input type="checkbox" required checked={sure} onChange={(e) => setSure(e.target.checked)} />Start this anyway. An earlier start of {app.name} got no answer: both may run, and the one that writes last decides what runs on {last.name}.</label></div>
         ) : null}

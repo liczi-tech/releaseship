@@ -1,7 +1,7 @@
 // The board. It draws a `Source` and owns what belongs to the page: the list, the search, open rows, the dialog, the address.
 import { useEffect, useLayoutEffect, useReducer, useRef, useState, useSyncExternalStore } from 'react';
 import { Refused, type App, type AppId, type Problem, type ReleaseRequest, type Run, type Snapshot, type Source, type Version } from '../contract.ts';
-import { planList, provesNoRun, returnedItems, SHOWS_UP_MS, splitByTarget, versionLabel } from '../model.ts';
+import { fateOf, isRunFor, planList, returnedItems, SHOWS_UP_MS, splitByTarget, versionLabel, type LostStart } from '../model.ts';
 import { AppPage } from './AppPage.tsx';
 import { AskDialog } from './AskDialog.tsx';
 import { BoardContext, type BoardView, type Page, type Question } from './context.ts';
@@ -74,9 +74,6 @@ function useFocusKept() {
 interface Started { id: string | null; url: string | null; apps: AppId[]; known: Set<string>; at: number }
 const isRunOf = (s: Started, run: Run) => (s.id ? run.id === s.id : !s.known.has(run.id) && run.items.some((i) => s.apps.includes(i.app)));
 const isVisible = (s: Started, { runs }: Snapshot) => runs.some((r) => isRunOf(s, r));
-/** One app of a start whose answer was lost. It is held until a read or the person settles what became of it. */
-interface Lost extends Started { app: AppId; to: Version }
-const isHeldBy = (s: Lost, snapshot: Snapshot) => !isVisible(s, snapshot) && !provesNoRun(snapshot, s);
 
 export function Board({ source }: { source: Source }) {
   const snapshot = useSyncExternalStore(source.subscribe, source.getSnapshot);
@@ -93,7 +90,7 @@ export function Board({ source }: { source: Source }) {
   const [sending, setSending] = useState(false);
   const [seen, setSeen] = useState(new Set<string>());
   const [started, setStarted] = useState<Started[]>([]);
-  const [lost, setLost] = useState<Lost[]>([]);
+  const [lost, setLost] = useState<LostStart[]>([]);
   const [said, say] = useState('');
   const [toast, setToast] = useState({ text: '', bad: false, on: false });
   const [arrived, setArrived] = useState<AppId | null>(null);
@@ -123,18 +120,20 @@ export function Board({ source }: { source: Source }) {
   const calling = useRef(new Set<AppId>());
   const latest = useRef(list);
   latest.current = list;
+  /** Whether an app was just sent, or is held, as it is now. */
+  const pending = useRef<Record<'sent' | 'held', (id: AppId) => boolean>>({ sent: () => false, held: () => false });
   /** What happened since the last snapshot. A poll that brings nothing new says nothing. */
   useLayoutEffect(() => {
     if (!snapshot) return;
     const old = before.current;
     before.current = snapshot;
-    const fresh = snapshot.runs.filter((r) => !seen.has(r.id) && (r.status === 'running' || [...started, ...lost].some((s) => isRunOf(s, r))));
+    const fresh = snapshot.runs.filter((r) => !seen.has(r.id) && (r.status === 'running' || started.some((s) => isRunOf(s, r)) || lost.some((s) => isRunFor(s, r))));
     if (fresh.length) setSeen(new Set([...seen, ...fresh.map((r) => r.id)]));
     const hidden = started.filter((s) => !isVisible(s, snapshot));
     if (hidden.length < started.length) setStarted(hidden);
-    const unsettled = lost.filter((s) => isHeldBy(s, snapshot));
+    const unsettled = lost.filter((s) => fateOf(snapshot, s) === 'held');
     if (unsettled.length < lost.length) setLost(unsettled);
-    const ran = lost.filter((s) => isVisible(s, snapshot)).map((s) => s.app);
+    const ran = lost.filter((s) => fateOf(snapshot, s) === 'ran').map((s) => s.app);
     if (ran.length) setList((now) => new Map([...now].filter(([id]) => !ran.includes(id)))); // it went out after all
     const ours = snapshot.runs.filter((r) => seen.has(r.id) || fresh.includes(r));
 
@@ -201,8 +200,9 @@ export function Board({ source }: { source: Source }) {
   };
   const sent = started.filter((s) => !isVisible(s, snapshot));
   const isSent = (id: AppId) => sent.some((s) => s.apps.includes(id));
-  const held = lost.filter((s) => isHeldBy(s, snapshot));
+  const held = lost.filter((s) => fateOf(snapshot, s) === 'held');
   const isHeld = (id: AppId) => held.some((s) => s.app === id);
+  pending.current = { sent: isSent, held: isHeld };
   const mayAsk = (a: App) => !isSent(a.id) && current(a) === null;
   const busy = (a: App) => !mayAsk(a) || isHeld(a.id);
   const plan = planList(config, snapshot, list).filter((i) => !busy(i.app));
@@ -212,12 +212,13 @@ export function Board({ source }: { source: Source }) {
   async function send(request: ReleaseRequest, anyway = false): Promise<Problem | null> {
     const apps = request.items.map((i) => i.app);
     const names = apps.map(nameOf).join(', ');
-    const twice = apps.find((id) => calling.current.has(id) || isSent(id));
+    const twice = apps.find((id) => calling.current.has(id) || pending.current.sent(id));
     if (twice) return { code: 'busy', text: `${nameOf(twice)} was sent a moment ago. Wait until its run shows up.`, app: twice };
-    const unsure = anyway ? undefined : apps.find(isHeld);
+    const unsure = anyway ? undefined : apps.find(pending.current.held);
     if (unsure) return { code: 'maybe-started', text: `An earlier start of ${nameOf(unsure)} got no answer. Confirm first that it may run twice.`, app: unsure };
     for (const id of apps) calling.current.add(id);
-    const known = new Set(source.getSnapshot()!.runs.map((r) => r.id));
+    const { runs, deployments } = source.getSnapshot()!;
+    const known = new Set([...runs, ...deployments].map((x) => x.id));
     try {
       const { runId, url } = await source.release(request);
       const start: Started = { id: runId, url, apps, known, at: Date.now() };
@@ -230,7 +231,10 @@ export function Board({ source }: { source: Source }) {
       const problem: Problem = e instanceof Refused ? e.problem : { code: 'maybe-started', text: `No answer came back, so the release of ${names} may have started. Look in GitHub before you try again.` };
       if (problem.code === 'maybe-started') {
         const at = Date.now();
-        setLost((all) => [...all.filter((s) => !apps.includes(s.app)), ...request.items.map(({ app: id, to }) => ({ id: null, url: null, apps: [id], app: id, to, known, at }))]);
+        setLost((all) => [...all.filter((s) => !apps.includes(s.app)), ...request.items.map(({ app: id, to }) => {
+          const earlier = all.find((s) => s.app === id);
+          return { app: id, to, call: apps, starts: (earlier?.starts ?? 0) + 1, known: earlier?.known ?? known, at };
+        })]);
       }
       return problem;
     } finally {
@@ -251,8 +255,8 @@ export function Board({ source }: { source: Source }) {
     const no: Problem[] = [];
     setList((now) => new Map([...now].filter(([id]) => items.some((i) => i.app === id) || isHeld(id)))); // what else could not go out now is not kept for later
     for (const [n, group] of groups.entries()) {
-      // While an earlier call was open, a person may have taken an app out again.
-      const still = n === 0 ? group : group.filter((i) => latest.current.get(i.app) === i.to);
+      // While an earlier call was open, a person may have taken an app out again, or started it another way.
+      const still = n === 0 ? group : group.filter((i) => latest.current.get(i.app) === i.to && !pending.current.held(i.app) && !pending.current.sent(i.app));
       if (still.length === 0) continue;
       const problem = await send({ items: still, inOrder: inOrder && groups.length === 1 && still.length > 1, block: null });
       if (problem) no.push(problem.app || groups.length === 1 ? problem : { ...problem, text: `${still.map((i) => nameOf(i.app)).join(', ')}: ${problem.text}` });

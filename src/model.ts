@@ -234,11 +234,27 @@ export const returnedItems = (run: Pick<Run, 'items'>): [AppId, Version][] =>
 
 /** So long a new run may stay invisible in GitHub. */
 export const SHOWS_UP_MS = 120_000;
-/** Whether a read proves that a start without an answer never became a run. `known` are the runs from before the start. */
-export function provesNoRun({ readAt, gaps, runs }: Pick<Snapshot, 'readAt' | 'gaps' | 'runs'>, { at, known }: { at: number; known: Set<string> }): boolean {
-  if (!(Date.parse(readAt) >= at + SHOWS_UP_MS) || gaps.some((g) => g.what === 'runs')) return false;
-  // A run that does not name its apps yet can be this one.
-  return !runs.some((r) => !known.has(r.id) && r.items.length === 0 && (r.status === 'running' || r.status === 'unknown'));
+/** One app of a start whose answer was lost. */
+export interface LostStart {
+  app: AppId; to: Version;
+  /** All apps of the same call. Their run can name one before the other. */
+  call: AppId[];
+  /** How many starts of this app are without an answer, when the person allowed another one. */
+  starts: number;
+  /** The ids of the runs and deployments from before the first of them. */
+  known: Set<string>;
+  at: number;
+}
+/** Whether a run came after the start and has its app. */
+export const isRunFor = ({ app, known }: Pick<LostStart, 'app' | 'known'>, run: Run) => !known.has(run.id) && run.items.some((i) => i.app === app);
+/** What a read says about a start without an answer. `held`: it settles nothing, so the app must not be sent again by itself. */
+export function fateOf({ readAt, runs, deployments, gaps }: Pick<Snapshot, 'readAt' | 'runs' | 'deployments' | 'gaps'>, start: LostStart): 'held' | 'ran' | 'none' {
+  // A run that ended may be gone from the list, but its deployment is in Git. One start can show up as both.
+  const seen = Math.max(runs.filter((r) => isRunFor(start, r)).length, deployments.filter((d) => d.app === start.app && d.to === start.to && !start.known.has(d.id)).length);
+  if (seen >= start.starts) return 'ran';
+  if (!(Date.parse(readAt) >= start.at + SHOWS_UP_MS) || gaps.some((g) => g.what === 'runs')) return 'held';
+  const mayStillBeIt = (r: Run) => !start.known.has(r.id) && (r.status === 'running' || r.status === 'unknown') && (r.items.length === 0 || r.items.some((i) => start.call.includes(i.app)));
+  return runs.some(mayStillBeIt) ? 'held' : seen ? 'ran' : 'none';
 }
 
 /** What people read for a version: its label, else the short form of a commit, else the version itself. */

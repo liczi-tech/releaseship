@@ -181,7 +181,7 @@ export function ReleaseList({ inOrder, setInOrder, open, setOpen, sending, appro
     lines: run.status === 'refused' ? [] : run.items.filter((i) => i.state !== 'not-started' && !told.has(i.app) && told.add(i.app)),
   }));
   const going = runs.some((r) => r.status === 'running');
-  const plain = sent.length === 0 && runs.length > 0 && runs.every((r) => (r.status === 'done' || r.status === 'failed') && r.items.every((i) => i.state !== 'unknown'));
+  const plain = sent.length === 0 && unanswered.length === 0 && runs.length > 0 && runs.every((r) => (r.status === 'done' || r.status === 'failed') && r.items.every((i) => i.state !== 'unknown'));
   const inRow = (p: Problem) => rows.some((i) => i.app.id === p.app);
   const general = refusals.filter((p) => !inRow(p));
   const over = runs.length > 0 || sent.length > 0 || general.length > 0;

@@ -73,6 +73,9 @@ const ROWS: Record<string, (s: Snapshot) => void> = {
     s.releases.checkout!.splice(0, 2); s.gaps.push({ app: 'checkout', env: null, what: 'newest', text: 'New builds are not visible: this app has no environment before production.' });
   },
   running: (s) => { s.runs = [run({})]; },
+  // The run is over and forgotten, and somebody went back to 2.6.0 meanwhile.
+  'ran-unseen': (s) => { s.deployments.unshift({ ...s.deployments[0]!, id: 'd', from: V['2.6.0'], to: V['2.8.1'], at: before(1) }); },
+  'catalog-done': (s) => { s.runs = [run({ id: 'run-7', status: 'done', items: [item({ app: 'catalog', from: 'catalog-2', to: 'catalog-3', state: 'done' })] })]; },
   refused: (s) => { s.runs = [run({ status: 'refused', refusal: ['checkout: 2.8.1 is blocked.', 'Nothing was deployed.'], items: [item({ state: 'not-started' })] })]; },
   'run-unknown': (s) => { s.runs = [run({ status: 'unknown' })]; },
   'item-unknown': (s) => { s.runs = [run({ status: 'done', items: [item({ state: 'unknown', url: 'https://github.com/harbor-shop/infra/actions/runs/1/job/7' })] })]; },

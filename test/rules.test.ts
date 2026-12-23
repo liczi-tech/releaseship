@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import type { App, BoardConfig, Run, RunItem, Snapshot } from '../src/contract.ts';
 import { config, state } from '../src/demo/data.ts';
-import { appStatus, earlierVersions, githubSteps, planList, provesNoRun, releaseAction, returnedItems, splitByTarget, versionLabel, type Facts } from '../src/model.ts';
+import { appStatus, earlierVersions, fateOf, githubSteps, planList, releaseAction, returnedItems, splitByTarget, versionLabel, type Facts, type LostStart } from '../src/model.ts';
 
 // Checkout: 2.8.1 on test, 2.6.0 on production, and 2.4.0 was there before it.
 const app = (id: string): App => config.apps.find((a) => a.id === id)!;
@@ -139,20 +139,37 @@ test('a failure on production is named even when the version on test is not know
   assert.deepEqual(status(s), { kind: 'failed', to: '2.8.1' });
 });
 
-test('a start without an answer: only a later read that saw all runs proves that there is none', () => {
+test('a start without an answer: a read settles it only when it shows the run, or proves that there is none', () => {
   const at = Date.parse('2026-12-23T10:00:00Z');
-  const run = (more: Partial<Run>): Run => ({ id: 'new', url: null, startedBy: 'elsewhere', at: '', inOrder: false, dryRun: false, status: 'running', refusal: [], items: [], ...more });
-  const proves = (readAt: string, more: Partial<Snapshot> = {}) => provesNoRun({ readAt, runs: [], gaps: [], ...more }, { at, known: new Set(['old']) });
-  const late = '2026-12-23T10:02:00Z';
-  assert.equal(proves(late), true);
-  assert.equal(proves('2026-12-23T09:59:00Z'), false, 'read before the start');
-  assert.equal(proves('2026-12-23T10:01:59Z'), false, 'GitHub may need a moment to show a run');
-  assert.equal(proves('not a time'), false);
-  assert.equal(proves(late, { gaps: [{ app: null, env: null, what: 'runs', text: '' }] }), false, 'the runs could not be read');
-  assert.equal(proves(late, { gaps: [{ app: null, env: null, what: 'blocks', text: '' }] }), true);
-  for (const status of ['running', 'unknown'] as const) assert.equal(proves(late, { runs: [run({ status })] }), false, 'a run that does not name its apps yet can be this one');
-  assert.equal(proves(late, { runs: [run({ id: 'old' })] }), true, 'it was there before the start');
-  assert.equal(proves(late, { runs: [run({ status: 'refused' })] }), true, 'it started nothing');
+  const run = (id: string, apps: string[], status: Run['status'] = 'running'): Run => ({ id, url: null, startedBy: 'elsewhere', at: '', inOrder: false, dryRun: false, status, refusal: [], items: apps.map((app) => ({ app, from: null, to: null, mode: null, state: 'running', phase: null, url: null })) });
+  const deployed = (id: string, app: string, to: string): Snapshot['deployments'][number] => ({ id, app, from: null, to, by: null, at: '', mode: null, status: 'unknown', url: null });
+  const start: LostStart = { app: 'checkout', to: '2.8.1', call: ['checkout', 'catalog'], starts: 1, known: new Set(['old', 'old-deployment']), at };
+  const [soon, late] = ['2026-12-23T10:01:59Z', '2026-12-23T10:02:00Z'];
+  const fate = (readAt: string, more: Partial<Snapshot> = {}, of = start) => fateOf({ readAt, runs: [], deployments: [], gaps: [], ...more }, of);
+  assert.equal(fate(late), 'none');
+  assert.equal(fate('2026-12-23T09:59:00Z'), 'held', 'read before the start');
+  assert.equal(fate(soon), 'held', 'GitHub may need a moment to show a run');
+  assert.equal(fate('not a time'), 'held');
+  assert.equal(fate(late, { gaps: [{ app: null, env: null, what: 'runs', text: '' }] }), 'held', 'the runs could not be read');
+  assert.equal(fate(late, { gaps: [{ app: null, env: null, what: 'blocks', text: '' }] }), 'none');
+  for (const status of ['running', 'unknown'] as const) {
+    assert.equal(fate(late, { runs: [run('new', [], status)] }), 'held', 'a run that does not name its apps yet can be this one');
+    assert.equal(fate(late, { runs: [run('new', ['catalog'], status)] }), 'held', 'the run of this call, which does not name Checkout yet');
+  }
+  assert.equal(fate(late, { runs: [run('new', ['search'])] }), 'none', 'the run of another call');
+  assert.equal(fate(late, { runs: [run('new', ['catalog'], 'failed')] }), 'none', 'it is over and never reached Checkout');
+  assert.equal(fate(late, { runs: [run('new', [], 'refused')] }), 'none', 'it started nothing');
+  assert.equal(fate(late, { runs: [run('old', ['checkout'])] }), 'none', 'it was there before the start');
+  assert.equal(fate(soon, { runs: [run('new', ['checkout'])] }), 'ran');
+  // The run is over and gone from the list, but Git has what it did.
+  assert.equal(fate(late, { deployments: [deployed('new-deployment', 'checkout', '2.8.1')] }), 'ran');
+  for (const other of [deployed('old-deployment', 'checkout', '2.8.1'), deployed('x', 'checkout', '2.8.0'), deployed('x', 'catalog', '2.8.1')]) assert.equal(fate(late, { deployments: [other] }), 'none');
+  // Two starts without an answer: one run does not settle both.
+  const two = { ...start, starts: 2 };
+  assert.equal(fate(late, { runs: [run('new', ['checkout'])] }, two), 'held');
+  assert.equal(fate(soon, { runs: [run('new', ['checkout'])], deployments: [deployed('new-deployment', 'checkout', '2.8.1')] }, two), 'held', 'the same start, seen twice');
+  assert.equal(fate(soon, { runs: [run('new', ['checkout']), run('newer', ['checkout'])] }, two), 'ran');
+  assert.equal(fate(late, { runs: [run('new', ['checkout'], 'done')] }, two), 'ran', 'over, and no other one came');
 });
 
 test('a list is split by target, in the order of the list', () => {
