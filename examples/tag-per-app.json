@@ -1,7 +1,7 @@
 {
   "$schema": "../schema/releaseship.schema.json",
   "version": 1,
-  "title": "Example Org",
+  "title": "Harbor Shop",
   "environments": [
     {
       "id": "test",
@@ -13,40 +13,40 @@
     }
   ],
   "targets": {
-    "crm": {
+    "website": {
       "type": "tag",
-      "repo": "example-org/crm",
+      "repo": "harbor-shop/website",
       "prefix": "v"
     }
   },
   "apps": [
     {
-      "id": "crm",
-      "name": "CRM",
-      "repo": "example-org/crm",
-      "target": "crm",
+      "id": "website",
+      "name": "Website",
+      "repo": "harbor-shop/website",
+      "target": "website",
       "versions": {
         "test": {
-          "repo": "example-org/crm",
+          "repo": "harbor-shop/website",
           "file": "k8s/overlays/test/kustomization.yaml",
-          "image": "crm-server"
+          "image": "website"
         },
         "prod": {
-          "repo": "example-org/crm",
+          "repo": "harbor-shop/website",
           "file": "k8s/overlays/prod/kustomization.yaml",
-          "image": "crm-server"
+          "image": "website"
         }
       }
     },
     {
-      "id": "hiring",
-      "name": "Hiring",
-      "repo": "example-org/hiring",
+      "id": "playground",
+      "name": "Playground",
+      "repo": "harbor-shop/playground",
       "versions": {
         "test": {
-          "repo": "example-org/hiring",
+          "repo": "harbor-shop/playground",
           "file": "k8s/overlays/test/kustomization.yaml",
-          "image": "hiring-server"
+          "image": "playground"
         }
       }
     }
