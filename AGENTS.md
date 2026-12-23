@@ -37,8 +37,9 @@ Node 22.18 or newer. `npm ci` once, and `npx playwright install chromium` once f
   shown or treated as healthy, unchanged or free of migrations.
 - **Rules live in `src/model.ts`**: no DOM, no network, no clock. The page and the server use the same functions.
 - **The page talks only to a `Source`.** No `fetch` and no demo data in `src/ui/`.
-- **The token and the App's client secret stay in the server process.** Not in a response, log, error text or test
-  output. The token is in no file either.
+- **The App's client secret stays in the sign-in function. The token stays in the browser of the person who signed in.**
+  Neither goes into a file, a log, an error text or test output. The token goes only to `https://api.github.com`, and
+  to the sign-in function to end it. A read-only preview with `gh` keeps its token in the server process.
 - **A cache belongs to one session and one board** (from task 06 on). Never keep an answer of GitHub by repository or
   commit alone.
 - **Never send a start twice.** A request that starts a workflow is not repeated automatically, whatever failed.
