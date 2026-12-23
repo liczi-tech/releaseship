@@ -1,5 +1,5 @@
-// A small GitHub in memory: repositories with commits, branches and statuses, behind the `fetch` that the server uses.
-// It runs the server's own GraphQL. A field that does not exist, or a value that is not sent, is an answer that never comes.
+// A small GitHub in memory: repositories with commits, branches and statuses, behind the `fetch` that the page and the function use.
+// It runs the page's own GraphQL. A field that does not exist, or a value that is not sent, is an answer that never comes.
 import { createHash } from 'node:crypto';
 
 export interface FakeCommit {
@@ -15,6 +15,9 @@ const inside = (path: string, file: string) => file === path || file.startsWith(
 export class FakeRepo {
   commits = new Map<string, FakeCommit>();
   branches: Record<string, string> = {};
+  defaultBranch = 'main';
+  /** The newest commit of each pull request. Anybody can open one from a fork, and GitHub finds its commits in this repository too. */
+  pulls: Record<number, string> = {};
   #clock = Date.parse('2026-12-01T08:00:00Z');
 
   /** Every commit is an hour after the one before, unless it says when. A file that is null is deleted. */
@@ -54,7 +57,7 @@ export class FakeRepo {
 }
 const iso = (time: number) => new Date(time).toISOString().replace('.000Z', 'Z');
 
-// ---- GraphQL: just enough of the language, and the fields the server may use
+// ---- GraphQL: just enough of the language, and the fields the page may use
 type Field = { alias: string; name: string; args: Record<string, unknown>; fields: Selection[] | null };
 type Selection = Field | { on: string; fields: Selection[] };
 type Problem = { type: string; path: (string | number)[]; message: string };
@@ -146,13 +149,21 @@ function commitNode(repo: FakeRepo, c: FakeCommit): Node {
 }
 function repositoryNode(repo: FakeRepo): Node {
   const tip = (ref: string) => (ref.startsWith('refs/heads/') ? repo.commits.get(repo.branches[ref.slice(11)] ?? '') : undefined);
+  /** Like `git rev-parse`: more than a branch. */
+  const revision = (text: string): FakeCommit | undefined => {
+    const [, ref = '', back = '0'] = /^(.*?)(?:~(\d+))?$/s.exec(text)!;
+    let commit = ref === 'HEAD' ? tip(`refs/heads/${repo.defaultBranch}`)
+      : tip(ref) ?? tip(`refs/heads/${ref}`) ?? repo.commits.get(ref) ?? repo.commits.get(repo.pulls[Number(/^refs\/pull\/(\d+)\/head$/.exec(ref)?.[1])] ?? '');
+    for (let n = Number(back); n > 0; n--) commit = repo.commits.get(commit?.parents[0] ?? '');
+    return commit;
+  };
   return {
     __typename: 'Repository',
     ref: ({ qualifiedName }: { qualifiedName: string }) => { const c = tip(qualifiedName); return c ? { __typename: 'Ref', target: commitNode(repo, c) } : null; },
     object: ({ oid, expression }: { oid?: string; expression?: string }) => {
       if (oid) { const c = repo.commits.get(oid); return c ? commitNode(repo, c) : null; }
-      const [ref, path] = expression!.split(':') as [string, string];
-      const text = tip(ref)?.files[path];
+      const colon = expression!.indexOf(':');
+      const text = revision(expression!.slice(0, colon))?.files[expression!.slice(colon + 1)];
       return text === undefined ? null : blob(text);
     },
   };
@@ -177,7 +188,7 @@ export class FakeGitHub {
   seen: string[] = [];
   busiest = 0;
   #open = 0;
-  #codes = new Map<string, { person: Person; challenge: string | null; redirect: string; until: number }>();
+  #codes = new Map<string, { person: Person; challenge: string | null; until: number }>();
   #made = 0;
   /** Answers instead of GitHub when it returns something. */
   instead: (what: string, body: any) => Response | undefined | Promise<Response | undefined> = () => undefined;
@@ -193,14 +204,14 @@ export class FakeGitHub {
     if (!this.callbacks.includes(redirect)) return back(this.callbacks[0]!, { error: 'redirect_uri_mismatch', error_description: 'The redirect_uri is not associated with this application.' });
     if (login === null) return back(redirect, { error: 'access_denied', error_description: 'The user has denied your application access.' });
     const code = `code_must_not_leak_${++this.#made}`;
-    this.#codes.set(code, { person: this.people[login]!, challenge: asked.get('code_challenge_method') === 'S256' ? asked.get('code_challenge') : null, redirect, until: this.now() + 600_000 });
+    this.#codes.set(code, { person: this.people[login]!, challenge: asked.get('code_challenge_method') === 'S256' ? asked.get('code_challenge') : null, until: this.now() + 600_000 });
     return back(redirect, { code });
   }
 
   fetch: typeof globalThis.fetch = async (input, init) => {
     const url = new URL(String(input));
     const signIn = `${url.origin}${url.pathname}` === 'https://github.com/login/oauth/access_token';
-    if (url.origin !== 'https://api.github.com' && !signIn) throw new Error(`the server asked ${url.origin}`);
+    if (url.origin !== 'https://api.github.com' && !signIn) throw new Error(`somebody asked ${url.origin}`);
     const body = signIn ? Object.fromEntries(new URLSearchParams(String(init?.body))) : init?.body ? JSON.parse(String(init.body)) : undefined;
     const what = `${init?.method} ${url.pathname}${body?.query ? ` ${/query (\w+)/.exec(body.query)?.[1]}` : ''}`;
     this.seen.push(what);
@@ -213,10 +224,12 @@ export class FakeGitHub {
 
   #exchange(body: Record<string, string>, headers: Headers): Response {
     if (headers.get('accept') !== 'application/json') return new Response('error=not_json');
+    if (!headers.has('user-agent')) return new Response('Request forbidden by administrative rules.', { status: 403 });
     const refuse = (error: string) => Response.json({ error, error_description: `about ${JSON.stringify(body)}` }); // with status 200, as GitHub does
     if (body.client_id !== CLIENT.id || body.client_secret !== CLIENT.secret) return refuse('incorrect_client_credentials');
     const found = this.#codes.get(body.code!);
-    if (found && found.redirect !== body.redirect_uri) return refuse('redirect_uri_mismatch');
+    // Any address of the App will do: GitHub does not promise that it has to be the one of this sign-in.
+    if (!this.callbacks.includes(body.redirect_uri!)) return refuse('redirect_uri_mismatch');
     const proof = createHash('sha256').update(body.code_verifier ?? '').digest('base64url');
     if (!found || found.until <= this.now() || (found.challenge !== null && found.challenge !== proof)) return refuse('bad_verification_code');
     this.#codes.delete(body.code!);

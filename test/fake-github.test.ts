@@ -5,7 +5,7 @@ import { createHash } from 'node:crypto';
 import { CLIENT, FakeGitHub } from './fake-github.ts';
 import { harborShop, SHOP } from './fixtures/harbor-shop.ts';
 
-const CALLBACK = 'http://127.0.0.1:8791/api/login/callback';
+const CALLBACK = 'http://127.0.0.1:8791/';
 const VERIFIER = 'v'.repeat(43);
 const challenge = (verifier: string) => createHash('sha256').update(verifier).digest('base64url');
 
@@ -17,7 +17,7 @@ function signIn(github = new FakeGitHub()) {
   const back = (login = 'mona', more = {}) => new URL(github.authorize(address(more), login)).searchParams;
   const exchange = async (code: string, more = {}) => {
     const body = new URLSearchParams({ client_id: CLIENT.id, client_secret: CLIENT.secret, code, redirect_uri: CALLBACK, code_verifier: VERIFIER, ...more });
-    const answer = await github.fetch('https://github.com/login/oauth/access_token', { method: 'POST', body, headers: { Accept: 'application/json' } });
+    const answer = await github.fetch('https://github.com/login/oauth/access_token', { method: 'POST', body, headers: { Accept: 'application/json', 'User-Agent': 'test' } });
     return { status: answer.status, ...await answer.json() } as Record<string, any>;
   };
   const api = (method: string, path: string, authorization: string, body?: object) =>
@@ -45,7 +45,7 @@ test('fake GitHub: a refusal is a 200 with an error: wrong verifier, secret or a
   await refused(code(), { code_verifier: '' }, 'bad_verification_code');
   await refused(code(), { client_secret: 'wrong' }, 'incorrect_client_credentials');
   await refused(code(), { client_id: 'other' }, 'incorrect_client_credentials');
-  await refused(code(), { redirect_uri: `${CALLBACK}/x` }, 'redirect_uri_mismatch');
+  await refused(code(), { redirect_uri: `${CALLBACK}x` }, 'redirect_uri_mismatch');
   await refused('invented', {}, 'bad_verification_code');
   const once = code();
   assert.ok((await exchange(once)).access_token);
@@ -55,9 +55,35 @@ test('fake GitHub: a refusal is a 200 with an error: wrong verifier, secret or a
   await refused(old, {}, 'bad_verification_code');
 });
 
+test('fake GitHub: where the documentation promises nothing it is the weaker one: no challenge, no verifier, and any address of the App', async () => {
+  const { github, back, exchange } = signIn();
+  github.callbacks.push('http://127.0.0.1:9999/');
+  const { access_token } = await exchange(back('mona', { code_challenge: '', code_challenge_method: '' }).get('code')!, { code_verifier: '', redirect_uri: 'http://127.0.0.1:9999/' });
+  assert.ok(access_token);
+  assert.equal((await exchange(back().get('code')!, { code_verifier: 'w'.repeat(43), redirect_uri: 'http://127.0.0.1:9999/' })).error, 'bad_verification_code', 'with a challenge it is strict');
+});
+
+test('fake GitHub: an expression finds more than branches, also what a stranger wrote in a pull request', async () => {
+  const github = new FakeGitHub();
+  const repo = github.repo('harbor-shop/infra');
+  repo.commit({ files: { a: 'first' } });
+  const main = repo.commit({ files: { a: 'main' } });
+  repo.commit({ files: { a: 'trial' }, branch: 'trial/x' });
+  repo.pulls[7] = repo.commit({ files: { a: 'stranger' }, branch: 'fork', parents: [main] });
+  delete repo.branches.fork;
+  const text = async (expression: string) => {
+    const query = 'query Q($e: String!) { repository(owner: "harbor-shop", name: "infra") { object(expression: $e) { ... on Blob { text } } } }';
+    const answer = await github.fetch('https://api.github.com/graphql', { method: 'POST', body: JSON.stringify({ query, variables: { e: expression } }) });
+    return (await answer.json()).data.repository.object?.text;
+  };
+  for (const [ref, expected] of [['HEAD', 'main'], ['HEAD~1', 'first'], ['refs/heads/trial/x', 'trial'], ['trial/x', 'trial'], [main, 'main'], ['refs/pull/7/head', 'stranger'], [repo.pulls[7]!, 'stranger'], ['refs/heads/fork', undefined], [`refs/heads/${main}`, undefined]] as const) {
+    assert.equal(await text(`${ref}:a`), expected, ref);
+  }
+});
+
 test('fake GitHub: an address that the App does not have, and a person who says no, come back with an error', () => {
   const { github, back } = signIn();
-  assert.equal(back('mona', { redirect_uri: 'http://127.0.0.1:9999/api/login/callback' }).get('error'), 'redirect_uri_mismatch');
+  assert.equal(back('mona', { redirect_uri: 'http://127.0.0.1:9999/' }).get('error'), 'redirect_uri_mismatch');
   assert.equal(new URL(github.authorize(`https://github.com/login/oauth/authorize?${new URLSearchParams({ client_id: CLIENT.id, redirect_uri: CALLBACK, state: 's' })}`, null)).searchParams.get('error'), 'access_denied');
 });
 
