@@ -49,3 +49,11 @@ test('gate: no result on test yet is not the same as unhealthy, and not releasab
   }
   assert.deepEqual(act('2.8.1', onTest({ version: '2.8.1', health: 'degraded' })), { action: null, why: 'unhealthy' });
 });
+
+test('gate: an older version needs a good last result on test, when the source tells one', () => {
+  const tested = (result?: 'healthy' | 'failed' | 'unknown') => facts((s) => { s.releases.checkout![1]!.tested = result; });
+  assert.deepEqual(act('2.8.0', tested('failed')), { action: null, why: 'unhealthy' });
+  assert.deepEqual(act('2.8.0', tested('unknown')), { action: null, why: 'unconfirmed' });
+  assert.deepEqual(act('2.8.0', tested('healthy')), { action: 'deploy' });
+  assert.deepEqual(act('2.8.0', tested()), { action: 'deploy' });
+});

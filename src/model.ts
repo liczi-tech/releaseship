@@ -5,7 +5,7 @@ import type { DemoDeployment, DemoState } from './demo/data.ts';
 
 /** What the rules need to know. A `Snapshot` has it, and so has the state of the demo. */
 export interface Facts {
-  releases: Record<AppId, Pick<Release, 'version'>[]>;
+  releases: Record<AppId, Pick<Release, 'version' | 'tested'>[]>;
   apps: Record<AppId, Record<EnvId, Pick<Place, 'version' | 'wanted' | 'health' | 'sync'>>>;
   deployments: Pick<Deployment, 'app' | 'from' | 'to' | 'status'>[];
   blocked: Record<string, string>;
@@ -116,6 +116,10 @@ export function releaseAction(config: BoardConfig, app: App, state: Facts, versi
     if (ahead === 'redeploy') {
       if (there.wanted || there.health === 'degraded') return { action: null, why: 'unhealthy' };
       if (there.health !== 'healthy') return { action: null, why: 'unconfirmed' };
+    } else {
+      const tested = state.releases[app.id]?.find((r) => r.version === version)?.tested;
+      if (tested === 'failed') return { action: null, why: 'unhealthy' };
+      if (tested === 'unknown') return { action: null, why: 'unconfirmed' };
     }
   }
   return { action: 'deploy' };
