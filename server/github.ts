@@ -7,11 +7,17 @@ export interface GraphqlError { type?: string; path?: (string | number)[] }
 export interface GitHub {
   /** GitHub can answer a part. What it could not is null in `data` and named in `errors`. */
   graphql(query: string, variables: Record<string, unknown>): Promise<{ data: any; errors: GraphqlError[] }>;
-  rest(method: string, path: string, body?: unknown): Promise<any>;
+  /** The address comes in parts, so that a name cannot lead to another repository. */
+  rest(method: string, segments: string[], query?: Record<string, string>, body?: unknown): Promise<any>;
 }
 
 const refused = (code: ProblemCode, text: string) => new Refused({ code, text });
 const down = () => refused('github-down', 'GitHub did not answer as expected. Try again in a minute.');
+
+function addressOf(segments: string[], query?: Record<string, string>): string {
+  if (segments.some((s) => /^\.{0,2}$|[/\\%]/.test(s))) throw refused('github-refused', 'A name in the configuration cannot be part of an address at GitHub.');
+  return `/${segments.map(encodeURIComponent).join('/')}${query ? `?${new URLSearchParams(query)}` : ''}`;
+}
 
 function limited(headers: Headers): Refused {
   const wait = headers.get('retry-after');
@@ -44,7 +50,7 @@ export function createGitHub({ token, fetch, signIn = 'Sign in again.' }: { toke
     }
   }
   return {
-    rest: async (method, path, body) => (await ask(method, path, body)).content,
+    rest: async (method, segments, query, body) => (await ask(method, addressOf(segments, query), body)).content,
     async graphql(query, variables) {
       const { content, headers } = await ask('POST', '/graphql', { query, variables });
       const errors: GraphqlError[] = content?.errors ?? [];

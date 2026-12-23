@@ -34,6 +34,11 @@ Add `"$schema"` and your editor checks it while you type:
 | `blocked` | optional: path of the file with blocked versions, in the same repository | |
 | `prefix` | | tag prefix, for example `v` |
 
+`repo` is `owner/name`, and neither half is `.` or `..`. `workflow` is only the name of a file that ends with `.yml` or
+`.yaml`: letters, digits, `.`, `_` and `-`, no folder. A `branch` has no `..`, `:`, space or control character. These
+names become addresses at GitHub, and must not lead out of the repository. The same holds for `repo` and `branch` of an
+app.
+
 Apps can share a target. Each deployment still changes one app. Apps released in an order must share one.
 
 A `pin` target and the production files it writes must name the same branch. Otherwise the board would read a file

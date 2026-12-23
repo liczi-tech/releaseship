@@ -271,7 +271,7 @@ export async function readBoard({ config, github, now, dryRun, cache }: { config
 
   /** What the newer commit adds to the older one. */
   const rangeOf = (repo: string, older: Oid, newer: Oid) => once([repo, older, newer], async (): Promise<Range> => {
-    const found = await inTurn(() => github.rest('GET', `/repos/${repo}/compare/${older}...${newer}?per_page=100`));
+    const found = await inTurn(() => github.rest('GET', ['repos', ...repo.split('/'), 'compare', `${older}...${newer}`], { per_page: '100' }));
     const commits: CodeCommit[] = found.commits.map((c: any) => ({ oid: c.sha, title: c.commit.message.split('\n')[0], by: c.author?.login ?? c.commit.author?.name ?? '', at: c.commit.committer.date }));
     return { ahead: found.status === 'ahead', whole: found.total_commits === commits.length, commits: commits.reverse() };
   });

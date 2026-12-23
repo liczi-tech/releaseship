@@ -25,7 +25,12 @@ const isList = (v: unknown) => Array.isArray(v) && v.length > 0 && v.every(isTex
 /** An id ends up in "app@version, app@version", which the workflow takes apart again. */
 const APP_ID = /^[A-Za-z0-9][A-Za-z0-9._-]*$/;
 const COMMIT = /^[0-9a-f]{40}$/;
-const REPO = /^[\w.-]+\/[\w.-]+$/;
+// These become parts of addresses at GitHub. `fetch` resolves "..", so a name with it could call another repository.
+const REPO = /^(?!\.{1,2}\/)[\w.-]+\/(?!\.{1,2}$)[\w.-]+$/;
+const WORKFLOW = /^[A-Za-z0-9._-]+\.ya?ml$/;
+const BRANCH = /^(?!.*\.\.)[^:\s\x00-\x1f\x7f]+$/;
+
+const isBranch = (v: unknown) => typeof v === 'string' && BRANCH.test(v);
 
 /** Every problem in a configuration, as readable sentences. An empty list means it is valid. */
 export function validateConfig(config: unknown): string[] {
@@ -48,7 +53,8 @@ export function validateConfig(config: unknown): string[] {
     if (!TARGET_TYPES.includes(t?.type)) errors.push(`target "${id}": type must be ${TARGET_TYPES.join(' or ')}.`);
     if (!REPO.test(t?.repo ?? '')) errors.push(`target "${id}": repo must look like owner/name.`);
     if (t?.type === 'pin' && !isText(t.workflow)) errors.push(`target "${id}": workflow is missing.`);
-    if (t?.branch !== undefined && !isText(t.branch)) errors.push(`target "${id}": branch must be a name.`);
+    else if (t?.type === 'pin' && !WORKFLOW.test(t.workflow)) errors.push(`target "${id}": workflow must be only the name of a file, such as release.yml.`);
+    if (t?.branch !== undefined && !isBranch(t.branch)) errors.push(`target "${id}": branch must be a name.`);
     if (t?.blocked !== undefined && !isText(t.blocked)) errors.push(`target "${id}": blocked must be the path of a file.`);
     if (t?.type === 'tag' && !isText(t.prefix)) errors.push(`target "${id}": prefix is missing.`);
   }
@@ -66,7 +72,7 @@ export function validateConfig(config: unknown): string[] {
     for (const [env, from] of Object.entries<any>(versions)) {
       if (!envIds.includes(env)) errors.push(`${name}: unknown environment "${env}".`);
       if (!REPO.test(from?.repo ?? '') || !isText(from.file) || !isText(from.image)) errors.push(`${name}: the version file for "${env}" needs repo (owner/name), file and image.`);
-      if (from?.branch !== undefined && !isText(from.branch)) errors.push(`${name}: branch for "${env}" must be a name.`);
+      if (from?.branch !== undefined && !isBranch(from.branch)) errors.push(`${name}: branch for "${env}" must be a name.`);
     }
     if (app?.gate !== undefined && !GATES.includes(app.gate)) errors.push(`${name}: gate must be ${GATES.join(' or ')}.`);
     if (app?.paths !== undefined && !isList(app.paths)) errors.push(`${name}: paths must be a list of folders or files.`);

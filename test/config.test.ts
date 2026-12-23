@@ -87,3 +87,24 @@ test('every version file needs a repository, a file and an image', () => {
 test('a target is one that the configuration defines, not something every object has', () => {
   assert.deepEqual(errors((_, checkout) => { checkout.target = 'constructor'; }), ['app "checkout": target "constructor" is not defined.']);
 });
+
+test('attack: a configuration that leaves its repository is refused, by the board and by the schema', () => {
+  const schema = JSON.parse(readFileSync(new URL('../schema/releaseship.schema.json', import.meta.url), 'utf8'));
+  const [pin, tag] = ['pin', 'tag'].map((type) => schema.$defs.target.oneOf.find((t: any) => t.properties.type.const === type).properties);
+  const { app, source } = schema.$defs;
+  const check = (places: { pattern: string }[], change: (value: string) => string[], wrong: string[], right: string[]) => {
+    for (const [values, valid] of [[wrong, false], [right, true]] as const) for (const value of values) {
+      assert.equal(change(value).length === 0, valid, JSON.stringify(value));
+      for (const { pattern } of places) assert.equal(new RegExp(pattern, 'u').test(value), valid, `schema: ${JSON.stringify(value)}`);
+    }
+  };
+  const repos = [['../..', 'a/..', '../b', './b', 'a/.', '%2e%2e/b', 'a/%2e%2e', 'a/b/c', 'a/b?c', 'a/b#c', 'a/b\n'], ['a/b', 'harbor-shop/.github', 'a/..b', 'a/b.c_d-e']] as const;
+  check([pin.repo, tag.repo, app.properties.repo, source.properties.repo], (repo) => errors((_, checkout) => { checkout.repo = repo; }), [...repos[0]], [...repos[1]]);
+  check([], (repo) => errors((_, checkout) => { checkout.versions.test!.repo = repo; }), [...repos[0]], [...repos[1]]);
+  check([], (repo) => errors((_, __, cluster) => { cluster.repo = repo; }), [...repos[0]], [...repos[1]]);
+  check([pin.workflow], (workflow) => errors((_, __, cluster) => { cluster.workflow = workflow; }),
+    ['../../../../../other/repo/actions/workflows/x.yml', '.github/workflows/x.yml', '..', '.', '%2e%2e', '%2e%2e%2fx.yml', 'x', 'x.yml?a', 'x.yml\n', 'x y.yml', '.yml/..'], ['promote.yml', 'Promote_2-a.b.yaml']);
+  check([pin.branch, source.properties.branch], (branch) => errors((_, __, cluster) => { cluster.branch = branch; }).filter((e) => !e.includes('writes to branch')),
+    ['a..b', '..', 'main:secret', 'a b', 'a\tb', 'a\nb', 'a\u0000b', 'a\u007fb', ''], ['main', 'release/2.x', 'trial']);
+  check([], (branch) => errors((_, checkout) => { checkout.versions.test!.branch = branch; }), ['a..b', 'main:secret', 'a b'], ['release/2.x']);
+});

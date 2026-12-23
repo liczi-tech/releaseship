@@ -12,7 +12,7 @@ function client(answer: () => Response | Promise<Response>) {
   return { github, sent };
 }
 async function problem(answer: () => Response | Promise<Response>): Promise<Problem> {
-  try { await client(answer).github.rest('GET', '/x'); } catch (e) {
+  try { await client(answer).github.rest('GET', ['x']); } catch (e) {
     assert.ok(e instanceof Refused, String(e));
     assert.doesNotMatch(JSON.stringify(e.problem) + e.stack, /must_not_leak|raw answer/);
     return e.problem;
@@ -24,21 +24,21 @@ const says = (status: number, headers = {}) => () => new Response('{"message":"r
 test('a request goes to api.github.com, with the login, the version and a time limit', async (t) => {
   const limit = t.mock.method(AbortSignal, 'timeout');
   const { github, sent } = client(() => Response.json({ ok: 1 }));
-  assert.deepEqual(await github.rest('POST', '/repos/a/b', { ref: 'main' }), { ok: 1 });
+  assert.deepEqual(await github.rest('POST', ['repos', 'a', 'b'], undefined, { ref: 'main' }), { ok: 1 });
   const { url, init } = sent[0]!;
   const headers = new Headers(init.headers);
   assert.equal(url, 'https://api.github.com/repos/a/b');
   assert.deepEqual([init.method, init.body, headers.get('authorization'), headers.get('x-github-api-version')], ['POST', '{"ref":"main"}', `Bearer ${TOKEN}`, '2026-03-10']);
   assert.deepEqual(limit.mock.calls[0]!.arguments, [20_000]);
   assert.equal(init.signal, limit.mock.calls[0]!.result);
-  assert.equal(await client(() => new Response(null, { status: 204 })).github.rest('POST', '/x'), null);
+  assert.equal(await client(() => new Response(null, { status: 204 })).github.rest('POST', ['x']), null);
 });
 
 test('errors: 401 is the login, 403 and 404 are refused, anything else is down', async () => {
   assert.equal((await problem(says(401))).code, 'github-login');
   assert.equal((await problem(says(401))).text, 'GitHub does not accept the login. Sign in again.');
   const local = createGitHub({ token: TOKEN, fetch: async () => says(401)(), signIn: 'Run: gh auth login.' });
-  await assert.rejects(local.rest('GET', '/x'), { message: 'GitHub does not accept the login. Run: gh auth login.' }); // only who uses gh says so
+  await assert.rejects(local.rest('GET', ['x']), { message: 'GitHub does not accept the login. Run: gh auth login.' }); // only who uses gh says so
   assert.equal((await problem(says(403))).code, 'github-refused');
   assert.equal((await problem(says(404))).code, 'github-refused');
   assert.equal((await problem(says(500))).code, 'github-down');
@@ -73,4 +73,19 @@ test('GraphQL: an answer with errors and no data is a problem, and a limit is on
     await asked({ data: null, errors: [{ type, message: 'raw answer' }] }, { 'x-ratelimit-remaining': '0', 'x-ratelimit-reset': '1798020000' });
     assert.equal(found?.code, 'github-limit', type);
   }
+});
+
+test('an address is made of parts, and each of them stays one part', async () => {
+  const { github, sent } = client(() => Response.json({}));
+  await github.rest('GET', ['repos', 'a', 'b', 'compare', '1...2'], { per_page: '100', ref: 'a&b=c' });
+  await github.rest('GET', ['x', 'ä b?c#d']);
+  assert.deepEqual(sent.map((s) => s.url), ['https://api.github.com/repos/a/b/compare/1...2?per_page=100&ref=a%26b%3Dc', 'https://api.github.com/x/%C3%A4%20b%3Fc%23d']);
+});
+
+test('attack: a name that leaves its repository is refused by the client too, and nothing is sent', async () => {
+  const { github, sent } = client(() => Response.json({}));
+  for (const name of ['..', '.', '', '../..', '../../../../../other/repo/actions/workflows/x.yml', '%2e%2e', '%2E%2e', 'a\\b', 'a/b']) {
+    await assert.rejects(github.rest('POST', ['repos', 'a', 'b', 'actions', 'workflows', name, 'dispatches'], undefined, {}), (e) => e instanceof Refused && e.problem.code === 'github-refused', name);
+  }
+  assert.deepEqual(sent, []);
 });
