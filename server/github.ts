@@ -47,7 +47,7 @@ export function createGitHub({ token, fetch }: { token: string; fetch: typeof gl
     async graphql(query, variables) {
       const { content, headers } = await ask('POST', '/graphql', { query, variables });
       const errors: GraphqlError[] = content?.errors ?? [];
-      if (errors.some((e) => e.type === 'RATE_LIMITED')) throw limited(headers);
+      if (errors.some((e) => e.type?.startsWith('RATE_LIMIT'))) throw limited(headers); // seen with and without -ED
       if (!content?.data) throw down();
       return { data: content.data, errors: errors.map(({ type, path }) => ({ type, path })) };
     },

@@ -84,5 +84,5 @@ export function harborShop() {
     service('payments', { target: null, versions: versions('payments', { branch: 'gone' }) }), // no such branch
     service('website', { target: null, versions: versions('website', { repo: 'harbor-shop/secret' }) }), // no access
   ];
-  return { github, infra, shop, config: board(apps, { branch: 'trial' }), commits: { one, two, three, gone, start, checkoutUp, catalogUp, touched, shipped } };
+  return { github, infra, shop, config: board(apps, { branch: 'trial' }), commits: { one, two, three, gone, start, checkoutUp, catalogUp, shipped } };
 }

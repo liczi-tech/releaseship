@@ -20,7 +20,7 @@ export interface Status { kind: 'not-shipped' | 'failed' | 'drift' | 'same' | 'n
 export const TARGET_TYPES: Target['type'][] = ['pin', 'tag'];
 export const GATES: NonNullable<App['gate']>[] = ['healthy', 'none'];
 
-const isObject = (v: unknown): v is Record<string, any> => v !== null && typeof v === 'object' && !Array.isArray(v);
+export const isObject = (v: unknown): v is Record<string, any> => v !== null && typeof v === 'object' && !Array.isArray(v);
 const isText = (v: unknown): v is string => typeof v === 'string' && v.trim() !== '';
 const isList = (v: unknown) => Array.isArray(v) && v.length > 0 && v.every(isText);
 /** An id ends up in "app@version, app@version", which the workflow takes apart again. */

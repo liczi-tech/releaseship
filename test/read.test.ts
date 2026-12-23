@@ -4,7 +4,7 @@ import type { BoardConfig, Snapshot } from '../src/contract.ts';
 import { appStatus, earlierVersions, releaseAction } from '../src/model.ts';
 import { createGitHub } from '../server/github.ts';
 import { readBoard, versionOf } from '../server/read.ts';
-import type { FakeGitHub } from './fake-github.ts';
+import { TOO_LONG, type FakeGitHub } from './fake-github.ts';
 import { board, checkoutOnly, file, harborShop, image, INFRA, kustomization, service, SHOP, versions } from './fixtures/harbor-shop.ts';
 
 const NOW = Date.parse('2026-12-23T10:00:00Z');
@@ -50,6 +50,7 @@ test('versions: only the last 30 commits of a file are read, and the board says 
   const s = await read(w);
   assert.equal(s.deployments.length, 30);
   assert.deepEqual([s.deployments.at(-1)!.to, s.deployments.at(-1)!.from], ['0.1.0', null]);
+  assert.deepEqual([s.deployments.at(-1)!.by, s.deployments.at(-1)!.url, s.deployments[0]!.by], [null, null, 'ida'], 'the oldest commit that was read may not be the one that released it');
   assert.match(gaps(s, 'history').join(), /last 30 changes/);
   const same = checkoutOnly();
   for (let i = 0; i < 31; i++) same.infra.commit({ files: { [file('prod', 'checkout')]: kustomization({ checkout: '1.0.0', sidecar: `${i}` }) } });
@@ -80,6 +81,10 @@ test('result: the newest one on the commit or on a later one counts', async () =
   assert.equal(place(await read(w))!.health, 'healthy');
   w.result(w.infra.commit({ message: 'Again' }), 'test', 'FAILURE');
   assert.equal(place(await read(w))!.wanted, '1');
+  const x = checkoutOnly();
+  x.result(x.set('test', '1'), 'test', 'FAILURE', '2026-12-20T10:00:00Z');
+  x.result(x.infra.commit(), 'test', 'SUCCESS', '2026-12-20T09:00:00Z');
+  assert.equal(place(await read(x))!.wanted, '1', 'the time of the result decides, not the order of the commits');
 });
 
 test('result: one after the next change of this version is not a result of this version', async () => {
@@ -169,6 +174,8 @@ test('place: a missing or unreadable file has no place, and the gap says what to
   assert.match(gaps(missing, 'version').join(), /no k8s\/prod\/checkout\/kustomization\.yaml on branch main of harbor-shop\/infra/);
   w.infra.commit({ files: { [file('test', 'checkout')]: kustomization({ catalog: '1' }) } });
   assert.match(gaps(await read(w), 'version').join(), /ghcr\.io\/harbor-shop\/checkout/);
+  w.infra.commit({ files: { [file('test', 'checkout')]: `${kustomization({ checkout: '2' })}${TOO_LONG}` } });
+  assert.deepEqual((await read(w)).apps.checkout, {}, 'only a part of the file was given');
   w.infra.commit({ files: { [file('test', 'checkout')]: null } });
   const deleted = await read(w);
   assert.deepEqual(deleted.apps.checkout, {});
@@ -197,6 +204,8 @@ test('releases: with a version that names no commit, the order is when each firs
   w.set('test', a);
   const s = await read(w);
   assert.deepEqual(list(s), [a, '0.4.0', b]);
+  w.set('test', b); // back again: it is still the oldest
+  assert.deepEqual(list(await read(w)), [a, '0.4.0', b]);
   assert.deepEqual(s.releases.checkout![1], { version: '0.4.0', label: '0.4.0', commit: null, title: '', by: '', at: s.releases.checkout![1]!.at, migration: null, tested: 'unknown', changes: null });
 });
 
@@ -206,13 +215,26 @@ test('releases: when test and production begin in one commit, the one on test co
   assert.deepEqual(list(await read(w)), ['0.5.0', '0.4.0']);
 });
 
+test('releases: a version on production that left test before what was read is older than all that were read there', async () => {
+  const w = checkoutOnly();
+  w.set('test', '1.0');
+  for (let i = 0; i < 30; i++) w.infra.commit({ files: { [file('test', 'checkout')]: kustomization({ checkout: '1.1', sidecar: `${i}` }) } });
+  w.set('prod', '1.0'); // after 1.1 reached test
+  const s = await read(w);
+  assert.deepEqual(list(s), ['1.1', '1.0']);
+  assert.equal(appStatus(w.config, w.config.apps[0]!, { ...s, can: { targets: ['pin'] } }).kind, 'unconfirmed', '1.1 waits, and it is not "same"');
+});
+
 test('releases: tested is the last result on test, also from an earlier time there', async () => {
   const w = checkoutOnly();
   w.result(w.set('test', '1'), 'test', 'SUCCESS');
   w.result(w.set('test', '2'), 'test', 'FAILURE');
   w.set('test', '1');
   w.result(w.set('test', '3'), 'test', 'PENDING');
-  assert.deepEqual((await read(w)).releases.checkout!.map((r) => [r.version, r.tested]), [['3', 'unknown'], ['2', 'failed'], ['1', 'healthy']]);
+  const tested = async () => (await read(w)).releases.checkout!.map((r) => [r.version, r.tested]);
+  assert.deepEqual(await tested(), [['3', 'unknown'], ['2', 'failed'], ['1', 'healthy']]);
+  w.result(w.set('test', '1'), 'test', 'FAILURE');
+  assert.deepEqual((await tested()).at(-1), ['1', 'failed']);
 });
 
 test('releases: an app without a test environment has only those of production, and a gap', async () => {
@@ -314,6 +336,16 @@ test('changes: an old branch that is merged late can lie behind what was read of
   assert.match(gaps(s, 'changes').join(), /not read that far/);
 });
 
+test('migration: when only the history of its folder is not known, the changes are still shown and the gap is about migrations', async () => {
+  const w = checkoutOnly({ paths: undefined });
+  w.set('test', w.build());
+  w.set('test', w.build());
+  w.github.instead = (what) => (what.includes('Paths') ? new Response('', { status: 500 }) : undefined);
+  const s = await read(w);
+  assert.deepEqual([s.releases.checkout![0]!.changes!.length, s.releases.checkout![0]!.migration, gaps(s, 'changes')], [1, null, []]);
+  assert.match(gaps(s, 'migrations').join(), /GitHub did not answer/);
+});
+
 test('migration: without folders, and with a folder that no commit touches, nobody can tell', async () => {
   for (const [migrations, text] of [[undefined, /not checked/], [['services/checkout/typo'], /services\/checkout\/typo/]] as const) {
     const w = checkoutOnly({ migrations: migrations && [...migrations] });
@@ -405,7 +437,7 @@ test('blocked: no file in the target, no such file, or one that cannot be unders
   w.set('test', v);
   const none = await read({ github: w.github, config: board(w.config.apps, { blocked: undefined }) });
   assert.match(gaps(none, 'blocks', null).join(), /cluster/);
-  for (const text of [null, '', 'blocked:\n', 'blocked: [', 'checkout: x\n', `blocked:\n- ${v}\n`]) {
+  for (const text of [null, '', `blocked: []\n${TOO_LONG}`, 'blocked:\n', 'blocked: [', 'checkout: x\n', `blocked:\n- ${v}\n`]) {
     w.infra.commit({ files: { 'k8s/blocked.yaml': text } });
     assert.match(gaps(await read(w), 'blocks', null).join(), /k8s\/blocked\.yaml/, String(text));
   }
@@ -413,6 +445,34 @@ test('blocked: no file in the target, no such file, or one that cannot be unders
   const half = await read(w);
   assert.equal(gaps(half, 'blocks', null).length, 1);
   assert.deepEqual(Object.keys(half.blocked), [`checkout@${v}`], 'what can be read still counts');
+});
+
+test('blocked: an entry without a reason still blocks', async () => {
+  for (const reason of ['', "  reason: ''\n", "  reason: ' '\n", '  reason: [a]\n']) {
+    const w = checkoutOnly();
+    w.set('prod', w.build());
+    const v = w.build();
+    w.result(w.set('test', v), 'test', 'SUCCESS');
+    w.infra.commit({ files: { 'k8s/blocked.yaml': `blocked:\n- app: checkout\n  version: ${v}\n${reason}` } });
+    const s = await read(w);
+    assert.equal(releaseAction(w.config, w.config.apps[0]!, { ...s, can: { targets: ['pin'] } }, v).why, 'blocked', reason);
+  }
+});
+
+test('blocked: an image tag with a short commit matches too, in both directions', async () => {
+  for (const [tag, entry] of [['sha-abc1234', 'abc1234'], ['sha-abc1234', `abc1234${'0'.repeat(33)}`], ['abc1234f', 'sha-abc1234'], ['1.10', '1.10']] as const) {
+    const w = checkoutOnly();
+    w.set('test', tag);
+    w.infra.commit({ files: { 'k8s/blocked.yaml': `blocked:\n- app: checkout\n  version: ${entry}\n  reason: Broken\n` } });
+    assert.deepEqual((await read(w)).blocked, { [`checkout@${tag}`]: 'Broken' }, `${tag} ${entry}`);
+  }
+});
+
+test('blocked: a target that releases by tag has no such list, and the board says so', async () => {
+  const w = checkoutOnly();
+  w.set('test', '1');
+  const s = await read({ github: w.github, config: { ...w.config, targets: { cluster: { type: 'tag', repo: SHOP, prefix: 'v' } } } });
+  assert.match(gaps(s, 'blocks', null).join(), /by tag/);
 });
 
 // ---- asking

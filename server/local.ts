@@ -29,7 +29,7 @@ export async function startServer({ folder, port, ...options }: Omit<ApiOptions,
       }
     } catch { return refuse(res, 400, 'bad-request', 'This request cannot be understood.'); }
     const file = await find(req.url);
-    if (!file) return refuse(res, 404, 'not-found', 'There is nothing at this address.');
+    if (!file) return refuse(res, 404, 'not-found', `There is nothing at this address. The board is at ${origin}/.`);
     if (req.method !== 'GET' && req.method !== 'HEAD') return refuse(res, 405, 'not-allowed', 'Files can only be read.', { Allow: 'GET, HEAD' });
     res.writeHead(200, { ...headers, ...file.headers }).end(file.body);
   });

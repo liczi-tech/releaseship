@@ -33,7 +33,7 @@ const token = await promisify(execFile)('gh', ['auth', 'token', '--hostname', 'g
 if (!token) stop('You are not signed in to GitHub. Run: gh auth login');
 
 const server = await startServer({ config, github: createGitHub({ token, fetch }), folder: fileURLToPath(new URL('../dist/app/', import.meta.url)), port, dryRun: false, now: Date.now }).catch((e) =>
-  stop(e.code === 'EADDRINUSE' ? `Port ${port} is in use. Choose another one: --port ${port + 1}`
-    : e.code === 'ENOENT' ? 'The page is not built. Run: npm run build' : `The server could not start on port ${port}.`));
+  stop(e.code === 'EADDRINUSE' ? `Port ${port} is in use. Choose another one with --port.`
+    : e.code === 'ENOENT' ? 'The page is not built. Run: npm run build' : `The server could not start on port ${port}. Choose another one with --port.`));
 const address = server.address();
 console.log(`ReleaseShip reads GitHub and changes nothing. Open http://127.0.0.1:${typeof address === 'object' ? address?.port : port}/`);

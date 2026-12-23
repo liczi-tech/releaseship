@@ -1,5 +1,5 @@
 // A small GitHub in memory: repositories with commits, branches and statuses, behind the `fetch` that the server uses.
-// It runs the server's own GraphQL, so a field that does not exist or a value that is not sent fails the test.
+// It runs the server's own GraphQL. A field that does not exist, or a value that is not sent, is an answer that never comes.
 import { createHash } from 'node:crypto';
 
 export interface FakeCommit {
@@ -56,7 +56,7 @@ const iso = (time: number) => new Date(time).toISOString().replace('.000Z', 'Z')
 
 // ---- GraphQL: just enough of the language, and the fields the server may use
 type Field = { alias: string; name: string; args: Record<string, unknown>; fields: Selection[] | null };
-type Selection = Field | { on: string; fields: Selection[] } | { spread: string };
+type Selection = Field | { on: string; fields: Selection[] };
 type Problem = { type: string; path: (string | number)[]; message: string };
 class NotFound extends Error {}
 
@@ -74,7 +74,8 @@ function parse(query: string, variables: Record<string, unknown>) {
     for (take('{'); tokens[i] !== '}';) {
       if (tokens[i] === '...') {
         take();
-        if (tokens[i] === 'on') { take(); list.push({ on: take(), fields: selections() }); } else list.push({ spread: take() });
+        take('on');
+        list.push({ on: take(), fields: selections() });
         continue;
       }
       let name = take();
@@ -88,26 +89,20 @@ function parse(query: string, variables: Record<string, unknown>) {
     return list;
   };
   const declared = new Set<string>();
-  const fragments = new Map<string, Selection[]>();
-  let main: Selection[] = [];
-  while (i < tokens.length) {
-    if (take() === 'fragment') { const name = take(); take('on'); take(); fragments.set(name, selections()); continue; }
-    take();
-    if (tokens[i] === '(') while (take() !== ')') {
-      if (!tokens[i]!.startsWith('$')) continue;
-      declared.add(tokens[i]!);
-      if (tokens[i + 3] === '!' && variables[tokens[i]!.slice(1)] == null) throw new Error(`GraphQL: ${tokens[i]} is missing`);
-    }
-    main = selections();
+  take('query');
+  take();
+  if (tokens[i] === '(') while (take() !== ')') {
+    if (!tokens[i]!.startsWith('$')) continue;
+    declared.add(tokens[i]!);
+    if (tokens[i + 3] === '!' && variables[tokens[i]!.slice(1)] == null) throw new Error(`GraphQL: ${tokens[i]} is missing`);
   }
-  return { main, fragments };
+  return selections();
 }
 
 type Node = Record<string, unknown> & { __typename: string };
-function run(root: Node, { main, fragments }: ReturnType<typeof parse>) {
+function run(root: Node, main: Selection[]) {
   const errors: Problem[] = [];
   const pick = (node: Node, fields: Selection[], path: (string | number)[]): Record<string, unknown> => Object.assign({}, ...fields.map((f) => {
-    if ('spread' in f) return pick(node, fragments.get(f.spread)!, path);
     if ('on' in f) return f.on === node.__typename ? pick(node, f.fields, path) : {};
     if (!(f.name in node)) throw new Error(`GraphQL: ${node.__typename} has no field ${f.name}`);
     const here = [...path, f.alias];
@@ -128,7 +123,9 @@ function run(root: Node, { main, fragments }: ReturnType<typeof parse>) {
   return errors.length ? { data, errors } : { data };
 }
 
-const blob = (text: string): Node => ({ __typename: 'Blob', text, isTruncated: false });
+/** At the end of a file: GitHub says that it gave only a part. */
+export const TOO_LONG = '# and so on\n';
+const blob = (text: string): Node => ({ __typename: 'Blob', text, isTruncated: text.endsWith(TOO_LONG) });
 function commitNode(repo: FakeRepo, c: FakeCommit): Node {
   return {
     __typename: 'Commit', oid: c.oid, committedDate: c.at, messageHeadline: c.message.split('\n')[0], messageBody: c.message.split('\n').slice(1).join('\n').trim(),

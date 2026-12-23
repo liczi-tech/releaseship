@@ -21,14 +21,16 @@ async function problem(answer: () => Response | Promise<Response>): Promise<Prob
 }
 const says = (status: number, headers = {}) => () => new Response('{"message":"raw answer"}', { status, headers });
 
-test('a request goes to api.github.com, with the login, the version and a time limit', async () => {
+test('a request goes to api.github.com, with the login, the version and a time limit', async (t) => {
+  const limit = t.mock.method(AbortSignal, 'timeout');
   const { github, sent } = client(() => Response.json({ ok: 1 }));
   assert.deepEqual(await github.rest('POST', '/repos/a/b', { ref: 'main' }), { ok: 1 });
   const { url, init } = sent[0]!;
   const headers = new Headers(init.headers);
   assert.equal(url, 'https://api.github.com/repos/a/b');
   assert.deepEqual([init.method, init.body, headers.get('authorization'), headers.get('x-github-api-version')], ['POST', '{"ref":"main"}', `Bearer ${TOKEN}`, '2026-03-10']);
-  assert.ok(init.signal instanceof AbortSignal);
+  assert.deepEqual(limit.mock.calls[0]!.arguments, [20_000]);
+  assert.equal(init.signal, limit.mock.calls[0]!.result);
   assert.equal(await client(() => new Response(null, { status: 204 })).github.rest('POST', '/x'), null);
 });
 
@@ -65,6 +67,8 @@ test('GraphQL: an answer with errors and no data is a problem, and a limit is on
   let found: Problem | undefined;
   await asked({ errors: [{ message: 'raw answer' }] });
   assert.equal(found?.code, 'github-down');
-  await asked({ data: null, errors: [{ type: 'RATE_LIMITED', message: 'raw answer' }] }, { 'x-ratelimit-remaining': '0', 'x-ratelimit-reset': '1798020000' });
-  assert.equal(found?.code, 'github-limit');
+  for (const type of ['RATE_LIMITED', 'RATE_LIMIT']) {
+    await asked({ data: null, errors: [{ type, message: 'raw answer' }] }, { 'x-ratelimit-remaining': '0', 'x-ratelimit-reset': '1798020000' });
+    assert.equal(found?.code, 'github-limit', type);
+  }
 });

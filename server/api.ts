@@ -9,14 +9,14 @@ const PAUSE = 5_000;
 
 export interface ApiOptions {
   config: BoardConfig; github: GitHub; dryRun: boolean; now: () => number;
-  /** The address of the page. Requests that start something are checked against it (docs/tasks/04-start-releases.md). */
+  /** The address of the page. */
   origin: string;
 }
 
 const answer = (status: number, body: Snapshot | { error: Problem }, headers = {}) =>
   Response.json(body, { status, headers: { 'Cache-Control': 'no-store', 'Cross-Origin-Resource-Policy': 'same-origin', ...headers } });
 
-export function createApi({ config, github, dryRun, now }: ApiOptions): (request: Request) => Promise<Response> {
+export function createApi({ config, github, origin, dryRun, now }: ApiOptions): (request: Request) => Promise<Response> {
   const cache: Cache = new Map();
   let last: { at: number; state: 'reading' | 'read' | 'failed'; board: Promise<Snapshot> } | null = null;
 
@@ -31,7 +31,7 @@ export function createApi({ config, github, dryRun, now }: ApiOptions): (request
 
   return async (request) => {
     const { pathname, searchParams } = new URL(request.url);
-    if (pathname !== '/api/board') return answer(404, { error: { code: 'not-found', text: 'There is nothing at this address.' } });
+    if (pathname !== '/api/board') return answer(404, { error: { code: 'not-found', text: `There is nothing at this address. The board is at ${origin}/.` } });
     if (request.method !== 'GET') return answer(405, { error: { code: 'not-allowed', text: 'The board can only be read here.' } }, { Allow: 'GET' });
     try {
       return answer(200, await board(searchParams.get('fresh') === '1'));
