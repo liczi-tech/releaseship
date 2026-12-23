@@ -22,6 +22,9 @@ export const GATES: NonNullable<App['gate']>[] = ['healthy', 'none'];
 
 const isObject = (v: unknown): v is Record<string, any> => v !== null && typeof v === 'object' && !Array.isArray(v);
 const isText = (v: unknown): v is string => typeof v === 'string' && v.trim() !== '';
+const isList = (v: unknown) => Array.isArray(v) && v.length > 0 && v.every(isText);
+/** An id ends up in "app@version, app@version", which the workflow takes apart again. */
+const APP_ID = /^[A-Za-z0-9][A-Za-z0-9._-]*$/;
 const COMMIT = /^[0-9a-f]{40}$/;
 const REPO = /^[\w.-]+\/[\w.-]+$/;
 
@@ -41,11 +44,13 @@ export function validateConfig(config: unknown): string[] {
   });
 
   const targets = isObject(config.targets) ? config.targets : {};
-  if (Object.keys(targets).length === 0) errors.push('targets is empty: nothing can be shipped.');
+  if (!isObject(config.targets)) errors.push('targets is missing. It may be {} when no app needs one.');
   for (const [id, t] of Object.entries(targets)) {
     if (!TARGET_TYPES.includes(t?.type)) errors.push(`target "${id}": type must be ${TARGET_TYPES.join(' or ')}.`);
     if (!REPO.test(t?.repo ?? '')) errors.push(`target "${id}": repo must look like owner/name.`);
     if (t?.type === 'pin' && !isText(t.workflow)) errors.push(`target "${id}": workflow is missing.`);
+    if (t?.branch !== undefined && !isText(t.branch)) errors.push(`target "${id}": branch must be a name.`);
+    if (t?.blocked !== undefined && !isText(t.blocked)) errors.push(`target "${id}": blocked must be the path of a file.`);
     if (t?.type === 'tag' && !isText(t.prefix)) errors.push(`target "${id}": prefix is missing.`);
   }
 
@@ -59,17 +64,25 @@ export function validateConfig(config: unknown): string[] {
     if (!REPO.test(app?.repo ?? '')) errors.push(`${name}: repo must look like owner/name.`);
     const versions = isObject(app?.versions) ? app.versions : {};
     if (Object.keys(versions).length === 0) errors.push(`${name}: versions is empty.`);
-    for (const env of Object.keys(versions)) {
+    for (const [env, from] of Object.entries<any>(versions)) {
       if (!envIds.includes(env)) errors.push(`${name}: unknown environment "${env}".`);
+      if (from?.branch !== undefined && !isText(from.branch)) errors.push(`${name}: branch for "${env}" must be a name.`);
     }
     if (app?.gate !== undefined && !GATES.includes(app.gate)) errors.push(`${name}: gate must be ${GATES.join(' or ')}.`);
-    if (app?.paths !== undefined && !(Array.isArray(app.paths) && app.paths.length > 0 && app.paths.every(isText))) {
-      errors.push(`${name}: paths must be a list of folders or files.`);
-    }
+    if (app?.paths !== undefined && !isList(app.paths)) errors.push(`${name}: paths must be a list of folders or files.`);
+    if (app?.migrations !== undefined && !isList(app.migrations)) errors.push(`${name}: migrations must be a list of folders.`);
     if (app?.group !== undefined && !isText(app.group)) errors.push(`${name}: group must be a name.`);
+    const target = targets[app?.target];
+    if (target?.type === 'pin' && isText(app.id) && !APP_ID.test(app.id)) {
+      errors.push(`${name}: the workflow reads the id, so it may only have letters, digits, ".", "_" and "-", and starts with a letter or a digit.`);
+    }
     if (!(last in versions)) return; // never shipped, so it needs no target
-    const target = targets[app.target];
-    if (!target) errors.push(`${name}: target "${app.target}" is not defined.`);
+    if (app.target === undefined) errors.push(`${name} goes to "${last}" but has no target: name a key of targets, or say "target": null if it goes there another way.`);
+    else if (app.target !== null && !target) errors.push(`${name}: target "${app.target}" is not defined.`);
+    const { repo, branch = 'main' } = versions[last] ?? {};
+    if (target?.type === 'pin' && isText(repo) && repo.toLowerCase() === String(target.repo).toLowerCase() && branch !== (target.branch ?? 'main')) {
+      errors.push(`${name}: target "${app.target}" writes to branch "${target.branch ?? 'main'}" of ${target.repo}, but the file for "${last}" is read from "${branch}".`);
+    }
     if (Object.keys(versions).length === 1 && app.gate !== 'none') {
       errors.push(`${name} goes straight to "${last}". Say so on purpose with "gate": "none".`);
     }

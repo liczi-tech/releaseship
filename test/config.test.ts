@@ -1,0 +1,76 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import type { App, BoardConfig, Target, VersionFile } from '../src/contract.ts';
+import { config } from '../src/demo/data.ts';
+import { validateConfig } from '../src/model.ts';
+
+type Pin = Extract<Target, { type: 'pin' }>;
+type Tag = Extract<Target, { type: 'tag' }>;
+/** The errors of the demo configuration after a change, or none. */
+const errors = (change: (c: BoardConfig, checkout: App, cluster: Pin) => void) => {
+  const c = structuredClone(config);
+  change(c, c.apps.find((a) => a.id === 'checkout')!, c.targets.cluster as Pin);
+  return validateConfig(c);
+};
+
+test('the schema and the contract name the same fields, and the same ones are required', () => {
+  const schema = JSON.parse(readFileSync(new URL('../schema/releaseship.schema.json', import.meta.url), 'utf8'));
+  /** The compiler checks this list against the contract: every field, and whether it is required. */
+  const fields = <T>(list: { [K in keyof T]-?: undefined extends T[K] ? 'optional' : 'required' }) => Object.entries(list);
+  const same = (name: string, list: [string, unknown][], part: { properties: object; required: string[] }) => {
+    assert.deepEqual(list.map(([f]) => f).sort(), Object.keys(part.properties).filter((f) => f !== '$schema').sort(), name);
+    assert.deepEqual(list.filter(([, need]) => need === 'required').map(([f]) => f).sort(), [...part.required].sort(), `${name}, required`);
+  };
+  const [pin, tag] = ['pin', 'tag'].map((type) => schema.$defs.target.oneOf.find((t: any) => t.properties.type.const === type));
+  same('board', fields<BoardConfig>({ version: 'required', title: 'required', environments: 'required', targets: 'required', apps: 'required' }), schema);
+  same('pin', fields<Pin>({ type: 'required', repo: 'required', workflow: 'required', branch: 'optional', blocked: 'optional' }), pin);
+  same('tag', fields<Tag>({ type: 'required', repo: 'required', prefix: 'required' }), tag);
+  same('version file', fields<VersionFile>({ repo: 'required', file: 'required', image: 'required', branch: 'optional' }), schema.$defs.source);
+  same('app', fields<App>({ id: 'required', name: 'required', group: 'optional', repo: 'required', paths: 'optional', migrations: 'optional', target: 'optional', gate: 'optional', versions: 'required' }), schema.$defs.app);
+  assert.deepEqual(schema.$defs.app.properties.target.type, ['string', 'null']);
+  assert.equal(schema.properties.targets.minProperties, undefined);
+});
+
+test('an app with "target": null is valid, and a board where no app needs a target too', () => {
+  assert.deepEqual(errors((_, checkout) => { checkout.target = null; }), []);
+  assert.deepEqual(errors((c) => { c.targets = {}; for (const a of c.apps) a.target = null; }), []);
+  assert.match(errors((c) => { Object.assign(c, { targets: undefined }); }).join(), /targets is missing/);
+});
+
+test('a forgotten target stays an error, and the message names both ways out', () => {
+  const found = errors((_, checkout) => { delete checkout.target; });
+  assert.equal(found.length, 1);
+  assert.match(found[0]!, /^app "checkout" .*name a key of targets.*"target": null/);
+});
+
+test('branches: optional, and the same for a target and the production file it writes', () => {
+  const infra = (app: App) => app.versions.prod!;
+  assert.deepEqual(errors((_, checkout) => { infra(checkout).branch = 'main'; }), []);
+  assert.deepEqual(errors((c, _, cluster) => { cluster.branch = 'release'; for (const a of c.apps) if (a.target === 'cluster') infra(a).branch = 'release'; }), []);
+  assert.deepEqual(errors((_, checkout) => { checkout.versions.test!.branch = 'test'; }), []); // the target does not write it
+  assert.deepEqual(errors((_, checkout) => { Object.assign(infra(checkout), { repo: 'harbor-shop/other', branch: 'release' }); }), []);
+  const wrong = ['app "checkout": target "cluster" writes to branch "main" of harbor-shop/infra, but the file for "prod" is read from "release".'];
+  assert.deepEqual(errors((_, checkout) => { infra(checkout).branch = 'release'; }), wrong);
+  assert.deepEqual(errors((_, checkout) => { Object.assign(infra(checkout), { repo: 'Harbor-Shop/Infra', branch: 'release' }); }), wrong); // the same one to GitHub
+  assert.deepEqual(errors((_, __, cluster) => { cluster.branch = ''; })[0], 'target "cluster": branch must be a name.');
+  assert.deepEqual(errors((_, checkout) => { checkout.versions.test!.branch = ' '; }), ['app "checkout": branch for "test" must be a name.']);
+});
+
+test('the file with blocked versions and the folders with migrations are optional, but not empty', () => {
+  assert.deepEqual(errors((_, checkout, cluster) => { cluster.blocked = 'releases/blocked.yaml'; checkout.migrations = ['services/checkout/migrations']; }), []);
+  assert.deepEqual(errors((_, __, cluster) => { cluster.blocked = ''; }), ['target "cluster": blocked must be the path of a file.']);
+  for (const wrong of [[], [''], 'migrations']) {
+    assert.deepEqual(errors((_, checkout) => { Object.assign(checkout, { migrations: wrong }); }), ['app "checkout": migrations must be a list of folders.']);
+  }
+});
+
+test('an id that would change the meaning of the list for the workflow is refused', () => {
+  const named = (id: string, target: string | null) => errors((_, checkout) => { Object.assign(checkout, { id, target }); });
+  for (const id of ['cat@log, x', '-x', '.x', 'a b', 'a\n', 'é']) {
+    assert.equal(named(id, 'cluster').length, 1, id);
+    assert.match(named(id, 'cluster')[0]!, /letters, digits/, id);
+    assert.deepEqual(named(id, null), [], id); // no workflow reads it
+  }
+  for (const id of ['check-out', 'A.b_c-1', '7']) assert.deepEqual(named(id, 'cluster'), [], id);
+});
