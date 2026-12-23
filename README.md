@@ -10,7 +10,7 @@ production, deploy one app with one click, and take it back the same way.
 > the configuration format. It does not connect to GitHub or deploy anything yet. See the
 > [roadmap](#roadmap).
 
-![The dashboard: one row per app, its version on test and on production, and a Deploy button where they differ](docs/board.png)
+![The dashboard: waiting apps on the left, a gate in the middle, production on the right, and a row per app below](docs/board.png)
 
 ![One app while it deploys: build, test and production in a line, then a row per release with its state on both](docs/app.png)
 

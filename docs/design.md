@@ -59,6 +59,28 @@ Argo CD syncs that app. The mode follows from the order of releases, as in
 [Octopus Deploy](https://octopus.com/docs/deployments/patterns/rollbacks): newer is a deployment, older a
 rollback, the same version a redeployment.
 
+## What we took from Octopus Deploy
+
+From its [documentation](https://octopus.com/docs) and screenshots, December 2026.
+
+| In Octopus | Here |
+| --- | --- |
+| Dashboard of projects by environments | The same grid, with the way between test and production drawn in each row |
+| Pipeline Explorer: "Automatic" and "Manual" on the lines between environments | The same words on the line of one app |
+| A card per environment with a badge when a newer release exists | Build, Test and Production cards; the line says how many releases wait |
+| A row per release, the deploy button in the cell | The same |
+| Rollback is deploying an older release again | The same, plus the migrations that stay |
+| Preventing a release from progressing, with a reason | Blocking a release |
+| Argo CD live status: health and sync as two separate things | "Healthy, out of sync" on the card, and an app that differs from Git needs a look |
+| Comparing the applied manifest with the live one | Not here: Argo CD already shows it, a link is enough |
+| Channels, tenants, feature flags, runbooks | Left out: too much for a small team |
+
+Sync status matters most where production is synced by hand: a merged version is then not yet a running one.
+
+The map on the dashboard is our own: light travels from each waiting app to the gate and stops there until
+someone deploys. It is drawn with SVG and CSS, without a library. It rests when the visitor asks for less
+motion, and can be paused.
+
 ## Rollback
 
 - **What you can go back to:** versions that ran on production. A release that was skipped there never
@@ -80,4 +102,5 @@ rollback, the same version a redeployment.
 - **How a release is marked as having a migration:** by a path such as `**/db/migration/**`, probably.
 - **Version numbers.** The board needs a Git tag per release for "2.8.1". Without one it shows the commit.
 - **Why going back gets stuck** is not explained, only worked around.
-- **Results on the board:** Argo CD Notifications can create GitHub deployments. Not tried yet.
+- **Results on the board:** Argo CD Notifications can create GitHub deployments. Not tried yet. Sync status
+  needs the same channel, because Git alone cannot tell that a cluster differs from it.

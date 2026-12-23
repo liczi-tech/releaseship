@@ -113,3 +113,12 @@ test('the demo tells one story: each app runs what its last deployment shipped, 
     for (const d of done) assert.ok(d.ago <= state.releases[id].find((r) => r.version === d.to).ago, `${id} ${d.to} shipped before it was on test`);
   }
 });
+
+test('a cluster that differs from Git needs a look, and deploying the same version again puts it right', () => {
+  assert.equal(appStatus(config, app('inventory'), state).kind, 'drift');
+  assert.equal(act('inventory', '3.3.0').action, 'redeploy');
+  assert.equal(act('search', '1.6.0').action, null);
+  const s = copy();
+  assert.equal(finishDeployment(s, 'prod', { app: 'inventory', to: '3.3.0', by: 'You' }, true).mode, 'redeploy');
+  assert.equal(appStatus(config, app('inventory'), s).kind, 'same');
+});

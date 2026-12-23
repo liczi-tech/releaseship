@@ -85,7 +85,7 @@ export const state = {
   apps: {
     catalog: { test: at('1.14.1', 2 * HOUR), prod: at('1.13.0', 3 * DAY) },
     checkout: { test: at('2.8.1', 2 * HOUR), prod: at('2.6.0', 9 * DAY) },
-    inventory: { test: at('3.3.0', 4 * DAY), prod: at('3.3.0', 2 * DAY) },
+    inventory: { test: at('3.3.0', 4 * DAY), prod: { ...at('3.3.0', 2 * DAY), sync: 'out' } },
     payments: { test: at('5.1.1', 2 * HOUR, 'degraded'), prod: at('5.0.1', 2 * DAY) },
     search: { test: at('1.6.0', 4 * DAY), prod: at('1.6.0', 3 * DAY) },
     reports: { prod: at('0.7.0', 11 * DAY) },

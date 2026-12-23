@@ -92,7 +92,7 @@ export function releaseAction(config, app, state, version) {
   if (here.wanted && version === here.version) return { action: mode }; // back to what still runs is always allowed
   if (mode === 'rollback') return ranThere(state, app.id, version) ? { action: mode } : { action: null, why: 'never-ran' };
   if (state.blocked[`${app.id}@${version}`]) return { action: null, why: 'blocked' };
-  if (mode === 'redeploy') return { action: here.wanted ? mode : null, why: 'current' };
+  if (mode === 'redeploy') return { action: here.wanted || here.sync === 'out' ? mode : null, why: 'current' };
   const gate = gateEnv(config, app);
   const there = gate && state.apps[app.id][gate];
   if (gate && app.gate !== 'none') {
@@ -112,7 +112,7 @@ export function appStatus(config, app, state) {
   if (here.wanted) return { kind: 'failed', to: here.wanted };
   const mode = deployMode(state.releases[app.id], here.version, next);
   if (mode === null) return { kind: 'unknown' };
-  if (mode !== 'deploy') return { kind: 'same' };
+  if (mode !== 'deploy') return { kind: here.sync === 'out' ? 'drift' : 'same' };
   const { action, why } = releaseAction(config, app, state, next);
   return { kind: action ? 'ready' : why, to: next, waiting: releasesBetween(state.releases[app.id], here.version, next).length, direct: gate === null };
 }
