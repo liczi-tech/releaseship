@@ -21,3 +21,5 @@ Format: [Keep a Changelog](https://keepachangelog.com/).
 - Rules: a version without a good result on test cannot be released, and one that only ever failed on production is not
   offered for a rollback.
 - Built with Vite and TypeScript, with browser tests around the demo.
+- `npm start -- --config <file>`: a local server that reads versions, releases, results and blocked versions from GitHub.
+  It changes nothing, and names everything it could not find out. The page does not show this data yet.
