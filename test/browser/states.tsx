@@ -60,6 +60,11 @@ const ROWS: Record<string, (s: Snapshot) => void> = {
   'changes-null': (s) => { for (const r of s.releases.checkout!) r.changes = null; },
   'changes-many': (s) => { s.releases.checkout![0]!.changes = [{ commit: sha(1), title: 'Add an index', by: 'Ida', migration: true }, { commit: sha(2), title: 'Use the index', by: 'Tom', migration: false }]; s.releases.checkout![1]!.changes = []; },
   unsure: (s) => { s.deployments[1]!.status = 'unknown'; },
+  // What was read begins when production left 2.5.0. Later a rollback to it failed.
+  'rollback-failed': (s) => {
+    const [now] = s.deployments;
+    s.deployments = [{ ...now!, id: 'e', at: before(20) }, { ...now!, id: 'd', from: V['2.6.0'], to: V['2.5.0'], mode: 'rollback', status: 'failed', at: before(30) }, now!];
+  },
   'by-hand': (s) => { checkout(s).target = null; },
   'by-hand-tag': (s) => { checkout(s).target = 'website'; },
   unconfirmed: (s) => { s.apps.checkout!.test!.health = 'unknown'; },

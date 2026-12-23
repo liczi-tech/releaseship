@@ -13,7 +13,7 @@ export interface Facts {
   gaps?: Pick<Gap, 'app' | 'what'>[];
 }
 export type Why = 'unknown' | 'never-ran' | 'blocked' | 'current' | 'not-tested' | 'unhealthy' | 'unconfirmed' | 'by-hand';
-export interface Verdict { action: Mode | null; why?: Why; /** Nobody recorded whether this version ran. */ unsure?: true }
+export interface Verdict { action: Mode | null; why?: Why; /** Nothing proves that this version ran well. */ unsure?: true }
 export interface Status { kind: 'not-shipped' | 'failed' | 'drift' | 'same' | 'newest-unknown' | 'ready' | Why; to?: Version; waiting?: number; direct?: boolean }
 
 export const TARGET_TYPES: Target['type'][] = ['pin', 'tag'];
@@ -112,13 +112,15 @@ export function releasesBetween<R extends Versioned>(releases: R[], from: Versio
   return a === -1 || b === -1 ? null : releases.slice(Math.min(a, b), Math.max(a, b));
 }
 
-/** Whether a version ran on production. Its own deployments decide; that a later one left it counts only without them. */
+/** Whether a version ran on production. Its own deployments decide. That production left it counts only if it was there before the first of them. */
 function ranThere(state: Facts, appId: AppId, version: Version): 'yes' | 'no' | 'unsure' {
   const mine = state.deployments.filter((d) => d.app === appId);
   const results = mine.filter((d) => d.to === version).map((d) => d.status);
   if (results.length === 0) return mine.some((d) => d.from === version) ? 'yes' : 'no';
   if (results.includes('done')) return 'yes';
-  return results.every((r) => r === 'failed') ? 'no' : 'unsure';
+  // The list is newest first, so the last index is the oldest.
+  const wasThere = mine.findLastIndex((d) => d.from === version) > mine.findLastIndex((d) => d.to === version);
+  return results.every((r) => r === 'failed') && !wasThere ? 'no' : 'unsure';
 }
 
 /** Whether the board can start a release of this app at all. */

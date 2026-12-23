@@ -64,7 +64,7 @@ export function AskDialog({ question: { app, from, to, pick }, send, close, refu
             ? <select aria-label="Version to go back to" value={version} onChange={(e) => setVersion(e.target.value)}>{options.map((v) => <option key={v} value={v}>{label(app.id, v)}</option>)}</select>
             : <strong><Ver app={app.id} v={version} /></strong>}</div>
         </div>
-        {releaseAction(config, app, snapshot, version).unsure ? <p className="advice warn">No result was recorded for this version, so nobody knows whether it ran.</p> : null}
+        {releaseAction(config, app, snapshot, version).unsure ? <p className="advice warn">{snapshot.deployments.some((d) => d.app === app.id && d.to === version && d.status === 'failed') ? 'A deployment of this version failed, and no other result shows that it ran well.' : 'No result was recorded for this version, so nobody knows whether it ran.'}</p> : null}
         {back ? (
           <>
             <h3>Takes back {plural(moved.length, 'release')}</h3>

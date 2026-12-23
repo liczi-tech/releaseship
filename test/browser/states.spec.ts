@@ -127,6 +127,14 @@ test.describe('what is not known', () => {
     await expect(page.getByRole('dialog')).toContainText('No result was recorded for this version');
   });
 
+  test('rollback to a version that production has left, after one that failed: the button, and what is known', async ({ page }) => {
+    await checkout(page, 'rollback-failed');
+    await expect(releaseRow(page, '2.5.0')).toContainText('Failed');
+    await expect(releaseRow(page, '2.4.0').getByRole('button')).toHaveCount(0); // never seen on production
+    await releaseRow(page, '2.5.0').getByRole('button', { name: 'Roll back Checkout to 2.5.0' }).click();
+    await expect(page.getByRole('dialog')).toContainText('A deployment of this version failed, and no other result shows that it ran well.');
+  });
+
   test('by hand, target null: what waits, and "Goes to production another way"', async ({ page }) => {
     await dashboard(page, 'by-hand');
     await expect(row(page, 'Checkout').getByRole('button', { name: '2 releases Goes to production another way' })).toBeVisible();

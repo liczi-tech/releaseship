@@ -63,7 +63,7 @@ test('gate: an older version needs a good last result on test, when the source t
 test('what was recorded about a version decides whether it ran on production', () => {
   type Status = Facts['deployments'][number]['status'];
   const recorded = (...results: Status[]) => act('2.5.0', facts((s) => {
-    s.deployments.unshift(...results.map((status) => ({ app: 'checkout', from: '2.4.0', to: '2.5.0', status })), { app: 'checkout', from: '2.5.0', to: '2.6.0', status: 'done' });
+    s.deployments.unshift({ app: 'checkout', from: '2.5.0', to: '2.6.0', status: 'done' }, ...results.map((status) => ({ app: 'checkout', from: '2.4.0', to: '2.5.0', status }))); // newest first: it was left after them
   }));
   const no = { action: null, why: 'never-ran' };
   const unsure = { action: 'rollback', unsure: true };
@@ -75,6 +75,23 @@ test('what was recorded about a version decides whether it ran on production', (
   assert.deepEqual(recorded('failed', 'unknown'), unsure); // it did not only fail
   assert.deepEqual(recorded(), { action: 'rollback' }); // nothing recorded, but it was left
   assert.deepEqual(act('2.5.0', facts((s) => { s.deployments.unshift({ app: 'catalog', from: '2.5.0', to: '2.5.0', status: 'done' }); })), no);
+});
+
+test('a version that production has left stays on offer after a failed rollback to it, and one that only ever failed does not', () => {
+  const recorded = (...newestFirst: [string | null, string, Facts['deployments'][number]['status']][]) =>
+    act('2.5.0', facts((s) => { s.deployments = newestFirst.map(([from, to, status]) => ({ app: 'checkout', from, to, status })); }));
+  const unsure = { action: 'rollback', unsure: true };
+  const no = { action: null, why: 'never-ran' };
+  // Its own first deployment is older than what was read.
+  assert.deepEqual(recorded(['2.6.0', '2.5.0', 'failed'], ['2.5.0', '2.6.0', 'done']), unsure);
+  assert.deepEqual(recorded(['2.6.0', '2.5.0', 'failed'], ['2.6.0', '2.5.0', 'failed'], ['2.5.0', '2.6.0', 'done']), unsure);
+  assert.deepEqual(recorded(['2.5.0', '2.6.0', 'done'], ['2.6.0', '2.5.0', 'failed'], ['2.5.0', '2.6.0', 'done']), unsure);
+  // It came with a failure, so leaving it proves nothing.
+  assert.deepEqual(recorded(['2.5.0', '2.6.0', 'done'], ['2.4.0', '2.5.0', 'failed']), no);
+  assert.deepEqual(recorded(['2.6.0', '2.5.0', 'failed'], ['2.5.0', '2.6.0', 'done'], ['2.4.0', '2.5.0', 'failed']), no);
+  assert.deepEqual(recorded(['2.6.0', '2.5.0', 'failed']), no);
+  // Something proves it.
+  assert.deepEqual(recorded(['2.6.0', '2.5.0', 'failed'], ['2.5.0', '2.6.0', 'done'], ['2.4.0', '2.5.0', 'done']), { action: 'rollback' });
 });
 
 test('by hand: nothing is offered for an app without a target, or with one the source cannot start', () => {
