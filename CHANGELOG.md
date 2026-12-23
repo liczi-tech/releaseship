@@ -11,8 +11,8 @@ Format: [Keep a Changelog](https://keepachangelog.com/).
 - Sync status next to health.
 - Light and dark theme.
 - Rollback of one app to a version that ran on production, with a block on the bad release.
-- How to set up the GitHub App that reports results, mostly from a terminal: `docs/github-app.md`.
-- The plan, the decisions behind it and a brief per task: `docs/plan.md`.
+- How to set up the two GitHub Apps, one for results and one for signing in, mostly from a terminal: `docs/github-app.md`.
+- The plan, the decisions behind it and a brief per task: `docs/plan.md`. Now with the sign-in and one hosted board.
 - Under every list, how to do the same by hand in GitHub.
 - What a pipeline needs, from building and trying one: `docs/requirements.md`.
 - Configuration format, JSON Schema and two examples.
