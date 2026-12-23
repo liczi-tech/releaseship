@@ -230,8 +230,9 @@ test('attack: the next person in the same tab goes back while a sign-in was fini
     await expect.poll(() => shop.github.seen).toContain('GET /user');
     await mark(page);
     await elsewhere(page);
+    go(); // the answer waits for the page, which goes on with it as soon as the browser brings it back
+    await page.waitForTimeout(300);
     await back(page, 1);
-    go();
     await expect(main(page)).toContainText('the browser brought back an old page');
     expect(await everything(page)).not.toMatch(/mona|must_not_leak/i);
     await expect.poll(() => shop.github.tokens.size).toBe(0);
