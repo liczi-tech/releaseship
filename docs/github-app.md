@@ -145,7 +145,7 @@ suspend the installation if you have to stop them at once.
 ## The App people sign in with
 
 For running [the page](hosting.md) with an App of your own. Who uses the public board of Liczi Tech only
-[installs](#3-install-it) its App, `releaseship`.
+[installs](#3-install-it) its App, `releaseship`, whose only callback will be `https://releaseship.dev/`.
 
 ### 1. Register it
 

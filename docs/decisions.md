@@ -90,10 +90,13 @@ follows from them and stands unless the owner changes it.
 25. **Withdrawn:** "each sign-in has its own session and its own data" on the server. There is no server that two
     people share. What a browser may keep is decision 35.
 26. **A board is a file in the customer's repository** (06): `.github/releaseship.json` on the default branch,
-    opened with `/?board=owner/name`. It may start only a workflow of that same repository, and read only
-    repositories of the same owner, because anybody can send somebody a link to a board. So whoever can change the
-    file can usually change the workflow too. Now also in the first version: there is no other place for a
-    configuration. *Rejected:* keeping configurations ourselves, which needs a database; a file on the person's
+    opened with `/?board=owner/name`. **The address may name another branch,** `&branch=trial/release-demo`, because
+    the first trial has to run before anything is merged. Only a branch of the repository itself: GitHub also finds
+    commits of forks and pull requests there, and a stranger can write those. The page always says which repository
+    and branch it shows, and another branch is another board. The file may start only a workflow of that same
+    repository, and read only repositories of the same owner, because anybody can send somebody a link to a board. So
+    whoever can change the file can usually change the workflow too. Now also in the first version: there is no other
+    place for a configuration. *Rejected:* a commit or any other expression in the address; keeping configurations ourselves, which needs a database; a file on the person's
     computer; a file that may point anywhere, which could start somebody else's workflow with your rights.
 27. **Nobody keeps the private key of the App people sign in with** (06, 07). It would open every installation
     without any person signing in, and the board does not need it. The price: we cannot see requests that wait for

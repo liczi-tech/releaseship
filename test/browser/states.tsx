@@ -1,6 +1,7 @@
 // A source that does what a test says. `states.html?row=unknown` shows one state that a live source may report.
+// To look at the sign-in: `?row=nothing&problem=signed-out`, `?row=nothing&problem=no-board&viewer=mona`, `?row=old&problem=signed-out&viewer=mona`.
 import { createRoot } from 'react-dom/client';
-import { Refused, type App, type BoardConfig, type Problem, type Release, type ReleaseRequest, type Run, type RunItem, type Snapshot, type Source } from '../../src/contract.ts';
+import { Refused, type App, type BoardConfig, type Problem, type Release, type ReleaseRequest, type Run, type RunItem, type Snapshot, type Source, type Viewer } from '../../src/contract.ts';
 import { Board } from '../../src/ui/Board.tsx';
 import '../../src/ui/style.css';
 
@@ -101,18 +102,32 @@ export interface Script {
   show(row: string): void;
   problem(p: Problem | null): void;
   refreshed: number;
+  viewer(v: Viewer | null): void;
+  /** Clicks on "Sign in" and "Sign out". A sign-in stays open until `arrived`. */
+  clicked: string[];
+  arrived(): void;
 }
 declare global { interface Window { script: Script } }
 
 const make = (row: string) => { if (row === 'nothing') return null; const s = live(); ROWS[row]!(s); return s; };
 let snapshot = make(new URLSearchParams(location.search).get('row') ?? 'live');
-let problem: Problem | null = null;
+const params = new URLSearchParams(location.search);
+const TEXT: Partial<Record<Problem['code'], string>> = {
+  'signed-out': params.get('row') === 'nothing' ? 'See what runs on test and production, and what is still waiting to go out.' : 'Your sign-in has ended. Sign in again.',
+  'no-board': 'Which board do you want to open? Name the repository that has its file.',
+  'bad-config': 'The file .github/releaseship.json in harbor-shop/infra has to be corrected:\napp "checkout": repo must look like owner/name.\napps[1] has no name.',
+};
+const code = params.get('problem') as Problem['code'] | null;
+let problem: Problem | null = code && { code, text: TEXT[code]! };
+let viewer: Viewer | null = params.has('viewer') ? { id: 1, login: params.get('viewer')!, name: 'Mona Lisa' } : null;
 const listeners = new Set<() => void>();
 const tell = () => { for (const l of listeners) l(); };
 const open: ((a: Answer) => void)[] = [];
 
 window.script = {
-  asked: [], answers: [], refreshed: 0,
+  asked: [], answers: [], refreshed: 0, clicked: [],
+  viewer: (v) => { viewer = v; tell(); },
+  arrived: () => {},
   answer: (a) => open.shift()!(a),
   show: (row) => { snapshot = make(row); tell(); },
   problem: (p) => { problem = p; tell(); },
@@ -121,6 +136,10 @@ const source: Source = {
   getSnapshot: () => snapshot, getProblem: () => problem,
   subscribe: (l) => { listeners.add(l); return () => { listeners.delete(l); }; },
   refresh: () => { window.script.refreshed += 1; },
+  ...(params.has('board') ? { board: params.get('board')! } : {}),
+  getViewer: () => viewer,
+  signIn: () => { window.script.clicked.push('in'); return new Promise((done) => { window.script.arrived = done; }); },
+  signOut: async () => { window.script.clicked.push('out'); snapshot = viewer = null; problem = { code: 'signed-out', text: 'You are signed out.' }; tell(); },
   release: async (request) => {
     window.script.asked.push(request);
     const a = window.script.answers.shift() ?? await new Promise<Answer>((done) => { open.push(done); });

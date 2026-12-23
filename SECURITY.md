@@ -8,9 +8,10 @@ We aim to answer within 5 working days.
 
 ## Today
 
-The repository holds a demo on invented data, which sends no requests to other hosts, and a server for your own
-computer that reads GitHub with the login of the GitHub CLI and changes nothing.
-[Task 06](docs/tasks/06-static-page.md) replaces that server by the page described here.
+The repository holds a demo on invented data, which sends no requests to other hosts, and the page and the function
+described here. The page signs people in and reads GitHub. It cannot start a release yet
+([task 04](docs/tasks/04-start-releases.md)). It is not on the internet yet either, and nobody has signed in to the
+real GitHub with it.
 
 ## Threat model for the live board
 
@@ -24,8 +25,8 @@ A release board can put code on production. These rules are fixed before it is w
 | Someone is signed in to another person's account | `state` and PKCE; an attempt belongs to one tab, works once and ends after 10 minutes |
 | Another website uses our function | the right `Origin` and `Sec-Fetch-Site`, a JSON body, and no header that lets another site read the answer |
 | Our server leaks a customer's data | it never has any: the browser talks to GitHub itself |
-| A link opens a board made by a stranger | its file can only name workflows of its own repository and repositories of the same owner, and the page shows whose it is |
-| The next person at the same computer | signing out clears the page, the memory and the storage, and ends the token |
+| A link opens a board made by a stranger | its file can only name workflows of its own repository and repositories of the same owner. It comes from a branch of that repository, never from a commit or a pull request. The page shows whose it is |
+| The next person at the same computer | signing out clears the page, the memory and the storage, and ends the token. A page that the browser brings back with Back signs out too |
 | The board shows one version and ships another | the request carries exact versions; the page and the workflow check them again |
 | Two people start the same app | the workflow refuses what changed since the person looked ([design](docs/design.md#two-people-at-the-same-moment)) |
 | Nobody knows who shipped | the workflow run belongs to the person, and the release commit names them |
@@ -61,7 +62,8 @@ script
 ([OAuth for browser-based apps](https://datatracker.ietf.org/doc/html/draft-ietf-oauth-browser-based-apps#section-8.5)),
 and every reload would need a new sign-in and leave one more token alive. The price: a program on your computer that
 reads the files of your browser may find it there, for up to 8 hours, and a tab that you duplicate gets a copy.
-Browser extensions that may read the page can take it as well.
+Browser extensions that may read the page can take it as well. If you close the tab in the second in which a sign-in
+finishes, its token was never stored, so nothing can end it before its 8 hours are over.
 
 ### The function
 

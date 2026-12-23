@@ -1,7 +1,7 @@
 # Design
 
-What is planned, what has been tried, and what is still open. Nothing here is implemented beyond the
-demo.
+What is planned, what has been tried, and what is still open. The page signs people in and reads GitHub. It does not
+start releases yet.
 
 ## Parts
 
@@ -9,7 +9,9 @@ demo.
   person.
 - **One very small function** beside it does what needs the App's client secret: exchange a code for a token, and
   end the token. It stores nothing and never sees a repository.
-- **GitHub** keeps versions, releases and results, and the file that describes the board.
+- **GitHub** keeps versions, releases and results, and the file that describes the board: on the default branch, or on
+  the branch that the address names ([configuration](configuration.md)). The page asks for that branch itself and never
+  for an expression, because Git reads `x-1-g9f31c2e` in one as a commit, also of a stranger's fork.
 - **Argo CD** deploys. It pulls from Git, so neither the page nor CI needs cluster access.
 
 Page and function are one project on Cloudflare Pages ([hosting](hosting.md)). Everybody runs the same build: Liczi
@@ -69,6 +71,9 @@ sequenceDiagram
   [allows every site](https://docs.github.com/en/rest/using-the-rest-api/using-cors-and-jsonp-to-make-cross-origin-requests).
 - After 8 hours the person signs in again. The refresh token, which lives for 6 months, is dropped in the function.
 - **One tab, one sign-in.** The token is in `sessionStorage`. A reload keeps it, a new tab asks again.
+- **Back can sign you out.** A browser can keep a whole page in its memory and bring it back, together with the storage
+  it had then, and so with the token of somebody who signed out since (seen in Chromium 161). So a page that comes back
+  signs out, says so, and loads again.
 
 What this costs, compared with a server that keeps the token, is in
 [SECURITY.md](../SECURITY.md#the-token-is-in-the-page). The IETF describes the pattern as a

@@ -25,7 +25,13 @@ const isList = (v: unknown) => Array.isArray(v) && v.length > 0 && v.every(isTex
 /** An id ends up in "app@version, app@version", which the workflow takes apart again. */
 const APP_ID = /^[A-Za-z0-9][A-Za-z0-9._-]*$/;
 const COMMIT = /^[0-9a-f]{40}$/;
-const REPO = /^[\w.-]+\/[\w.-]+$/;
+// These become parts of addresses at GitHub. `fetch` resolves "..", so a name with it could call another repository.
+const REPO = /^[A-Za-z0-9][\w.-]*\/(?!\.{1,2}$)[\w.-]+$/;
+const WORKFLOW = /^[A-Za-z0-9._-]+\.ya?ml$/;
+const BRANCH = /^(?!.*\.\.)[^:\s\x00-\x1f\x7f]+$/;
+
+export const isRepo = (v: unknown): v is string => typeof v === 'string' && REPO.test(v);
+export const isBranch = (v: unknown): v is string => typeof v === 'string' && BRANCH.test(v);
 
 /** Every problem in a configuration, as readable sentences. An empty list means it is valid. */
 export function validateConfig(config: unknown): string[] {
@@ -46,9 +52,10 @@ export function validateConfig(config: unknown): string[] {
   if (!isObject(config.targets)) errors.push('targets is missing. It may be {} when no app needs one.');
   for (const [id, t] of Object.entries(targets)) {
     if (!TARGET_TYPES.includes(t?.type)) errors.push(`target "${id}": type must be ${TARGET_TYPES.join(' or ')}.`);
-    if (!REPO.test(t?.repo ?? '')) errors.push(`target "${id}": repo must look like owner/name.`);
+    if (!isRepo(t?.repo)) errors.push(`target "${id}": repo must look like owner/name.`);
     if (t?.type === 'pin' && !isText(t.workflow)) errors.push(`target "${id}": workflow is missing.`);
-    if (t?.branch !== undefined && !isText(t.branch)) errors.push(`target "${id}": branch must be a name.`);
+    else if (t?.type === 'pin' && !WORKFLOW.test(t.workflow)) errors.push(`target "${id}": workflow must be only the name of a file, such as release.yml.`);
+    if (t?.branch !== undefined && !isBranch(t.branch)) errors.push(`target "${id}": branch must be a name.`);
     if (t?.blocked !== undefined && !isText(t.blocked)) errors.push(`target "${id}": blocked must be the path of a file.`);
     if (t?.type === 'tag' && !isText(t.prefix)) errors.push(`target "${id}": prefix is missing.`);
   }
@@ -60,25 +67,26 @@ export function validateConfig(config: unknown): string[] {
     const name = isText(app?.id) ? `app "${app.id}"` : `apps[${i}]`;
     if (!isText(app?.id)) errors.push(`${name} has no id.`);
     else if (apps.findIndex((a) => a?.id === app.id) !== i) errors.push(`${name} is listed twice.`);
-    if (!REPO.test(app?.repo ?? '')) errors.push(`${name}: repo must look like owner/name.`);
+    if (!isRepo(app?.repo)) errors.push(`${name}: repo must look like owner/name.`);
     const versions = isObject(app?.versions) ? app.versions : {};
     if (Object.keys(versions).length === 0) errors.push(`${name}: versions is empty.`);
     for (const [env, from] of Object.entries<any>(versions)) {
       if (!envIds.includes(env)) errors.push(`${name}: unknown environment "${env}".`);
-      if (!REPO.test(from?.repo ?? '') || !isText(from.file) || !isText(from.image)) errors.push(`${name}: the version file for "${env}" needs repo (owner/name), file and image.`);
-      if (from?.branch !== undefined && !isText(from.branch)) errors.push(`${name}: branch for "${env}" must be a name.`);
+      if (!isRepo(from?.repo) || !isText(from.file) || !isText(from.image)) errors.push(`${name}: the version file for "${env}" needs repo (owner/name), file and image.`);
+      if (from?.branch !== undefined && !isBranch(from.branch)) errors.push(`${name}: branch for "${env}" must be a name.`);
     }
     if (app?.gate !== undefined && !GATES.includes(app.gate)) errors.push(`${name}: gate must be ${GATES.join(' or ')}.`);
     if (app?.paths !== undefined && !isList(app.paths)) errors.push(`${name}: paths must be a list of folders or files.`);
     if (app?.migrations !== undefined && !isList(app.migrations)) errors.push(`${name}: migrations must be a list of folders.`);
     if (app?.group !== undefined && !isText(app.group)) errors.push(`${name}: group must be a name.`);
-    const target = Object.hasOwn(targets, app?.target) ? targets[app.target] : undefined;
+    if (app?.target != null && typeof app.target !== 'string') errors.push(`${name}: target must be a key of targets, or null.`);
+    const target = typeof app?.target === 'string' && Object.hasOwn(targets, app.target) ? targets[app.target] : undefined;
     if (target?.type === 'pin' && isText(app.id) && !APP_ID.test(app.id)) {
       errors.push(`${name}: the workflow reads the id, so it may only have letters, digits, ".", "_" and "-", and starts with a letter or a digit.`);
     }
-    if (!(last in versions)) return; // never shipped, so it needs no target
+    if (!Object.hasOwn(versions, last)) return; // never shipped, so it needs no target
     if (app.target === undefined) errors.push(`${name} goes to "${last}" but has no target: name a key of targets, or say "target": null if it goes there another way.`);
-    else if (app.target !== null && !target) errors.push(`${name}: target "${app.target}" is not defined.`);
+    else if (typeof app.target === 'string' && !target) errors.push(`${name}: target "${app.target}" is not defined.`);
     const { repo, branch = 'main' } = versions[last] ?? {};
     if (target?.type === 'pin' && isText(repo) && repo.toLowerCase() === String(target.repo).toLowerCase() && branch !== (target.branch ?? 'main')) {
       errors.push(`${name}: target "${app.target}" writes to branch "${target.branch ?? 'main'}" of ${target.repo}, but the file for "${last}" is read from "${branch}".`);
@@ -87,6 +95,37 @@ export function validateConfig(config: unknown): string[] {
       errors.push(`${name} goes straight to "${last}". Say so on purpose with "gate": "none".`);
     }
   });
+  return errors;
+}
+
+/** Each path of an app is asked for from each of its versions, so many of them would use up what GitHub allows a person in an hour. */
+const MOST = { apps: 50, environments: 5, pathsOfApp: 20, paths: 200 };
+/**
+ * The same for a file that was found in a repository. Anybody can send somebody a link to a board, so its file is not
+ * trusted: it starts only workflows of its own repository, and reads only repositories of the same owner.
+ */
+export function validateFoundConfig(config: unknown, repo: string): string[] {
+  if (!isObject(config)) return validateConfig(config);
+  const entries = (v: unknown): any[] => (Array.isArray(v) ? v : isObject(v) ? Object.values(v) : []);
+  const [environments, targets, apps] = [entries(config.environments), Object.entries<any>(isObject(config.targets) ? config.targets : {}), entries(config.apps)];
+  if (apps.length > MOST.apps) return [`apps has ${apps.length} entries. At most ${MOST.apps} are allowed.`];
+  if (environments.length > MOST.environments) return [`environments has ${environments.length} entries. At most ${MOST.environments} are allowed.`];
+  const errors = validateConfig(config);
+  const lower = (v: unknown) => (typeof v === 'string' ? v.toLowerCase() : ''); // GitHub does not tell Harbor-Shop from harbor-shop
+  const owner = (v: unknown) => lower(v).split('/')[0];
+  for (const [id, target] of targets) if (lower(target?.repo) !== lower(repo)) errors.push(`target "${id}": repo must be ${repo}, the repository of this file.`);
+  const foreign = apps.flatMap((app) => [app?.repo, ...entries(app?.versions).map((v) => v?.repo)]).filter((other) => typeof other === 'string' && owner(other) !== owner(repo)); // anything else is already an error
+  for (const other of new Set(foreign)) errors.push(`The repository ${other} does not belong to ${repo.split('/')[0]}, the owner of this file.`);
+  for (const [i, env] of environments.entries()) if (!isText(env?.name)) errors.push(`environments[${i}] has no name.`);
+  let paths = 0;
+  for (const [i, app] of apps.entries()) {
+    if (!isText(app?.name)) errors.push(`apps[${i}] has no name.`);
+    if (app?.target == null && isText(app?.id) && !APP_ID.test(app.id)) errors.push(`apps[${i}]: the id may only have letters, digits, ".", "_" and "-", and starts with a letter or a digit.`); // it is in the address of its page
+    const mine = entries(app?.paths).length + entries(app?.migrations).length;
+    if (mine > MOST.pathsOfApp) errors.push(`apps[${i}] has ${mine} paths and migrations. At most ${MOST.pathsOfApp} are allowed.`);
+    paths += mine;
+  }
+  if (paths > MOST.paths) errors.push(`The apps have ${paths} paths and migrations together. At most ${MOST.paths} are allowed.`);
   return errors;
 }
 

@@ -1,8 +1,8 @@
 // Turns GitHub's answers into what the board shows. What it cannot find out becomes a gap, never a good guess.
 import { parse } from 'yaml';
-import { Refused, type App, type BoardConfig, type Change, type Deployment, type EnvId, type Gap, type Place, type Release, type Snapshot, type VersionFile } from '../src/contract.ts';
-import { deployMode, isObject } from '../src/model.ts';
-import type { GitHub, GraphqlError } from './github.ts';
+import { Refused, type App, type BoardConfig, type Change, type Deployment, type EnvId, type Gap, type Place, type Release, type Snapshot, type VersionFile } from '../contract.ts';
+import { deployMode, isObject } from '../model.ts';
+import type { GitHub, GraphqlError } from './client.ts';
 
 const COMMIT = /^(?:sha-)?([0-9a-f]{40})$/;
 const PERSON = 'author { name user { login } }';
@@ -11,7 +11,7 @@ const EDITS = 30; // commits read per file
 const PAGES = 5; // of 100 commits, for the results of a branch
 
 /** How a gap begins, by what is missing and never by the reason: the reason depends on who asks. The page uses the same words. */
-const FIRST_WORDS: Record<Gap['what'], string> = {
+const FIRST_WORDS: Record<Exclude<Gap['what'], 'access'>, string> = {
   version: 'Version not readable', newest: 'New builds are not visible', history: 'Older versions are missing', result: 'No result',
   changes: 'Changes unknown', migrations: 'Migrations are not checked', blocks: 'Blocked versions are not known', runs: 'Runs are not visible',
 };
@@ -116,21 +116,21 @@ function atMost(limit: number) {
     try { return await job(); } finally { const next = waiting.shift(); if (next) next(); else running--; }
   };
 }
-/** What GitHub refused, as a value. Anything else is a mistake of ours and goes on. */
-const orRefused = <T>(job: Promise<T>): Promise<T | Refused> => job.catch((e) => { if (e instanceof Refused) return e; throw e; });
+/** What GitHub refused, as a value. The end of the sign-in ends the whole read, and anything else is a mistake of ours. */
+const orRefused = <T>(job: Promise<T>): Promise<T | Refused> => job.catch((e) => { if (e instanceof Refused && e.problem.code !== 'signed-out') return e; throw e; });
 
-/** Answers that never change. Losing it costs requests and nothing else. */
+/** Answers that never change, for one person and one board. Losing it costs requests and nothing else. */
 export type Cache = Map<string, Promise<unknown>>;
 
 export async function readBoard({ config, github, now, dryRun, cache }: { config: BoardConfig; github: GitHub; now: number; dryRun: boolean; cache: Cache }): Promise<Snapshot> {
   const production = config.environments.at(-1)!.id;
   const envName = (id: EnvId) => config.environments.find((e) => e.id === id)!.name;
   const gaps: Gap[] = [];
-  const gap = (app: App | null, env: EnvId | null, what: Gap['what'], why: string, about?: string) => gaps.push({ app: app?.id ?? null, env, what, text: `${FIRST_WORDS[what]}${about ? ` for ${about}` : ''}: ${why}` });
+  const gap = (app: App | null, env: EnvId | null, what: keyof typeof FIRST_WORDS, why: string, about?: string) => gaps.push({ app: app?.id ?? null, env, what, text: `${FIRST_WORDS[what]}${about ? ` for ${about}` : ''}: ${why}` });
   const inTurn = atMost(4);
   const inRepo = (repo: string) => { const [owner, name] = repo.split('/'); return { owner, name }; };
   const query = (text: string, variables: Record<string, unknown>) => inTurn(() => github.graphql(text, variables));
-  // shortcut: grows by a few entries per release, clear it when a server runs for months
+  // shortcut: grows by a few entries per release, clear it when a tab stays open for months
   function once<T>(key: unknown[], load: () => Promise<T>): Promise<T> {
     const id = JSON.stringify(key);
     if (!cache.has(id)) { const answer = load(); cache.set(id, answer); answer.catch(() => cache.delete(id)); }
@@ -271,7 +271,7 @@ export async function readBoard({ config, github, now, dryRun, cache }: { config
 
   /** What the newer commit adds to the older one. */
   const rangeOf = (repo: string, older: Oid, newer: Oid) => once([repo, older, newer], async (): Promise<Range> => {
-    const found = await inTurn(() => github.rest('GET', `/repos/${repo}/compare/${older}...${newer}?per_page=100`));
+    const found = await inTurn(() => github.rest('GET', ['repos', ...repo.split('/'), 'compare', `${older}...${newer}`], { per_page: '100' }));
     const commits: CodeCommit[] = found.commits.map((c: any) => ({ oid: c.sha, title: c.commit.message.split('\n')[0], by: c.author?.login ?? c.commit.author?.name ?? '', at: c.commit.committer.date }));
     return { ahead: found.status === 'ahead', whole: found.total_commits === commits.length, commits: commits.reverse() };
   });
@@ -394,4 +394,24 @@ export async function readBoard({ config, github, now, dryRun, cache }: { config
     runs: [],
     gaps: gaps.filter((g, i) => gaps.findIndex((o) => o.app === g.app && o.env === g.env && o.text === g.text) === i),
   };
+}
+
+const NEEDS = ['contents', 'statuses', 'checks', 'actions'];
+interface Installation { account: { login: string } | null; suspended_at: string | null; permissions: Record<string, string> }
+
+/** What the App cannot reach at the owner of the board. A question that fails adds nothing: what cannot be read has a gap of its own. */
+export async function readAccess(owner: string, github: GitHub): Promise<Gap[]> {
+  const say = (text: string): Gap[] => [{ app: null, env: null, what: 'access', text }];
+  try {
+    const found = await github.rest('GET', ['user', 'installations'], { per_page: '100' });
+    const installations: Installation[] = found.installations;
+    const mine = installations.find((i) => i.account?.login.toLowerCase() === owner.toLowerCase());
+    if (!mine) {
+      return found.total_count > installations.length ? [] // it may be among those that were not listed
+        : say(`GitHub shows nothing private of ${owner}. Either the App is not installed there, or you have no access, or your organization uses single sign-on: open https://github.com/orgs/${owner}/sso, then sign out and in again.`);
+    }
+    if (mine.suspended_at) return say(`The App is paused for ${owner}. An owner can switch it on again.`);
+    const missing = NEEDS.filter((name) => !mine.permissions[name]).map((name) => `${name}: read`);
+    return missing.length ? say(`The App lacks a permission for ${owner}: ${missing.join(', ')}. An owner can grant it in the settings of the App.`) : [];
+  } catch { return []; }
 }

@@ -26,9 +26,14 @@ Format: [Keep a Changelog](https://keepachangelog.com/).
 - The board is drawn by React from a source, and the demo is one such source. It says so when something is not known: a
   version, a result, changes, migrations, how a run ended.
 - The board shows apps that are released another way, a list that the workflow refused, and a trial run.
-- `npm start -- --config <file>`: a local server that reads versions, releases, results and blocked versions from GitHub.
-  It changes nothing, and names everything it could not find out. The live page shows this data.
+- The live page reads versions, releases, results and blocked versions from GitHub. It changes nothing, and names
+  everything it could not find out.
+- Sign in with GitHub. The page reads GitHub by itself with your own token, and one small function keeps the App's client
+  secret. The local server and the login of the GitHub CLI are gone.
+- A board is the file `.github/releaseship.json` in your repository, opened with `/?board=owner/name`, and with
+  `&branch=name` from another branch.
+- `npm start` serves the built page and the function for development.
 - A start whose answer was lost holds its apps. They are not sent again until a later read shows what became of it, or
   until you allow another try. A rollback stays possible, with a confirmation.
 - A version that production has left is still offered after a failed rollback to it, with a warning.
-- The same gap begins with the same words everywhere, and only the local server sends you to `gh auth login`.
+- The same gap begins with the same words everywhere.

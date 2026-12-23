@@ -1,9 +1,9 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import type { BoardConfig, Snapshot } from '../src/contract.ts';
+import { Refused, type BoardConfig, type Snapshot } from '../src/contract.ts';
 import { appStatus, earlierVersions, releaseAction } from '../src/model.ts';
-import { createGitHub } from '../server/github.ts';
-import { readBoard, versionOf } from '../server/read.ts';
+import { createGitHub } from '../src/github/client.ts';
+import { readAccess, readBoard, versionOf } from '../src/github/read.ts';
 import { TOO_LONG, type FakeGitHub } from './fake-github.ts';
 import { board, checkoutOnly, file, harborShop, image, INFRA, kustomization, service, SHOP, versions } from './fixtures/harbor-shop.ts';
 
@@ -523,6 +523,36 @@ test('asking: what never changes is not asked twice, and an answer without a cac
   assert.deepEqual(await read(w), first);
 });
 
+test('asking: a sign-in that ends in the middle of a read is no gap', async () => {
+  for (const part of [/Versions/, /Results/, /Blocked/, /Code/, /compare/, /Paths/]) {
+    const w = harborShop();
+    let over = false;
+    w.github.instead = (what) => ((over ||= part.test(what)) ? new Response('', { status: 401 }) : undefined);
+    await assert.rejects(read(w), (e) => e instanceof Refused && e.problem.code === 'signed-out', String(part));
+  }
+});
+
+test('access: what the App cannot reach is said once, in a sentence that names a way out', async () => {
+  const { github } = checkoutOnly();
+  github.tokens.set('ghu_1', { person: github.people.mona!, until: Infinity });
+  const access = (owner = 'Harbor-Shop') => readAccess(owner, createGitHub({ token: 'ghu_1', fetch: github.fetch }));
+  const [full] = github.installations as any[];
+  assert.deepEqual(await access(), []);
+  const [none, ...more] = await access('evil');
+  assert.deepEqual([none!.app, none!.env, none!.what, more], [null, null, 'access', []]);
+  assert.match(none!.text, /^GitHub shows nothing private of evil\. .*https:\/\/github\.com\/orgs\/evil\/sso, then sign out and in again\.$/);
+  github.installations = [{ ...full, suspended_at: '2026-12-01T00:00:00Z' }];
+  assert.match((await access())[0]!.text, /is paused for Harbor-Shop/);
+  github.installations = [{ ...full, permissions: { contents: 'read', metadata: 'read' } }];
+  assert.match((await access())[0]!.text, /lacks a permission for Harbor-Shop: statuses: read, checks: read, actions: read\./);
+  github.instead = () => Response.json({ total_count: 101, installations: [] });
+  assert.deepEqual(await access(), [], 'it may be among those that were not listed');
+  for (const strange of [() => new Response('', { status: 500 }), () => Response.json({}), () => Response.json({ total_count: 1, installations: [{ account: null }] })]) {
+    github.instead = strange;
+    assert.doesNotMatch(JSON.stringify(await access()), /undefined/);
+  }
+});
+
 test('asking: a failed answer is not kept', async () => {
   const w = checkoutOnly();
   w.set('test', w.build());
@@ -547,7 +577,7 @@ test('asking: one unreadable repository is a gap, nothing readable at all is a p
   assert.equal(place(s)!.version, '1');
   assert.equal(gaps(s, 'version', 'catalog').length, 2);
   w.github.instead = () => new Response('', { status: 401 });
-  await assert.rejects(read(both), { name: 'Refused', message: 'GitHub does not accept the login. Sign in again.' });
+  await assert.rejects(read(both), { name: 'Refused', message: 'Your sign-in has ended. Sign in again.' });
 });
 
 test('asking: a part of the versions that GitHub could not give is a gap', async () => {
@@ -579,7 +609,7 @@ test('asking: a part of the versions that GitHub could not give is a gap', async
 test('gaps: the same gap begins with the same words for everybody, whatever the reason is', async () => {
   const first = {
     version: /^Version not readable: /, newest: /^New builds are not visible: /, history: /^Older versions are missing: /, result: /^No result for /,
-    changes: /^Changes unknown( for .+)?: /, migrations: /^Migrations are not checked( for .+)?: /, blocks: /^Blocked versions are not known for ".+": /, runs: /^$/,
+    changes: /^Changes unknown( for .+)?: /, migrations: /^Migrations are not checked( for .+)?: /, blocks: /^Blocked versions are not known for ".+": /, runs: /^$/, access: /^$/,
   };
   const told = new Set<string>();
   const check = (s: Snapshot) => { for (const { what, text } of s.gaps) { told.add(what); assert.match(text, first[what]); assert.doesNotMatch(text, /gh auth|: .*: .*: /); } };

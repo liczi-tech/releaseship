@@ -117,7 +117,9 @@ before any other request:
 7. End the token of the session that was here before. Then keep `{ token, until, viewer }` in `sessionStorage`.
    `until` is `seconds` from now, at most 8 hours, minus one minute.
 
-`pageshow` with `persisted` means that the browser brought back an old page: reload it at once.
+`pageshow` with `persisted` means that the browser brought back an old page. **Sign out, then reload it.** Reloading
+alone is not enough: Chromium brings the page back with the `sessionStorage` of that time, and in it the token of
+somebody who signed out since. The page is empty from `pagehide` on, so the old board does not flash up.
 
 **The end**
 
@@ -147,8 +149,14 @@ s when a person asks, one read at a time.
 
 ### Opening a board
 
-`readConfig(github, id)` reads `HEAD:.github/releaseship.json` of the repository named in `?board=owner/name`, again
-with every read of the board.
+`readConfig(github, id)` reads `.github/releaseship.json` on the default branch of the repository named in
+`?board=owner/name`, again with every read of the board.
+
+- **The address may name a branch:** `/?board=harbor-shop/infra&branch=trial/release-demo`. It is read through
+  `ref(qualifiedName: "refs/heads/…")`, never through an expression such as `refs/heads/…:.github/releaseship.json`: Git
+  reads `x-1-g<commit>` in one as that commit, and GitHub also finds the commits of forks. A commit id, `refs/pull/…`,
+  `HEAD~1`, `a..b`, `x:y`, spaces and control characters are refused, and nothing is sent. The page always shows
+  "harbor-shop/infra, branch trial/release-demo". Another branch is another board.
 
 - `id` is `owner/name`, checked like a repository in the configuration. No `board` in the address: a field
   "Repository with the board" and "Open". Finding boards by themselves is task 07.
@@ -156,7 +164,8 @@ with every read of the board.
   it to you", and the old data is cleared.
 - **Anybody can send a link to a board,** so the file is not trusted. `validateFoundConfig(config, id)` in
   `src/model.ts` comes on top of `validateConfig`: every `target.repo` is the repository of the file, every other
-  repository has the same owner, and the file has at most 64 kB, 50 apps and 5 environments. A file that breaks a
+  repository has the same owner, and the file has at most 64 kB, 50 apps, 5 environments, 20 paths and migrations per
+  app and 200 in all, because each of them costs a request per version. A file that breaks a
   rule is shown with its errors (`bad-config`), and nothing else is read.
 - The header shows `harbor-shop/infra` beside the title. The title is only what the file claims.
 
@@ -232,7 +241,9 @@ sent" means that the fake GitHub saw no request.
 | **The refresh token gets out** | it is in no answer of the function, no storage and no memory of the page |
 | **The token goes elsewhere** | in a whole run of the browser it is only in `Authorization` to `https://api.github.com` and in the body of `/api/end`. Not in an address, the page, `localStorage` or the console |
 | **A link to a hostile board** | a file in `evil/shop` that starts a workflow of `harbor-shop/infra`, or reads its files: errors, no request about `harbor-shop`. `?board=../x`, `a/..`, `%2e%2e/x`, `__proto__/x`: refused, nothing sent |
-| **The next person in the same tab** | after a sign-out, and after a sign-in as somebody else: nothing of the first person in page, memory or storage, also when a read of the first person answers late, and **after Back past GitHub**. Playwright starts Chromium with `--disable-back-forward-cache`, and with it this test passes without the fix: start it without that flag |
+| **A branch that is none** | a commit id or a pull request, also as `x-1-g<commit>`: refused, or no board. Never the file of a stranger |
+| **A branch name with more in it** | `x:y`, `a..b`, `HEAD~1`, `@{1}`, spaces: refused, nothing sent |
+| **The next person in the same tab** | after a sign-out, and after a sign-in as somebody else: nothing of the first person in page, memory or storage, also when a read of the first person answers late, and **after Back past GitHub**. Playwright starts Chromium with `--disable-back-forward-cache`, and with it this test passes without the fix: start it without that flag, and as `channel: 'chromium'`, because the small headless browser never keeps a page |
 | **A hostile page frames or opens us** | the built page has every header above, and no script but its own |
 | **A script written into text** | `<img onerror>`, `javascript:` in titles, names, reasons: shown as text. Assigning `innerHTML` throws |
 | **A secret in an error** | GitHub answers 500 with the client secret in the body, HTML, broken JSON; `fetch` throws an error that quotes the request: no body or header of the function holds the secret, a token, a code or a verifier |

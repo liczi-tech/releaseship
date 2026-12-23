@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { createGitHub } from '../server/github.ts';
+import { createGitHub } from '../src/github/client.ts';
 import { Refused, type Problem } from '../src/contract.ts';
 
 const TOKEN = 'ghp_test_must_not_leak';
@@ -12,7 +12,7 @@ function client(answer: () => Response | Promise<Response>) {
   return { github, sent };
 }
 async function problem(answer: () => Response | Promise<Response>): Promise<Problem> {
-  try { await client(answer).github.rest('GET', '/x'); } catch (e) {
+  try { await client(answer).github.rest('GET', ['x']); } catch (e) {
     assert.ok(e instanceof Refused, String(e));
     assert.doesNotMatch(JSON.stringify(e.problem) + e.stack, /must_not_leak|raw answer/);
     return e.problem;
@@ -24,21 +24,18 @@ const says = (status: number, headers = {}) => () => new Response('{"message":"r
 test('a request goes to api.github.com, with the login, the version and a time limit', async (t) => {
   const limit = t.mock.method(AbortSignal, 'timeout');
   const { github, sent } = client(() => Response.json({ ok: 1 }));
-  assert.deepEqual(await github.rest('POST', '/repos/a/b', { ref: 'main' }), { ok: 1 });
+  assert.deepEqual(await github.rest('POST', ['repos', 'a', 'b'], undefined, { ref: 'main' }), { ok: 1 });
   const { url, init } = sent[0]!;
   const headers = new Headers(init.headers);
   assert.equal(url, 'https://api.github.com/repos/a/b');
   assert.deepEqual([init.method, init.body, headers.get('authorization'), headers.get('x-github-api-version')], ['POST', '{"ref":"main"}', `Bearer ${TOKEN}`, '2026-03-10']);
   assert.deepEqual(limit.mock.calls[0]!.arguments, [20_000]);
   assert.equal(init.signal, limit.mock.calls[0]!.result);
-  assert.equal(await client(() => new Response(null, { status: 204 })).github.rest('POST', '/x'), null);
+  assert.deepEqual([init.cache, init.credentials, headers.has('user-agent')], ['no-store', 'omit', false]);
+  assert.equal(await client(() => new Response(null, { status: 204 })).github.rest('POST', ['x']), null);
 });
 
-test('errors: 401 is the login, 403 and 404 are refused, anything else is down', async () => {
-  assert.equal((await problem(says(401))).code, 'github-login');
-  assert.equal((await problem(says(401))).text, 'GitHub does not accept the login. Sign in again.');
-  const local = createGitHub({ token: TOKEN, fetch: async () => says(401)(), signIn: 'Run: gh auth login.' });
-  await assert.rejects(local.rest('GET', '/x'), { message: 'GitHub does not accept the login. Run: gh auth login.' }); // only who uses gh says so
+test('errors: 403 and 404 are refused, anything else is down', async () => {
   assert.equal((await problem(says(403))).code, 'github-refused');
   assert.equal((await problem(says(404))).code, 'github-refused');
   assert.equal((await problem(says(500))).code, 'github-down');
@@ -53,6 +50,50 @@ test('limits: the text says when they end', async (t) => {
   assert.match((await problem(says(429, { 'retry-after': '120' }))).text, /after 10:02 UTC/);
   assert.equal((await problem(says(403, { 'x-ratelimit-remaining': '12' }))).code, 'github-refused');
   assert.deepEqual(await problem(says(429, { 'retry-after': 'soon' })), { code: 'github-limit', text: 'GitHub answers no more requests for now. Try again later.' });
+});
+
+test('limits: nothing more is sent until the limit is over', async () => {
+  let now = 0;
+  let answer = says(429, { 'retry-after': '120' });
+  let sent = 0;
+  const github = createGitHub({ token: TOKEN, fetch: async () => { sent++; return answer(); }, now: () => now });
+  const code = () => github.rest('GET', ['x']).then(() => 'fine', (e: Refused) => e.problem.code);
+  assert.deepEqual([await code(), await code(), sent], ['github-limit', 'github-limit', 1]);
+  now = 119_999;
+  assert.deepEqual([await code(), sent], ['github-limit', 1]);
+  now = 120_000;
+  answer = () => Response.json({});
+  assert.deepEqual([await code(), sent], ['fine', 2]);
+  for (const [n, wait] of ['soon', '1e20'].entries()) {
+    answer = says(429, { 'retry-after': wait });
+    assert.deepEqual([await code(), await code(), sent], ['github-limit', 'github-limit', 3 + n], `also when it says ${wait}`);
+    now += 60_000;
+  }
+});
+
+test('a client that is closed sends nothing any more', async () => {
+  const { github, sent } = client(() => Response.json({}));
+  await github.rest('GET', ['x']);
+  github.close();
+  await assert.rejects(github.rest('GET', ['x']), (e) => e instanceof Refused && e.problem.code === 'signed-out');
+  assert.equal(sent.length, 1);
+
+  // A question that was still open does not open it again.
+  let go = (_: Response) => {};
+  const asked: string[] = [];
+  const late = createGitHub({ token: TOKEN, fetch: (url) => { asked.push(String(url)); return String(url).endsWith('/user') ? new Promise((done) => { go = done; }) : Promise.resolve(says(401)()); } });
+  const open = late.rest('GET', ['x']).catch(() => {});
+  while (asked.length < 2) await new Promise((done) => setImmediate(done));
+  late.close();
+  go(Response.json({ id: 1 }));
+  await open;
+  await assert.rejects(late.rest('GET', ['x']), (e) => e instanceof Refused && e.problem.code === 'signed-out');
+  assert.equal(asked.length, 2);
+});
+
+test('attack: a script written into text, a mark that turns the direction of a line does not get into the page', async () => {
+  const { github } = client(() => new Response('{"title":"Fix a typo \u202e","by":"\\u2066ida","n":[1,null]}'));
+  assert.deepEqual(await github.rest('GET', ['x']), { title: 'Fix a typo ', by: 'ida', n: [1, null] });
 });
 
 test('GraphQL: partial data is kept, with the type and the path of each error and nothing else', async () => {
@@ -73,4 +114,38 @@ test('GraphQL: an answer with errors and no data is a problem, and a limit is on
     await asked({ data: null, errors: [{ type, message: 'raw answer' }] }, { 'x-ratelimit-remaining': '0', 'x-ratelimit-reset': '1798020000' });
     assert.equal(found?.code, 'github-limit', type);
   }
+});
+
+test('an address is made of parts, and each of them stays one part', async () => {
+  const { github, sent } = client(() => Response.json({}));
+  await github.rest('GET', ['repos', 'a', 'b', 'compare', '1...2'], { per_page: '100', ref: 'a&b=c' });
+  await github.rest('GET', ['x', 'ä b?c#d']);
+  assert.deepEqual(sent.map((s) => s.url), ['https://api.github.com/repos/a/b/compare/1...2?per_page=100&ref=a%26b%3Dc', 'https://api.github.com/x/%C3%A4%20b%3Fc%23d']);
+});
+
+test('attack: a name that leaves its repository is refused by the client too, and nothing is sent', async () => {
+  const { github, sent } = client(() => Response.json({}));
+  for (const name of ['..', '.', '', '../..', '../../../../../other/repo/actions/workflows/x.yml', '%2e%2e', '%2E%2e', 'a\\b', 'a/b']) {
+    await assert.rejects(github.rest('POST', ['repos', 'a', 'b', 'actions', 'workflows', name, 'dispatches'], undefined, {}), (e) => e instanceof Refused && e.problem.code === 'github-refused', name);
+  }
+  assert.deepEqual(sent, []);
+});
+
+test('errors: a 401 is the end of the sign-in only when GitHub does not know the person either', async () => {
+  let person: () => Response | Promise<Response> = says(401);
+  const asked: string[] = [];
+  const github = createGitHub({ token: TOKEN, fetch: async (url) => { const { pathname } = new URL(String(url)); asked.push(pathname); return pathname === '/user' ? person() : says(401)(); } });
+  const code = async (path = 'x') => { try { await github.rest('GET', [path]); } catch (e) { return (e as Refused).problem.code; } return null; };
+  for (const [answer, expected] of [[() => Response.json({ id: 1 }), 'github-refused'], [says(500), 'github-refused'], [() => { throw new TypeError(TOKEN); }, 'github-refused']] as const) {
+    person = answer;
+    asked.length = 0;
+    assert.equal(await code(), expected);
+    assert.deepEqual(asked, ['/x', '/user']);
+  }
+  person = says(401);
+  asked.length = 0;
+  assert.deepEqual(await Promise.all([code(), code(), code()]), ['signed-out', 'signed-out', 'signed-out']);
+  assert.deepEqual(asked, ['/x', '/x', '/x', '/user'], 'asked once for all of them');
+  assert.equal(await code(), 'signed-out');
+  assert.equal(asked.length, 4, 'and a token that is over is not sent again');
 });

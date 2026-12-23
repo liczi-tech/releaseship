@@ -13,12 +13,12 @@ sees their own projects, or runs the same page with an App of their own.
 
 ## Where it stands
 
-- **Works:** the board in React, as a demo on invented data and as a live page that reads GitHub through a local
-  server.
+- **Works:** the board in React, as a demo on invented data and as a live page. It signs people in with GitHub and reads
+  GitHub by itself, so far only against a fake GitHub.
 - **Tried, outside this repository:** the workflow that releases, and Argo CD reporting results to GitHub.
-- **Missing:** the sign-in, and starting the workflow.
-- **Next:** 06, which is in progress, then 09 and 04. The local server is replaced by a static page ([decision 5](decisions.md)); a first
-  version of 06 with sessions on a server was stopped.
+- **Missing:** the first sign-in at the real GitHub (E), and starting the workflow.
+- **Next:** 06 is in review, then E, 09 and 04. The local server is gone ([decision 5](decisions.md)); a first version of
+  06 with sessions on a server was stopped.
 
 ## Milestones
 
@@ -41,12 +41,12 @@ Status is one of: ready, waiting, in progress, in review, done.
 | 03 | [Read GitHub: the local server and the live source](tasks/03-read-github.md) | 01 | done | agent |
 | 04 | [Start releases: checks, dispatch, runs](tasks/04-start-releases.md) | 06 | waiting | agent |
 | 05 | [Live end to end, and the documents](tasks/05-live-end-to-end.md) | 02, 04, 09 | waiting | agent |
-| 06 | [The static page, and signing in](tasks/06-static-page.md), built before 04 | 02, 03 | in progress | agent |
+| 06 | [The static page, and signing in](tasks/06-static-page.md), built before 04 | 02, 03 | in review | agent |
 | 07 | [One public board for everybody](tasks/07-hosted.md), two pull requests | C | waiting | agent |
 | 08 | The release workflow and the Argo CD settings as a template for customers | C | waiting | agent |
 | 09 | [Fewer requests for the first read](tasks/09-fewer-requests.md) | 06 | waiting | agent |
-| A | Write the real configuration, outside this repository. Open the board and compare five apps with GitHub. The local server for it (`npm start -- --config <file>`) goes away with 06; after that A is done together with E | 02, 03 | waiting | owner |
-| E | [Put the page on Cloudflare Pages](hosting.md), with Access in front. Rename the App to `releaseship`, replace the callback for 127.0.0.1 by the address of the page, and make a new client secret that goes straight into Cloudflare; delete the old one ([how](github-app.md#the-app-people-sign-in-with)). An owner of the organization installs it and puts the configuration, with `"dryRun": true` once 04 is there, into the repository with the workflow. Sign in and compare the same five apps | 06, A | waiting | owner |
+| A | Write the real configuration, outside this repository. Opening the board and comparing five apps with GitHub is done together with E, because the local server is gone | 02, 03 | waiting | owner |
+| E | [Put the page on Cloudflare Pages](hosting.md), with Access in front. Rename the App to `releaseship`, replace the callback for 127.0.0.1 by `https://releaseship.dev/`, and make a new client secret that goes straight into Cloudflare; delete the old one ([how](github-app.md#the-app-people-sign-in-with)). An owner of the organization installs it and puts the configuration, with `"dryRun": true` once 04 is there, into the repository with the workflow, on the default branch or on a trial branch that the address names. Sign in and compare the same five apps | 06, A | waiting | owner |
 | B | Trial run with `"dryRun": true`: approve two apps in an order, read the run in GitHub | 05, E | waiting | owner |
 | C | Proof on real clusters, at one real customer who is never named here, from a trial branch of the infrastructure repository and with one small app: a version goes from test to production, a broken one is refused, a rollback with a block. Everything started from the board | B | waiting | owner |
 | D | Decide whether the board may be used for production | C | waiting | owner |

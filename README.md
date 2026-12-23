@@ -6,8 +6,8 @@
 production, pick what should go out, approve the list, and take any app back with one click.
 
 > [!IMPORTANT]
-> **Early work.** This repository holds a clickable demo on invented data, the rules behind it and
-> the configuration format. It does not connect to GitHub or deploy anything yet. See the
+> **Early work.** This repository holds a clickable demo on invented data, and a live page that signs you in with
+> GitHub and shows your own applications. It does not deploy anything yet, and it is not online yet. See the
 > [roadmap](#roadmap).
 
 ![The dashboard: a row per app with its version on test and on production, and the list of apps to approve beside it](docs/board.png)
@@ -53,6 +53,15 @@ npm run bundle   # or one HTML file: dist/releaseship-demo.html
 
 Tick **Make the next deployment fail** and approve a list, to see how an app gets back to a working version.
 
+## The live page
+
+It is a static page with one small function for the sign-in. Put it on Cloudflare Pages with a GitHub App of your own:
+[docs/hosting.md](docs/hosting.md). It opens the board that a repository describes in
+[one file](docs/configuration.md): `https://<address>/?board=harbor-shop/infra`.
+
+`npm start` serves the same page and function on http://127.0.0.1:8791, for development. Without an App, nobody can sign
+in there. [How to use one](CONTRIBUTING.md#the-live-page-on-your-computer).
+
 ## How it will work
 
 ```mermaid
@@ -77,7 +86,7 @@ sequenceDiagram
 You sign in with GitHub and the board acts with your own permissions. Git and GitHub hold all the
 state, so there is no database. CI never gets access to the cluster.
 **What your pipeline needs for this: [docs/requirements.md](docs/requirements.md).** The workflow half of the
-picture was built and tried on GitHub; the board does not start it yet.
+picture was built and tried on GitHub; the board reads the results, but does not start it yet.
 What is being built now: [docs/plan.md](docs/plan.md). Details and open questions: [docs/design.md](docs/design.md).
 How to host the page yourself: [docs/hosting.md](docs/hosting.md).
 
@@ -96,8 +105,8 @@ the [comparison](docs/comparison.md).
 
 ## Roadmap
 
-1. Demo, rules and configuration format (this).
-2. Read-only board on real repositories.
+1. Demo, rules and configuration format.
+2. Read-only board on real repositories (this: built, and next tried with a real App).
 3. Deploy and rollback by tag.
 4. Deploy and rollback by version file.
 5. Health from Argo CD on the board.

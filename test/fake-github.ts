@@ -1,5 +1,5 @@
-// A small GitHub in memory: repositories with commits, branches and statuses, behind the `fetch` that the server uses.
-// It runs the server's own GraphQL. A field that does not exist, or a value that is not sent, is an answer that never comes.
+// A small GitHub in memory: repositories with commits, branches and statuses, behind the `fetch` that the page and the function use.
+// It runs the page's own GraphQL. A field that does not exist, or a value that is not sent, is an answer that never comes.
 import { createHash } from 'node:crypto';
 
 export interface FakeCommit {
@@ -15,6 +15,9 @@ const inside = (path: string, file: string) => file === path || file.startsWith(
 export class FakeRepo {
   commits = new Map<string, FakeCommit>();
   branches: Record<string, string> = {};
+  defaultBranch = 'main';
+  /** The newest commit of each pull request. Anybody can open one from a fork, and GitHub finds its commits in this repository too. */
+  pulls: Record<number, string> = {};
   #clock = Date.parse('2026-12-01T08:00:00Z');
 
   /** Every commit is an hour after the one before, unless it says when. A file that is null is deleted. */
@@ -54,7 +57,7 @@ export class FakeRepo {
 }
 const iso = (time: number) => new Date(time).toISOString().replace('.000Z', 'Z');
 
-// ---- GraphQL: just enough of the language, and the fields the server may use
+// ---- GraphQL: just enough of the language, and the fields the page may use
 type Field = { alias: string; name: string; args: Record<string, unknown>; fields: Selection[] | null };
 type Selection = Field | { on: string; fields: Selection[] };
 type Problem = { type: string; path: (string | number)[]; message: string };
@@ -146,53 +149,121 @@ function commitNode(repo: FakeRepo, c: FakeCommit): Node {
 }
 function repositoryNode(repo: FakeRepo): Node {
   const tip = (ref: string) => (ref.startsWith('refs/heads/') ? repo.commits.get(repo.branches[ref.slice(11)] ?? '') : undefined);
+  /** Like `git rev-parse`: more than a branch. */
+  const revision = (text: string): FakeCommit | undefined => {
+    const [, ref = '', back = '0'] = /^(.*?)(?:~(\d+))?$/s.exec(text)!;
+    const described = /-\d+-g([0-9a-f]{4,40})$/.exec(ref)?.[1]; // as `git describe` writes a commit, whatever stands before it
+    let commit = ref === 'HEAD' ? tip(`refs/heads/${repo.defaultBranch}`)
+      : tip(ref) ?? tip(`refs/heads/${ref}`) ?? repo.commits.get(ref) ?? repo.commits.get(repo.pulls[Number(/^refs\/pull\/(\d+)\/head$/.exec(ref)?.[1])] ?? '')
+        ?? (described ? [...repo.commits.values()].find((c) => c.oid.startsWith(described)) : undefined);
+    for (let n = Number(back); n > 0; n--) commit = repo.commits.get(commit?.parents[0] ?? '');
+    return commit;
+  };
   return {
     __typename: 'Repository',
     ref: ({ qualifiedName }: { qualifiedName: string }) => { const c = tip(qualifiedName); return c ? { __typename: 'Ref', target: commitNode(repo, c) } : null; },
+    defaultBranchRef: () => { const c = tip(`refs/heads/${repo.defaultBranch}`); return c ? { __typename: 'Ref', target: commitNode(repo, c) } : null; },
     object: ({ oid, expression }: { oid?: string; expression?: string }) => {
       if (oid) { const c = repo.commits.get(oid); return c ? commitNode(repo, c) : null; }
-      const [ref, path] = expression!.split(':') as [string, string];
-      const text = tip(ref)?.files[path];
+      const colon = expression!.indexOf(':');
+      const text = revision(expression!.slice(0, colon))?.files[expression!.slice(colon + 1)];
       return text === undefined ? null : blob(text);
     },
   };
 }
 
+export interface Person { id: number; login: string; name: string | null; /** Repositories that GitHub does not show them. */ hidden: Set<string> }
+/** The invented App. Everything secret here contains "must_not_leak", so that a test can search for it. */
+export const CLIENT = { id: 'Iv23harborshop', secret: 'secret_must_not_leak' };
+const HOURS_8 = 28_800;
+
 export class FakeGitHub {
   repos: Record<string, FakeRepo> = {};
+  /** Mona is also who `gh` is signed in as. */
+  people: Record<string, Person> = { mona: { id: 1, login: 'mona', name: 'Mona Lisa', hidden: new Set() }, hubert: { id: 2, login: 'hubert', name: null, hidden: new Set() } };
+  installations: unknown[] = [{ id: 7, account: { login: 'harbor-shop' }, suspended_at: null, permissions: { contents: 'read', statuses: 'read', checks: 'read', actions: 'write', metadata: 'read' } }];
+  /** The callback addresses of the App. */
+  callbacks: string[] = [];
+  now: () => number = Date.now;
+  /** Tokens that work, by their text. */
+  tokens = new Map<string, { person: Person; until: number }>();
   /** Every request, in order: "POST /graphql Versions", "GET /repos/…". */
   seen: string[] = [];
   busiest = 0;
   #open = 0;
+  #codes = new Map<string, { person: Person; challenge: string | null; until: number }>();
+  #made = 0;
   /** Answers instead of GitHub when it returns something. */
   instead: (what: string, body: any) => Response | undefined | Promise<Response | undefined> = () => undefined;
 
   repo(name: string): FakeRepo { return this.repos[name] ??= new FakeRepo(); }
 
+  /** Somebody opens the address of a sign-in and allows it, or cancels when it is nobody. The address their browser is sent to. */
+  authorize(address: string, login: string | null): string {
+    const { origin, pathname, searchParams: asked } = new URL(address);
+    if (`${origin}${pathname}` !== 'https://github.com/login/oauth/authorize' || asked.get('client_id') !== CLIENT.id) throw new Error('GitHub shows a 404');
+    const redirect = asked.get('redirect_uri')!;
+    const back = (to: string, answer: Record<string, string>) => `${to}?${new URLSearchParams({ ...answer, state: asked.get('state') ?? '' })}`;
+    if (!this.callbacks.includes(redirect)) return back(this.callbacks[0]!, { error: 'redirect_uri_mismatch', error_description: 'The redirect_uri is not associated with this application.' });
+    if (login === null) return back(redirect, { error: 'access_denied', error_description: 'The user has denied your application access.' });
+    const code = `code_must_not_leak_${++this.#made}`;
+    this.#codes.set(code, { person: this.people[login]!, challenge: asked.get('code_challenge_method') === 'S256' ? asked.get('code_challenge') : null, until: this.now() + 600_000 });
+    return back(redirect, { code });
+  }
+
   fetch: typeof globalThis.fetch = async (input, init) => {
     const url = new URL(String(input));
-    if (url.origin !== 'https://api.github.com') throw new Error(`the server asked ${url.origin}`);
-    const body = init?.body ? JSON.parse(String(init.body)) : undefined;
+    const signIn = `${url.origin}${url.pathname}` === 'https://github.com/login/oauth/access_token';
+    if (url.origin !== 'https://api.github.com' && !signIn) throw new Error(`somebody asked ${url.origin}`);
+    const body = signIn ? Object.fromEntries(new URLSearchParams(String(init?.body))) : init?.body ? JSON.parse(String(init.body)) : undefined;
     const what = `${init?.method} ${url.pathname}${body?.query ? ` ${/query (\w+)/.exec(body.query)?.[1]}` : ''}`;
     this.seen.push(what);
     this.busiest = Math.max(this.busiest, ++this.#open);
     try {
       await new Promise((done) => setImmediate(done));
-      return await this.instead(what, body) ?? this.#answer(url, body);
+      return await this.instead(what, body) ?? (signIn ? this.#exchange(body, new Headers(init?.headers)) : this.#answer(url, init?.method, body, new Headers(init?.headers).get('authorization') ?? ''));
     } finally { this.#open--; }
   };
 
-  #answer(url: URL, body: any): Response {
+  #exchange(body: Record<string, string>, headers: Headers): Response {
+    if (headers.get('accept') !== 'application/json') return new Response('error=not_json');
+    if (!headers.has('user-agent')) return new Response('Request forbidden by administrative rules.', { status: 403 });
+    const refuse = (error: string) => Response.json({ error, error_description: `about ${JSON.stringify(body)}` }); // with status 200, as GitHub does
+    if (body.client_id !== CLIENT.id || body.client_secret !== CLIENT.secret) return refuse('incorrect_client_credentials');
+    const found = this.#codes.get(body.code!);
+    // Any address of the App will do: GitHub does not promise that it has to be the one of this sign-in.
+    if (!this.callbacks.includes(body.redirect_uri!)) return refuse('redirect_uri_mismatch');
+    const proof = createHash('sha256').update(body.code_verifier ?? '').digest('base64url');
+    if (!found || found.until <= this.now() || (found.challenge !== null && found.challenge !== proof)) return refuse('bad_verification_code');
+    this.#codes.delete(body.code!);
+    const token = `ghu_must_not_leak_${++this.#made}`;
+    this.tokens.set(token, { person: found.person, until: this.now() + HOURS_8 * 1000 });
+    return Response.json({ access_token: token, expires_in: HOURS_8, refresh_token: `ghr_must_not_leak_${this.#made}`, refresh_token_expires_in: 15_897_600, scope: '', token_type: 'bearer' });
+  }
+
+  #answer(url: URL, method: string | undefined, body: any, authorization: string): Response {
+    if (method === 'DELETE' && url.pathname === `/applications/${CLIENT.id}/token`) {
+      if (authorization !== `Basic ${btoa(`${CLIENT.id}:${CLIENT.secret}`)}`) return Response.json({ message: 'Bad credentials' }, { status: 401 });
+      return this.tokens.delete(body.access_token) ? new Response(null, { status: 204 }) : Response.json({ message: 'Not Found' }, { status: 404 });
+    }
+    const token = authorization.replace('Bearer ', '');
+    const mine = this.tokens.get(token);
+    const app = token.startsWith('ghu_'); // any other token is the one of `gh`
+    if (app && (!mine || mine.until <= this.now())) return Response.json({ message: 'Bad credentials' }, { status: 401 });
+    const person = mine?.person ?? this.people.mona!;
+    const repoOf = (name: string) => (person.hidden.has(name) ? undefined : this.repos[name]);
+    if (url.pathname === '/user') return Response.json({ id: person.id, login: person.login, name: person.name });
+    if (url.pathname === '/user/installations') return app ? Response.json({ total_count: this.installations.length, installations: this.installations }) : Response.json({ message: 'You must authenticate with an access token authorized to a GitHub App' }, { status: 403 });
     if (url.pathname === '/graphql') {
       const repository = ({ owner, name }: Record<string, string>) => {
-        const repo = this.repos[`${owner}/${name}`];
+        const repo = repoOf(`${owner}/${name}`);
         if (!repo) throw new NotFound(`Could not resolve to a Repository with the name '${owner}/${name}'.`);
         return repositoryNode(repo);
       };
       return Response.json(run({ __typename: 'Query', repository }, parse(body.query, body.variables)));
     }
     const [, name, older, newer] = /^\/repos\/([^/]+\/[^/]+)\/compare\/(\w+)\.\.\.(\w+)$/.exec(url.pathname) ?? [];
-    const repo = this.repos[name ?? ''];
+    const repo = repoOf(name ?? '');
     if (!repo?.commits.has(older!) || !repo.commits.has(newer!)) return Response.json({ message: 'Not Found' }, { status: 404 });
     const [a, b] = [repo.log(older!), repo.log(newer!)];
     const ahead = b.filter((c) => !a.includes(c)).reverse();

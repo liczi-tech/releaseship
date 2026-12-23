@@ -1,5 +1,5 @@
 // What crosses the seam between the board and its data. Types only, plus one error class: no DOM, no network, no Node.
-// Two sources implement `Source`: src/demo/source.ts (simulated) and src/live/source.ts (the local server).
+// Two sources implement `Source`: src/demo/source.ts (simulated) and src/live/source.ts (GitHub).
 
 export type AppId = string;
 export type EnvId = string;
@@ -74,7 +74,8 @@ export interface Run {
 /** Something the source could not find out. The board shows the text, which begins with the same words for the same `what`; the rules treat it as unknown. */
 export interface Gap {
   app: AppId | null; env: EnvId | null;
-  what: 'version' | 'newest' | 'history' | 'result' | 'changes' | 'migrations' | 'blocks' | 'runs';
+  /** `access`: what the App or the person cannot reach. Its text is a whole sentence, and it has no app. */
+  what: 'version' | 'newest' | 'history' | 'result' | 'changes' | 'migrations' | 'blocks' | 'runs' | 'access';
   text: string;
 }
 export interface Abilities {
@@ -110,16 +111,19 @@ export interface ReleaseRequest {
 }
 export interface Started { runId: string | null; url: string | null }
 export type ProblemCode =
-  | 'wrong-host' | 'wrong-origin' | 'not-found' | 'not-allowed' | 'not-json' | 'too-big' | 'bad-request'
+  | 'signed-out' | 'no-board' | 'bad-config' | 'not-allowed' | 'bad-request'
   | 'unknown-app' | 'twice' | 'bad-version' | 'unknown-version' | 'not-releasable' | 'several-targets'
   | 'moved' | 'blocked' | 'not-tested' | 'unhealthy' | 'unconfirmed' | 'never-ran' | 'current' | 'busy'
-  | 'github-login' | 'github-refused' | 'github-limit' | 'github-down' | 'maybe-started' | 'offline' | 'not-built';
+  | 'github-refused' | 'github-limit' | 'github-down' | 'maybe-started' | 'offline' | 'not-built';
 export interface Problem { code: ProblemCode; text: string; app?: AppId }
 /** What `release` rejects with. `text` is a sentence a person can act on. */
 export class Refused extends Error {
   problem: Problem;
   constructor(problem: Problem) { super(problem.text); this.name = 'Refused'; this.problem = problem; }
 }
+
+/** Who is signed in. */
+export interface Viewer { id: number; login: string; name: string | null }
 
 export interface Source {
   /** null until the first read. The same reference until something changed. */
@@ -129,6 +133,13 @@ export interface Source {
   subscribe(listener: () => void): () => void;
   refresh(): void;
   release(request: ReleaseRequest): Promise<Started>;
+  /** Which board this is, in words: "harbor-shop/infra, branch trial/x". The title is only what its file claims. Missing: there is only one (demo). */
+  board?: string;
+  /** Null: nobody is signed in. After 8 hours it still says who was, because the old data stays. Missing: there is no sign-in (demo). */
+  getViewer?(): Viewer | null;
+  /** Leaves the page for GitHub. When that does not work, `getProblem` says why. */
+  signIn?(): Promise<void>;
+  signOut?(): Promise<void>;
   /** Only when `can.unblock`. */
   unblock?(app: AppId, version: Version): void;
   /** Demo only: the next deployment fails. */
