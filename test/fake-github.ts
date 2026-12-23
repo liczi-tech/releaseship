@@ -152,14 +152,17 @@ function repositoryNode(repo: FakeRepo): Node {
   /** Like `git rev-parse`: more than a branch. */
   const revision = (text: string): FakeCommit | undefined => {
     const [, ref = '', back = '0'] = /^(.*?)(?:~(\d+))?$/s.exec(text)!;
+    const described = /-\d+-g([0-9a-f]{4,40})$/.exec(ref)?.[1]; // as `git describe` writes a commit, whatever stands before it
     let commit = ref === 'HEAD' ? tip(`refs/heads/${repo.defaultBranch}`)
-      : tip(ref) ?? tip(`refs/heads/${ref}`) ?? repo.commits.get(ref) ?? repo.commits.get(repo.pulls[Number(/^refs\/pull\/(\d+)\/head$/.exec(ref)?.[1])] ?? '');
+      : tip(ref) ?? tip(`refs/heads/${ref}`) ?? repo.commits.get(ref) ?? repo.commits.get(repo.pulls[Number(/^refs\/pull\/(\d+)\/head$/.exec(ref)?.[1])] ?? '')
+        ?? (described ? [...repo.commits.values()].find((c) => c.oid.startsWith(described)) : undefined);
     for (let n = Number(back); n > 0; n--) commit = repo.commits.get(commit?.parents[0] ?? '');
     return commit;
   };
   return {
     __typename: 'Repository',
     ref: ({ qualifiedName }: { qualifiedName: string }) => { const c = tip(qualifiedName); return c ? { __typename: 'Ref', target: commitNode(repo, c) } : null; },
+    defaultBranchRef: () => { const c = tip(`refs/heads/${repo.defaultBranch}`); return c ? { __typename: 'Ref', target: commitNode(repo, c) } : null; },
     object: ({ oid, expression }: { oid?: string; expression?: string }) => {
       if (oid) { const c = repo.commits.get(oid); return c ? commitNode(repo, c) : null; }
       const colon = expression!.indexOf(':');

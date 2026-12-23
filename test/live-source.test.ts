@@ -114,7 +114,7 @@ test('live source: a failed read keeps the old snapshot and says why, until one 
   const w = page(t);
   await w.signedIn();
   const old = w.source.getSnapshot();
-  for (const [answer, expected] of [[() => new Response('', { status: 429, headers: { 'retry-after': '60' } }), 'github-limit'], [() => { throw new TypeError('ghu_must_not_leak'); }, 'github-down'], [() => Response.json({ data: 7 }), 'github-down'], [() => Response.json({ data: { repository: { object: { text: '{}' } } } }), 'bad-config']] as const) {
+  for (const [answer, expected] of [[() => new Response('', { status: 429, headers: { 'retry-after': '60' } }), 'github-limit'], [() => { throw new TypeError('ghu_must_not_leak'); }, 'github-down'], [() => Response.json({ data: 7 }), 'github-down'], [() => Response.json({ data: { repository: { ref: { target: { file: { object: { text: '{}' } } } } } } }), 'bad-config']] as const) {
     w.github.instead = answer;
     await w.pass(60_000);
     assert.deepEqual([w.source.getSnapshot() === old, code(w)], [true, expected]);
@@ -243,6 +243,20 @@ test('attack: the next person in the same tab, after a sign-out nothing is left,
   await settled();
   await w.pass(600_000);
   assert.deepEqual([w.source.getSnapshot(), w.source.getViewer!(), w.source.getProblem(), w.github.tokens.size], [null, null, { code: 'signed-out', text: 'You are signed out.' }, 0]);
+});
+
+test('attack: the next person in the same tab, a read that was going on ends with the sign-out', async (t) => {
+  const w = page(t);
+  let go = () => {};
+  const wait = new Promise<undefined>((done) => { go = () => done(undefined); });
+  w.github.instead = (what) => (what.endsWith('Versions') ? wait : undefined);
+  await w.signedIn();
+  w.tab.instead = (what) => { if (what.endsWith('/api/end')) throw new TypeError('fetch failed'); return undefined; };
+  await w.source.signOut!();
+  const asked = w.tab.asked.length;
+  go();
+  await settled();
+  assert.equal(w.tab.asked.length, asked, 'the token still works, and nobody uses it');
 });
 
 test('live source: a sign-out that GitHub did not confirm says when the token ends', async (t) => {

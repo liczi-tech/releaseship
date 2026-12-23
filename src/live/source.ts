@@ -34,8 +34,13 @@ export function createLiveSource({ login, trouble, board, fetch, now }: Options)
   const listeners = new Set<() => void>();
   const tell = () => { for (const listener of listeners) listener(); };
 
+  function drop() {
+    mine?.github.close();
+    mine = null;
+  }
   function forget(text: string) {
-    snapshot = mine = viewer = null;
+    drop();
+    snapshot = viewer = null;
     problem = out(text);
     clearTimeout(timer);
     tell();
@@ -51,12 +56,12 @@ export function createLiveSource({ login, trouble, board, fetch, now }: Options)
     const session = login.session();
     if (!session) {
       if (!viewer || problem?.code === 'signed-out') return;
-      mine = null; // the snapshot stays, with its age
+      drop(); // the snapshot stays, with its age
       problem = signedOut().problem;
       return tell();
     }
     if ('code' in board) return;
-    const my = mine ??= { github: createGitHub({ token: session.token, fetch }), cache: new Map(), access: null };
+    const my = mine ??= { github: createGitHub({ token: session.token, fetch, now }), cache: new Map(), access: null };
     [reading, again, last] = [true, false, now()];
     let found: Snapshot | Problem;
     try {
@@ -73,7 +78,7 @@ export function createLiveSource({ login, trouble, board, fetch, now }: Options)
     else {
       problem = found;
       if (found.code === 'no-board') { snapshot = null; my.cache.clear(); }
-      if (found.code === 'signed-out') { login.drop(); mine = null; }
+      if (found.code === 'signed-out') { login.drop(); drop(); }
     }
     tell();
     if (mine) plan(again ? PAUSE : EVERY);

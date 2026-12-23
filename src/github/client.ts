@@ -9,7 +9,12 @@ export interface GitHub {
   graphql(query: string, variables: Record<string, unknown>): Promise<{ data: any; errors: GraphqlError[] }>;
   /** The address comes in parts, so that a name cannot lead to another repository. */
   rest(method: string, segments: string[], query?: Record<string, string>, body?: unknown): Promise<any>;
+  /** After a sign-out: what still waits for its turn is not sent any more. */
+  close(): void;
 }
+
+/** Without the marks that turn the direction of a line: with one in the title of a commit, its id and its author would be shown backwards. */
+export const readJson = (text: string): any => JSON.parse(text, (_, v) => (typeof v === 'string' ? v.replace(/[\u202a-\u202e\u2066-\u2069]/g, '') : v));
 
 const refused = (code: ProblemCode, text: string) => new Refused({ code, text });
 export const signedOut = () => refused('signed-out', 'Your sign-in has ended. Sign in again.');
@@ -20,21 +25,25 @@ function addressOf(segments: string[], query?: Record<string, string>): string {
   return `/${segments.map(encodeURIComponent).join('/')}${query ? `?${new URLSearchParams(query)}` : ''}`;
 }
 
-function limited(headers: Headers): Refused {
-  const wait = headers.get('retry-after');
-  const end = new Date(wait === null ? Number(headers.get('x-ratelimit-reset') ?? NaN) * 1000 : Date.now() + Number(wait) * 1000);
-  const when = Number.isNaN(end.getTime()) ? 'later' : `after ${end.toISOString().slice(11, 16)} UTC`;
-  return refused('github-limit', `GitHub answers no more requests for now. Try again ${when}.`);
-}
+const isLimit = ({ status, headers }: Response) => (status === 403 || status === 429) && (headers.has('retry-after') || headers.get('x-ratelimit-remaining') === '0');
 
-function failure({ status, headers }: Response): Refused {
-  if ((status === 403 || status === 429) && (headers.has('retry-after') || headers.get('x-ratelimit-remaining') === '0')) return limited(headers);
+function failure({ status }: Response): Refused {
   if (status === 401 || status === 403 || status === 404) return refused('github-refused', 'GitHub does not show this to your account, or it does not exist. Check the names in the configuration.');
   return down();
 }
 
-export function createGitHub({ token, fetch }: { token: string; fetch: typeof globalThis.fetch }): GitHub {
+export function createGitHub({ token, fetch, now = Date.now }: { token: string; fetch: typeof globalThis.fetch; now?: () => number }): GitHub {
   let over = false;
+  /** Asking on while GitHub says stop makes it longer. */
+  let limit: { until: number; error: Refused } | null = null;
+  function limited(headers: Headers): Refused {
+    const wait = headers.get('retry-after');
+    const end = new Date(wait === null ? Number(headers.get('x-ratelimit-reset') ?? NaN) * 1000 : now() + Number(wait) * 1000);
+    const known = !Number.isNaN(end.getTime());
+    const when = known ? `after ${end.toISOString().slice(11, 16)} UTC` : 'later';
+    limit = { until: known ? end.getTime() : now() + 60_000, error: refused('github-limit', `GitHub answers no more requests for now. Try again ${when}.`) };
+    return limit.error;
+  }
   let checking: Promise<boolean> | null = null;
   const send = (method: string, path: string, body?: unknown) => fetch(API + path, {
     method,
@@ -45,19 +54,22 @@ export function createGitHub({ token, fetch }: { token: string; fetch: typeof gl
     signal: AbortSignal.timeout(20_000),
   });
   /** GitHub also says 401 when the App lacks a permission. So ask for what every sign-in may see. */
-  const isOver = () => checking ??= send('GET', '/user').then((answer) => (over = answer.status === 401), () => false).finally(() => { checking = null; });
+  const isOver = () => checking ??= send('GET', '/user').then((answer) => (over ||= answer.status === 401), () => false).finally(() => { checking = null; });
   async function ask(method: string, path: string, body?: unknown): Promise<{ content: any; headers: Headers }> {
     if (over) throw signedOut();
+    if (limit && now() < limit.until) throw limit.error;
     try {
       const answer = await send(method, path, body);
       if (answer.status === 401 && await isOver()) throw signedOut();
+      if (isLimit(answer)) throw limited(answer.headers);
       if (!answer.ok) throw failure(answer);
-      return { content: answer.status === 204 ? null : await answer.json(), headers: answer.headers };
+      return { content: answer.status === 204 ? null : readJson(await answer.text()), headers: answer.headers };
     } catch (e) {
       throw e instanceof Refused ? e : down(); // the message of any other error could quote the request
     }
   }
   return {
+    close: () => { over = true; },
     rest: async (method, segments, query, body) => (await ask(method, addressOf(segments, query), body)).content,
     async graphql(query, variables) {
       const { content, headers } = await ask('POST', '/graphql', { query, variables });

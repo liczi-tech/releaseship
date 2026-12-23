@@ -234,6 +234,24 @@ test('sign out: the request survives the end of the page', async () => {
   assert.equal(init?.keepalive, true);
 });
 
+test('attack: the next person in the same tab, a page that came back from the memory of the browser signs out and says why', async () => {
+  const { tab, github } = world();
+  const t = tab(WHERE);
+  await t.arrive();
+  const written: string[] = [];
+  const { setItem, removeItem } = t.storage;
+  t.storage.setItem = (key, value) => { written.push(`${key}=${value}`); setItem(key, value); };
+  t.storage.removeItem = (key) => { written.push(`-${key}`); removeItem(key); };
+  t.signIn.cameBack();
+  // Its storage can be an old copy without the session. Removing what is not there would not reach the real one, so it is written first.
+  assert.deepEqual(written.slice(0, 2), ['session=', '-session']);
+  await new Promise((done) => setTimeout(done, 20));
+  assert.equal(github.tokens.size, 0);
+  assert.equal(await t.open(), 'back');
+  assert.deepEqual([t.address(), [...t.stored]], [WHERE, []]);
+  assert.equal(await t.open(), null, 'said once');
+});
+
 test('after 8 hours nobody is signed in, and the token leaves the storage', async () => {
   const { tab, clock } = world();
   const t = tab();
@@ -267,6 +285,6 @@ test('attack: the refresh token gets into the page', async () => {
 });
 
 test('every trouble has a sentence of ours that says what to do', () => {
-  assert.deepEqual(Object.keys(TROUBLE).sort(), ['app', 'busy', 'callback', 'cancelled', 'failed', 'not-set-up', 'start-again']);
+  assert.deepEqual(Object.keys(TROUBLE).sort(), ['app', 'back', 'busy', 'callback', 'cancelled', 'failed', 'not-set-up', 'start-again']);
   for (const text of Object.values(TROUBLE)) assert.match(text, /^[A-Z].*\.$/);
 });

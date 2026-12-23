@@ -174,7 +174,7 @@ test('attack: the next person in the same tab comes back past GitHub', async ({ 
     await expect(page.getByRole('banner')).toContainText('Signed in as hubert');
     expect(await everything(page)).not.toMatch(/mona|Harbor Shop|Checkout/i);
     await back(page, 2);
-    await expect(title(page)).toHaveText('ReleaseShip');
+    await expect(main(page)).toContainText('the browser brought back an old page');
     expect(await everything(page)).not.toMatch(/mona|Harbor Shop|Checkout/i);
   });
 });
@@ -197,10 +197,44 @@ test('attack: the next person in the same tab goes back to a page from before th
     const asked = shop.github.seen.length;
     // The browser brings the page back with the storage it had then: the token is in it again.
     await back(page, 2);
-    await expect(signInButton(page)).toBeVisible();
+    await expect(main(page)).toContainText('the browser brought back an old page');
     expect(await everything(page)).not.toMatch(/mona|must_not_leak|Harbor Shop|Checkout/i);
     await expect.poll(() => shop.github.seen.slice(asked)).toEqual(['DELETE /applications/Iv23harborshop/token']); // nothing was read, and the token is ended after all
     expect(shop.github.tokens.size).toBe(0);
+  });
+});
+
+test('attack: the next person in the same tab, somebody goes back to before the sign-in and is out for good', async ({ playwright }) => {
+  await withMemory(playwright, async (page, shop) => {
+    await page.goto(shop.board);
+    await mark(page);
+    await signIn(page);
+    await expect(row(page, 'Checkout')).toBeVisible();
+    await back(page, 2); // this page never knew the session
+    await expect(main(page)).toContainText('the browser brought back an old page');
+    await elsewhere(page);
+    await page.getByRole('link').click();
+    await expect(signInButton(page)).toBeVisible();
+    expect(await everything(page)).not.toMatch(/mona|must_not_leak|Checkout/i);
+  });
+});
+
+test('attack: the next person in the same tab goes back while a sign-in was finishing', async ({ playwright }) => {
+  await withMemory(playwright, async (page, shop) => {
+    let go = () => {};
+    const wait = new Promise<undefined>((done) => { go = () => done(undefined); });
+    shop.github.instead = (what) => (what === 'GET /user' ? wait : undefined);
+    await page.goto(shop.board);
+    await signInButton(page).click();
+    await page.getByRole('link', { name: 'mona' }).click();
+    await expect.poll(() => shop.github.seen).toContain('GET /user');
+    await mark(page);
+    await elsewhere(page);
+    await back(page, 1);
+    go();
+    await expect(main(page)).toContainText('the browser brought back an old page');
+    expect(await everything(page)).not.toMatch(/mona|must_not_leak/i);
+    await expect.poll(() => shop.github.tokens.size).toBe(0);
   });
 });
 
@@ -212,8 +246,8 @@ test('attack: a hostile page frames or opens us', async ({ page, shop }) => {
   // No script but our own, in the built page and in the browser.
   const built = new URL('../../dist/app/', import.meta.url);
   for (const name of (await readdir(built)).filter((n) => n.endsWith('.html'))) {
-    const scripts = (await readFile(new URL(name, built), 'utf8')).match(/<script[^>]*>[^<]*/g)!;
-    expect(scripts.length).toBeGreaterThan(0);
+    const scripts = (await readFile(new URL(name, built), 'utf8')).match(/<script[^>]*>[^<]*/g) ?? [];
+    expect(scripts.length).toBe(name === '404.html' ? 0 : 2);
     for (const script of scripts) expect(script).toMatch(/^<script (type="module" crossorigin )?src="\.\/[^":]+">$/);
   }
   expect(await page.evaluate(() => [...document.scripts].map((s) => new URL(s.src).origin))).toEqual([shop.origin, shop.origin]);

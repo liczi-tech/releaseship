@@ -76,7 +76,7 @@ test('fake GitHub: an expression finds more than branches, also what a stranger 
     const answer = await github.fetch('https://api.github.com/graphql', { method: 'POST', body: JSON.stringify({ query, variables: { e: expression } }) });
     return (await answer.json()).data.repository.object?.text;
   };
-  for (const [ref, expected] of [['HEAD', 'main'], ['HEAD~1', 'first'], ['refs/heads/trial/x', 'trial'], ['trial/x', 'trial'], [main, 'main'], ['refs/pull/7/head', 'stranger'], [repo.pulls[7]!, 'stranger'], ['refs/heads/fork', undefined], [`refs/heads/${main}`, undefined]] as const) {
+  for (const [ref, expected] of [['HEAD', 'main'], ['HEAD~1', 'first'], ['refs/heads/trial/x', 'trial'], ['trial/x', 'trial'], [main, 'main'], ['refs/pull/7/head', 'stranger'], [repo.pulls[7]!, 'stranger'], [`refs/heads/any-1-g${repo.pulls[7]!.slice(0, 7)}`, 'stranger'], ['refs/heads/fork', undefined], [`refs/heads/${main}`, undefined]] as const) {
     assert.equal(await text(`${ref}:a`), expected, ref);
   }
 });

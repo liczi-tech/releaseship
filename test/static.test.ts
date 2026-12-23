@@ -61,6 +61,7 @@ test('attack: a hostile page frames or opens us, or a script gets in: the header
   X-Content-Type-Options: nosniff
 `);
   assert.deepEqual(JSON.parse(await read('public/_routes.json')), { version: 1, include: ['/api/*'], exclude: [] }, 'the function never sees the address of the page');
+  assert.match(await read('public/404.html'), /^<!doctype html>[^]*<a href="\/">/, 'without it, Cloudflare answers every address with the page');
 });
 
 test('what runs at Cloudflare or in the page uses nothing of Node and writes no log', async () => {

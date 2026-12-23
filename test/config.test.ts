@@ -131,6 +131,40 @@ test('attack: a link to a hostile board, whose file names workflows and reposito
   assert.deepEqual(found((c) => { while (c.environments.length < 6) c.environments.unshift({ id: `e${c.environments.length}`, name: 'E' }); }), ['environments has 6 entries. At most 5 are allowed.']);
 });
 
+test('attack: a link to a hostile board, whose file would use up what GitHub allows a person in an hour', () => {
+  const found = (change: (c: BoardConfig) => void) => {
+    const c = structuredClone(config);
+    c.targets = { cluster: c.targets.cluster! };
+    for (const a of c.apps) if (a.target !== 'cluster') a.target = null;
+    change(c);
+    return validateFoundConfig(c, 'harbor-shop/infra');
+  };
+  const many = (n: number) => Array.from({ length: n }, (_, i) => `p${i}`);
+  assert.deepEqual(found((c) => { Object.assign(c.apps[0]!, { paths: many(15), migrations: many(5) }); }), []);
+  assert.deepEqual(found((c) => { Object.assign(c.apps[0]!, { paths: many(15), migrations: many(6) }); }), ['apps[0] has 21 paths and migrations. At most 20 are allowed.']);
+  assert.deepEqual(found((c) => { c.apps = many(11).map((id) => ({ ...c.apps[0]!, id, paths: many(20), migrations: undefined })); }), ['The apps have 220 paths and migrations together. At most 200 are allowed.']);
+});
+
+test('attack: a link to a hostile board, whose file has other types than it should', () => {
+  const found = (change: (c: any) => void) => {
+    const c = structuredClone(config) as any;
+    c.targets = { cluster: c.targets.cluster };
+    for (const a of c.apps) if (a.target !== 'cluster') a.target = null;
+    change(c);
+    return [validateConfig(c), validateFoundConfig(c, 'harbor-shop/infra')];
+  };
+  for (const [name, change] of Object.entries<(c: any) => void>({
+    'a target in a list finds no blocked versions': (c) => { c.apps.find((a: any) => a.target).target = ['cluster']; },
+    'the repository of a version': (c) => { c.apps[0].versions.test.repo = ['harbor-shop/infra']; },
+    'the repository of an app': (c) => { c.apps[0].repo = ['harbor-shop/infra']; },
+    'the repository of a target': (c) => { c.targets.cluster.repo = ['harbor-shop/infra']; },
+    'something that has no text': (c) => { c.apps[0].repo = { toString: 1 }; },
+  })) for (const errors of found(change)) assert.ok(errors.length > 0, name);
+  for (const id of ['toString', 'constructor']) assert.ok(found((c) => { c.environments.push({ id, name: 'x' }); c.apps.push(null); })[1]!.length > 0, id);
+  // Half a character: it would break the address of the app, and with it the whole page.
+  for (const id of ['\ud800', '__proto__', 'a/b']) assert.ok(found((c) => { Object.assign(c.apps[0], { id, target: null }); })[1]!.some((e) => e.startsWith('apps[0]: the id may only have')), id);
+});
+
 test('a found file cannot break the page: names are text, and anything else is an error', () => {
   const c = structuredClone(config) as any;
   c.apps[0].name = { toString: 'x' };

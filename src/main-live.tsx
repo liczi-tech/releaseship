@@ -14,11 +14,14 @@ const now = () => Date.now();
 const login = createSignIn({ storage: storage(), location, history, fetch, now });
 const root = createRoot(document.getElementById('root')!);
 
-// Back can bring this page out of the browser's memory, for the next person at this computer. So it is empty when it goes
-// there. When it returns, its storage can be an old one too, from before somebody signed out: nobody stays signed in.
-addEventListener('pagehide', () => root.unmount());
-addEventListener('pageshow', (e) => { if (e.persisted) { void login.end(); location.reload(); } });
-
 // Before anything is drawn: this takes the code of a sign-in out of the address.
-const trouble = await login.finish();
-root.render(<Board source={createLiveSource({ login, trouble, board: boardFrom(location.search), fetch, now })} />);
+const finishing = login.finish();
+
+// Back can bring this page out of the browser's memory, for the next person at this computer. So it is empty when it goes
+// there, and when it returns nobody stays signed in, not even by a sign-in that was still finishing.
+let left = false;
+addEventListener('pagehide', () => { left = true; root.unmount(); });
+addEventListener('pageshow', (e) => { if (e.persisted) void finishing.finally(() => { login.cameBack(); location.reload(); }); });
+
+const trouble = await finishing;
+if (!left) root.render(<Board source={createLiveSource({ login, trouble, board: boardFrom(location.search), fetch, now })} />);

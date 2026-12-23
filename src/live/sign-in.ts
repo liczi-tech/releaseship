@@ -15,6 +15,7 @@ export const TROUBLE = {
   app: 'GitHub does not accept the App of this page. Whoever runs the page has to check its client id and its client secret.',
   busy: 'GitHub takes no more sign-ins for now. Try again in a few minutes.',
   failed: 'The sign-in did not work. Try again. If it fails again, check that your browser may keep data for this page.',
+  back: 'You are signed out here, because the browser brought back an old page. A sign-in from before ends by itself after 8 hours at most.',
   'not-set-up': 'Nobody can sign in here yet. Whoever runs the page has to add the settings of its GitHub App.',
 };
 export type Trouble = keyof typeof TROUBLE;
@@ -34,7 +35,7 @@ const random = () => base64url(crypto.getRandomValues(new Uint8Array(32)));
 const isViewer = (v: unknown): v is Viewer => isObject(v) && typeof v.id === 'number' && typeof v.login === 'string';
 
 export function createSignIn({ storage, location, history, fetch, now }: Tab) {
-  function stored(key: 'sign-in' | 'session'): unknown {
+  function stored(key: 'sign-in' | 'session' | 'came-back'): unknown {
     try { return JSON.parse(storage.getItem(key) ?? 'null'); } catch { return null; }
   }
   /** Asks our own function. Whatever goes wrong is an empty answer. */
@@ -54,6 +55,16 @@ export function createSignIn({ storage, location, history, fetch, now }: Tab) {
     if (isObject(found) && typeof found.token === 'string' && typeof found.until === 'number' && isViewer(found.viewer) && found.until > now()) return found as Session;
     storage.removeItem('session');
     return null;
+  }
+
+  /** Signs out here at once, then ends the token. Whether nothing is left alive at GitHub. */
+  async function end(): Promise<boolean> {
+    const mine = session();
+    // After `cameBack` the storage can be an old copy. Removing what is not in it would not reach the real one, so it is written first.
+    try { storage.setItem('session', ''); } catch { /* nothing can be kept here, so nothing is */ }
+    storage.removeItem('session');
+    storage.removeItem('sign-in');
+    return mine ? endToken(mine.token) : true;
   }
 
   return {
@@ -79,8 +90,10 @@ export function createSignIn({ storage, location, history, fetch, now }: Tab) {
 
     /** Before anything is drawn or asked. Finishes a sign-in when the browser comes back from GitHub. Null: nothing went wrong. */
     async finish(): Promise<Trouble | null> {
+      const cameBack = stored('came-back') === true;
+      storage.removeItem('came-back');
       const asked = new URLSearchParams(location.search);
-      if (!['code', 'state', 'error'].some((name) => asked.has(name))) return null;
+      if (!['code', 'state', 'error'].some((name) => asked.has(name))) return cameBack ? 'back' : null;
       const attempt = stored('sign-in') as Attempt | null;
       storage.removeItem('sign-in'); // it works once
       history.replaceState(null, '', `/${attempt?.back ?? ''}`); // before everything else, so that the code is nowhere to be seen
@@ -109,12 +122,15 @@ export function createSignIn({ storage, location, history, fetch, now }: Tab) {
       return null;
     },
 
-    /** Signs out here at once, then ends the token. Whether nothing is left alive at GitHub. */
-    async end(): Promise<boolean> {
-      const mine = session();
-      storage.removeItem('session');
-      storage.removeItem('sign-in');
-      return mine ? endToken(mine.token) : true;
+    end,
+
+    /**
+     * The browser brought this page back from its memory, with the storage of that time. The token of somebody who signed
+     * out since can be in it, and one from after that time is missing. So nobody stays signed in, and the next load says why.
+     */
+    cameBack() {
+      void end();
+      try { storage.setItem('came-back', 'true'); } catch { /* then without the reason */ }
     },
 
     /** GitHub does not accept the token any more. */

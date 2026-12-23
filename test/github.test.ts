@@ -52,6 +52,50 @@ test('limits: the text says when they end', async (t) => {
   assert.deepEqual(await problem(says(429, { 'retry-after': 'soon' })), { code: 'github-limit', text: 'GitHub answers no more requests for now. Try again later.' });
 });
 
+test('limits: nothing more is sent until the limit is over', async () => {
+  let now = 0;
+  let answer = says(429, { 'retry-after': '120' });
+  let sent = 0;
+  const github = createGitHub({ token: TOKEN, fetch: async () => { sent++; return answer(); }, now: () => now });
+  const code = () => github.rest('GET', ['x']).then(() => 'fine', (e: Refused) => e.problem.code);
+  assert.deepEqual([await code(), await code(), sent], ['github-limit', 'github-limit', 1]);
+  now = 119_999;
+  assert.deepEqual([await code(), sent], ['github-limit', 1]);
+  now = 120_000;
+  answer = () => Response.json({});
+  assert.deepEqual([await code(), sent], ['fine', 2]);
+  for (const [n, wait] of ['soon', '1e20'].entries()) {
+    answer = says(429, { 'retry-after': wait });
+    assert.deepEqual([await code(), await code(), sent], ['github-limit', 'github-limit', 3 + n], `also when it says ${wait}`);
+    now += 60_000;
+  }
+});
+
+test('a client that is closed sends nothing any more', async () => {
+  const { github, sent } = client(() => Response.json({}));
+  await github.rest('GET', ['x']);
+  github.close();
+  await assert.rejects(github.rest('GET', ['x']), (e) => e instanceof Refused && e.problem.code === 'signed-out');
+  assert.equal(sent.length, 1);
+
+  // A question that was still open does not open it again.
+  let go = (_: Response) => {};
+  const asked: string[] = [];
+  const late = createGitHub({ token: TOKEN, fetch: (url) => { asked.push(String(url)); return String(url).endsWith('/user') ? new Promise((done) => { go = done; }) : Promise.resolve(says(401)()); } });
+  const open = late.rest('GET', ['x']).catch(() => {});
+  while (asked.length < 2) await new Promise((done) => setImmediate(done));
+  late.close();
+  go(Response.json({ id: 1 }));
+  await open;
+  await assert.rejects(late.rest('GET', ['x']), (e) => e instanceof Refused && e.problem.code === 'signed-out');
+  assert.equal(asked.length, 2);
+});
+
+test('attack: a script written into text, a mark that turns the direction of a line does not get into the page', async () => {
+  const { github } = client(() => new Response('{"title":"Fix a typo \u202e","by":"\\u2066ida","n":[1,null]}'));
+  assert.deepEqual(await github.rest('GET', ['x']), { title: 'Fix a typo ', by: 'ida', n: [1, null] });
+});
+
 test('GraphQL: partial data is kept, with the type and the path of each error and nothing else', async () => {
   const recorded = readFileSync(new URL('./fixtures/partial.json', import.meta.url), 'utf8');
   const { github, sent } = client(() => new Response(recorded));
