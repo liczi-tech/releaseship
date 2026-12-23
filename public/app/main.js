@@ -7,7 +7,7 @@ const appById = (id) => config.apps.find((a) => a.id === id);
 const envName = (id) => config.environments.find((e) => e.id === id).name;
 
 const state = structuredClone(demo);
-const view = { tab: 'board', app: null, filter: 'all', open: null, run: null, runOf: null, result: null, fail: false, say: '' };
+const view = { tab: 'board', app: null, openedBy: null, filter: 'all', open: null, run: null, runOf: null, result: null, fail: false, say: '' };
 let draft = state.config.map((c) => ({ ...c, kind: 'config', on: !c.hold }));
 
 // ---- small DOM helper: text always goes in as text, never as HTML
@@ -96,7 +96,7 @@ function boardRow({ app, status }) {
   const detail = `changes-${app.id}`;
   const list = changes !== null && changes.length > 0;
   const row = h('tr', { class: `row ${status.kind}${inDraft(app.id) ? ' picked' : ''}` },
-    h('th', { scope: 'row' }, h('a', { class: 'app-link', href: `#/apps/${encodeURIComponent(app.id)}`, 'data-key': `app-${app.id}` }, app.name), status.kind === 'direct' ? h('span', { class: 'note' }, `No test environment, goes straight to ${last.name}`) : null),
+    h('th', { scope: 'row' }, appLink(app, `app-${app.id}`), status.kind === 'direct' ? h('span', { class: 'note' }, `No test environment, goes straight to ${last.name}`) : null),
     config.environments.map((env) => versionCell(app, env)),
     h('td', { 'data-label': 'To ship', class: 'diff' },
       status.kind === 'blocked' ? h('span', { class: 'blocked-text' }, label) : null,
@@ -149,7 +149,7 @@ function appPage(app) {
   const next = change || status.canAdd ? nextOf(app, status) : null;
   return h('section', { class: 'card app', 'aria-labelledby': 'app-title' },
     h('div', { class: 'card-head' },
-      h('a', { class: 'btn ghost back-link', href: '#/', 'data-key': 'back' }, 'All apps'),
+      h('a', { class: 'btn ghost back-link', href: '#/', 'data-key': 'back' }, view.tab === 'history' ? 'All releases' : 'All apps'),
       h('h2', { id: 'app-title', tabindex: '-1' }, app.name),
       h('span', { class: 'quiet repo' }, app.paths ? `${app.repo}: ${app.paths.join(', ')}` : app.repo),
       status.canAdd ? addButton(app, status) : null),
@@ -166,10 +166,12 @@ function appPage(app) {
 // ---- release panel
 const STATUS = { waiting: 'Waiting', running: 'Shipping', done: 'Shipped', failed: 'Failed', 'not-started': 'Not started' };
 
-function itemText(item) {
+const appLink = (app, key) => h('a', { class: 'app-link', href: `#/apps/${encodeURIComponent(app.id)}`, 'data-key': key }, app.name);
+
+function itemText(item, name = appById(item.app).name) {
   return item.kind === 'config'
-    ? [h('strong', null, appById(item.app).name), h('span', { class: 'what' }, `${item.title} (${item.ref})`)]
-    : [h('strong', null, appById(item.app).name), h('span', { class: 'what' }, h('code', null, item.from), ' to ', h('code', null, item.to))];
+    ? [h('strong', null, name), h('span', { class: 'what' }, `${item.title} (${item.ref})`)]
+    : [h('strong', null, name), h('span', { class: 'what' }, h('code', null, item.from), ' to ', h('code', null, item.to))];
 }
 
 function draftItem(item) {
@@ -177,12 +179,12 @@ function draftItem(item) {
     h('input', { type: 'checkbox', 'data-key': `on-${item.key}`, checked: item.on, onchange: (e) => { item.on = e.target.checked; render(); } }),
     h('span', { class: 'item' }, itemText(item), item.hold ? h('span', { class: 'hold' }, item.hold) : null)));
 }
-const runItem = (item) => h('li', { class: `is-${item.status}` }, h('span', { class: 'item' }, itemText(item)), h('span', { class: 'state' }, STATUS[item.status]));
+const runItem = (item, name) => h('li', { class: `is-${item.status}` }, h('span', { class: 'item' }, itemText(item, name)), h('span', { class: 'state' }, STATUS[item.status]));
 
 function lanesView(lanes, renderItem) {
   return lanes.map((lane) => lane.type === 'tag'
-    ? h('div', { class: 'lane' }, h('h3', null, 'On its own, by tag'), h('ul', { class: 'items' }, lane.steps[0].items.map(renderItem)))
-    : h('ol', { class: 'lane steps' }, lane.steps.map((s) => h('li', { class: 'step' }, h('h3', null, `Step ${s.step}`), h('ul', { class: 'items' }, s.items.map(renderItem))))));
+    ? h('div', { class: 'lane' }, h('h3', null, 'On its own, by tag'), h('ul', { class: 'items' }, lane.steps[0].items.map((i) => renderItem(i))))
+    : h('ol', { class: 'lane steps' }, lane.steps.map((s) => h('li', { class: 'step' }, h('h3', null, `Step ${s.step}`), h('ul', { class: 'items' }, s.items.map((i) => renderItem(i)))))));
 }
 
 function panel() {
@@ -281,7 +283,7 @@ function history() {
         h('strong', null, e.rollbackOf ? `Release ${e.id}, rollback of ${e.rollbackOf}` : `Release ${e.id}`),
         h('span', { class: `state is-${e.status}` }, e.status === 'done' ? 'Shipped' : 'Stopped'),
         h('span', { class: 'quiet' }, `${e.by}, ${ago(e.ago)}`)),
-      h('ul', { class: 'items' }, e.items.map(runItem)),
+      h('ul', { class: 'items' }, e.items.map((i) => runItem(i, appLink(appById(i.app), `log-${e.id}-${i.key ?? i.app}`)))),
       canRollBack(e) ? h('button', { class: 'btn ghost', 'data-key': `back-${e.id}`, disabled: busy(), onclick: () => startRollback(e) }, `Roll back release ${e.id}`) : null))),
     h('p', { class: 'quiet pad' }, 'A rollback puts the previous versions back. Configuration changes and database migrations stay.'));
 }
@@ -305,11 +307,11 @@ function route() {
   const id = /^#\/apps\/(.+)$/.exec(location.hash)?.[1];
   const from = view.app;
   view.app = id ? appById(decodeURIComponent(id)) ?? null : null;
-  if (view.app) view.tab = 'board';
+  if (view.app && !from) view.openedBy = document.activeElement?.getAttribute('data-key');
   document.title = view.app ? `${view.app.name}, ReleaseShip demo` : 'ReleaseShip demo';
   render();
   if (view.app && view.app !== from) { scrollTo(0, 0); document.getElementById('app-title').focus(); }
-  else if (from && !view.app) document.querySelector(`[data-key="${CSS.escape(`app-${from.id}`)}"]`)?.focus();
+  else if (from && !view.app && view.openedBy) document.querySelector(`[data-key="${CSS.escape(view.openedBy)}"]`)?.focus();
 }
 
 document.getElementById('fail').addEventListener('change', (e) => { view.fail = e.target.checked; });
