@@ -12,10 +12,10 @@ The hosted version, with a sign-in through a GitHub App, comes later and reuses 
 
 ## Where it stands
 
-- **Works:** a clickable demo on invented data, the rules behind it with 18 tests, the configuration format.
+- **Works:** the board in React, as a demo on invented data and as a live page that reads GitHub through a local server.
 - **Tried, outside this repository:** the workflow that releases, and Argo CD reporting results to GitHub.
-- **Missing:** anything that reads GitHub or starts the workflow.
-- **Next:** task 01.
+- **Missing:** starting the workflow.
+- **Next:** task 04, and step A of the owner.
 
 ## Milestones
 

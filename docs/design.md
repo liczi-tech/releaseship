@@ -74,6 +74,11 @@ What that takes is in [requirements.md](requirements.md).
 The list lives in the page. It is not shared with other people, and the demo loses it on reload.
 Every version is checked again on approval; one that is no longer allowed drops out.
 
+If no answer comes back, the start may have gone through. Its apps are then held: the board does not send them again
+until a later read shows the run or its deployment. A read that shows neither counts when it is at least two minutes
+younger than the start, because GitHub may show a run late. A person can end the hold earlier, or roll back at once,
+by confirming that both starts may run. The hold lives in the page, so a reload forgets it.
+
 Deploying starts a workflow that writes one version into one file, the app's production Kustomization.
 Argo CD syncs that app. The mode follows from the order of releases, as in
 [Octopus Deploy](https://octopus.com/docs/deployments/patterns/rollbacks): newer is a deployment, older a
@@ -103,7 +108,8 @@ and read badly. The matrix answers "what runs where" faster.
 ## Rollback
 
 - **What you can go back to:** versions that ran on production. A release that was skipped there never
-  proved itself, so it is not offered.
+  proved itself, so it is not offered. One that production has left stays on offer after a failed rollback to it; if
+  no result shows that it ran well, the board says so.
 - **It is the same write:** the older version goes into the file, so Git keeps saying what runs.
 - **After a failure** the old version usually still runs while Git asks for the new one. Going back means
   correcting Git. The live board cannot know which version still runs, and says so.
