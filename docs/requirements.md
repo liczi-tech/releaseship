@@ -34,6 +34,7 @@ The board starts it with `workflow_dispatch` and these inputs. The names are the
 | --- | --- |
 | `several` | `app@version, app@version`, in order. The board always sends versions, so what was approved goes out even if test moved on |
 | `in_order` | each app waits until the one before runs |
+| `seen` | `app@version` for every app of the list: what production ran when the person looked. If it runs another version at the click, refuse the whole list, unless it already runs the version asked for. Empty when a person starts it in GitHub |
 | `block` | a reason; the version production leaves is refused from then on |
 | `app`, `action`, `version` | for a person in GitHub: one app from a list, "what test runs" / "the previous version" / "this version" |
 | `dry_run` | show the plan and stop |

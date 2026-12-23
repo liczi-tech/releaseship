@@ -134,7 +134,7 @@ rollback, the same version a redeployment.
 ### Two people at the same moment
 
 There is no server that both have in common. What they share is Git, and only the workflow writes there. So the page
-makes a clash unlikely, and the workflow refuses it, except in one narrow case.
+makes a clash unlikely, and the workflow refuses it.
 
 **Right before a start the page reads again:** the file of the board, the versions and results, the blocked
 versions, and the last runs of the workflow. It refuses if production changed since the person looked, if the app is
@@ -149,11 +149,13 @@ file is another one by the time it writes, at every attempt to push
 | --- | --- |
 | both before the first one wrote | one writes. For the other, production changed since its start: refused, whatever version it had |
 | the same version, the second after the first one wrote | the version is already there. The run reports the result and writes nothing |
-| **another version, the second after the first one wrote** | **both go out, and the later one stays.** Only possible if the first wrote between the read and the start of the second. Git shows both, with names |
+| another version, the second after the first one wrote | production no longer runs what the second person saw (`seen`): refused |
 | a rollback while a release runs | allowed on purpose (decision 22) |
 
-A `concurrency` group does not help (decision 34). The third line closes only if the board also sends which version
-the person saw and the workflow compares it. That is one more input in every workflow, and a question for the owner.
+A `concurrency` group does not help (decision 34). The third line needs the input `seen`: the
+board sends which version of each app the person saw on production, and the workflow refuses the list if production
+runs another one at the start. Without it both would go out, and the later one would stay. That is still so for two
+people who start the workflow by hand in GitHub and leave `seen` empty.
 
 ## What we took from Octopus Deploy
 

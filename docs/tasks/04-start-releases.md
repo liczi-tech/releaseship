@@ -65,12 +65,14 @@ X-GitHub-Api-Version: 2026-03-10
 
 { "ref": "<target.branch or main>",
   "inputs": { "app": "<first app of the list>", "several": "checkout@<40 hex>, catalog@<40 hex>",
-              "in_order": "true", "block": "", "dry_run": "false" } }
+              "in_order": "true", "seen": "checkout@<40 hex>, catalog@<40 hex>", "block": "", "dry_run": "false" } }
 ```
 
 - Always the full version from the fresh read, never the text of the request. All inputs are strings.
 - `app` is a required choice in the workflow, so a listed one must be sent. It is ignored when `several` is set.
 - `in_order` is `"true"` only with more than one item.
+- `seen` is `from` of every item, in the order of the list: what the person saw, never what the fresh read found. If
+  the two differ, check 6 has refused already.
 - The answer is **200 with `workflow_run_id`, `run_url`, `html_url`**
   ([documentation](https://docs.github.com/en/rest/actions/workflows#create-a-workflow-dispatch-event)). In API
   version `2022-11-28` that needs `"return_run_details": true` in the body, and without it the answer is an empty

@@ -27,7 +27,7 @@ A release board can put code on production. These rules are fixed before it is w
 | A link opens a board made by a stranger | its file can only name workflows of its own repository and repositories of the same owner, and the page shows whose it is |
 | The next person at the same computer | signing out clears the page, the memory and the storage, and ends the token |
 | The board shows one version and ships another | the request carries exact versions; the page and the workflow check them again |
-| Two people start the same app | the workflow refuses what changed since the start. One narrow case remains ([design](docs/design.md#two-people-at-the-same-moment)) |
+| Two people start the same app | the workflow refuses what changed since the person looked ([design](docs/design.md#two-people-at-the-same-moment)) |
 | Nobody knows who shipped | the workflow run belongs to the person, and the release commit names them |
 | Text from commits runs as code in the page | everything is inserted as text, and the browser refuses anything else |
 

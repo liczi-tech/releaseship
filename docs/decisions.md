@@ -133,8 +133,9 @@ follows from them and stands unless the owner changes it.
     every tab shares and which stays; a cookie, which GitHub would never see.
 34. **Two people at the same moment are the workflow's job** (04). Nobody else has a common memory: only Git knows
     what production should run. The page reads everything again right before a start, which usually leaves about a
-    second. The workflow refuses when production changed since the start. One narrow case remains
-    ([design](design.md#two-people-at-the-same-moment)). No `concurrency` group: GitHub
+    second. The workflow refuses when production changed since the start, and, with the input `seen`, when it
+    changed since the person looked ([design](design.md#two-people-at-the-same-moment)). The owner chose the extra
+    input on 23 December 2026, while only one workflow had to change. No `concurrency` group: GitHub
     [cancels a waiting run](https://docs.github.com/en/actions/how-tos/write-workflows/choose-when-workflows-run/control-workflow-concurrency)
     when the next one comes, and with a longer queue a rollback would wait behind the release it should undo.
     *Rejected:* a lock of our own, which needs a server.
