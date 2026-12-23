@@ -211,17 +211,17 @@ test.describe('what is not known', () => {
 
   test('a problem: its text above the page, how old the data is, and the old data stays', async ({ page }) => {
     await dashboard(page, 'old');
-    await page.evaluate(() => window.script.problem({ code: 'offline', text: 'The local server does not answer. Start it again.' }));
+    await page.evaluate(() => window.script.problem({ code: 'offline', text: 'You are offline. Check your connection.' }));
     for (const address of ['#/', '#/deployments', '#/apps/checkout']) {
       await page.evaluate((to) => { location.hash = to; }, address);
-      await expect(main(page)).toContainText('The local server does not answer. Start it again.What you see was read 12 min ago.');
+      await expect(main(page)).toContainText('You are offline. Check your connection.What you see was read 12 min ago.');
       await expect(main(page)).toContainText('2.6.0');
     }
-    await expect(page.getByRole('status')).toHaveText('The local server does not answer. Start it again.');
+    await expect(page.getByRole('status')).toHaveText('You are offline. Check your connection.');
     await page.getByRole('button', { name: 'Read again' }).click();
     expect(await page.evaluate(() => window.script.refreshed)).toBe(1);
     await page.evaluate(() => window.script.problem(null));
-    await expect(main(page)).not.toContainText('does not answer');
+    await expect(main(page)).not.toContainText('You are offline');
   });
 
   test('dry run: "Trial: nothing is deployed" on every page', async ({ page }) => {
@@ -257,7 +257,7 @@ test.describe('what is not known', () => {
   test('when nothing could be read yet: why, and a button to read again', async ({ page }) => {
     await dashboard(page, 'nothing');
     await page.evaluate(() => window.script.problem({ code: 'github-refused', text: 'GitHub does not show this to your account.' }));
-    await expect(main(page)).toContainText('GitHub does not accept the login. Sign in again.');
+    await expect(main(page)).toContainText('GitHub does not show this to your account.');
     await page.getByRole('button', { name: 'Read again' }).click();
     expect(await page.evaluate(() => window.script.refreshed)).toBe(1);
   });
@@ -734,5 +734,112 @@ test.describe('while data arrives', () => {
     await show(page, 'item-unknown');
     await panel(page).getByRole('button', { name: 'Clear' }).press('Enter');
     await expect(heading).toBeFocused();
+  });
+});
+
+test.describe('signing in', () => {
+  const signIn = (page: Page) => page.getByRole('button', { name: 'Sign in with GitHub' });
+  const BOARD = 'harbor-shop/infra, branch trial/release-demo';
+
+  test('signed out: one sentence, the button, which board the link opens, and who made it', async ({ page }) => {
+    await page.goto(`?row=nothing&problem=signed-out&board=${BOARD}`);
+    await expect(page.getByRole('heading', { level: 1 })).toHaveText('ReleaseShip');
+    await expect(main(page)).toHaveText(`ReleaseShip${BOARD}See what runs on test and production, and what is still waiting to go out.Sign in with GitHub Made by Liczi Tech`);
+    await expect(page.getByRole('navigation')).toHaveCount(0);
+    await expect(page.getByRole('link', { name: 'Liczi Tech' })).toHaveAttribute('target', '_blank');
+    await page.keyboard.press('Tab');
+    await expect(signIn(page)).toBeFocused();
+    await page.keyboard.press('Enter');
+    await expect(signIn(page)).toBeDisabled(); // one sign-in at a time
+    expect(await page.evaluate(() => window.script.clicked)).toEqual(['in']);
+    await page.evaluate(() => { window.script.problem({ code: 'signed-out', text: 'The sign-in did not work. Try again.' }); window.script.arrived(); });
+    await expect(signIn(page)).toBeEnabled();
+    await expect(main(page)).toContainText('The sign-in did not work. Try again.');
+    await expect(page.getByRole('status')).toHaveText('The sign-in did not work. Try again.');
+  });
+
+  test('signed in: who it is, and which board on every page', async ({ page }) => {
+    for (const [to, name] of [['#/', 'Harbor Shop'], ['#/apps/checkout', 'Checkout'], ['#/deployments', 'Deployments']] as const) {
+      await page.goto(`?row=live&viewer=mona&board=${BOARD}${to}`);
+      await expect(page.getByRole('heading', { level: 1 })).toHaveText(name);
+      await expect(main(page).getByText(BOARD, { exact: true })).toBeVisible();
+      await expect(page.getByRole('banner')).toContainText('Signed in as mona');
+    }
+  });
+
+  test('sign out leaves nothing of the person, and the next one starts afresh', async ({ page }) => {
+    await page.goto('?row=live&viewer=mona&board=harbor-shop/infra');
+    await pick(page, 'Checkout').check();
+    await page.getByRole('searchbox').fill('Check');
+    await page.getByRole('button', { name: 'Sign out' }).click();
+    await expect(main(page)).toContainText('You are signed out.');
+    await expect(page.getByRole('heading', { level: 1 })).toBeFocused();
+    expect(await page.evaluate(() => document.documentElement.outerHTML + document.title)).not.toMatch(/mona|Checkout|Harbor Shop/i);
+    await page.evaluate(() => { window.script.viewer({ id: 2, login: 'hubert', name: null }); window.script.show('live'); window.script.problem(null); });
+    await expect(page.getByRole('banner')).toContainText('Signed in as hubert');
+    await expect(panel(page)).toContainText('Nothing chosen yet');
+    await expect(page.getByRole('searchbox')).toHaveValue('');
+  });
+
+  test('after 8 hours the old data stays with its age, and nothing can be approved', async ({ page }) => {
+    await page.goto('?row=old&viewer=mona');
+    await pick(page, 'Checkout').check();
+    await expect(approve(page)).toBeEnabled();
+    await page.evaluate(() => window.script.problem({ code: 'signed-out', text: 'Your sign-in has ended. Sign in again.' }));
+    await expect(main(page)).toContainText('Your sign-in has ended. Sign in again.What you see was read 12 min ago. The way to GitHub leaves this page, so your list is lost.');
+    await expect(row(page, 'Checkout')).toContainText('2.6.0');
+    await expect(approve(page)).toBeDisabled();
+    await expect(pick(page, 'Checkout')).toBeChecked(); // the list is still there
+    await expect(page.getByText('Signed in as')).toHaveCount(0);
+    await expect(page.getByRole('button', { name: 'Read again' })).toHaveCount(0);
+    await signIn(page).click();
+    expect(await page.evaluate(() => window.script.clicked)).toEqual(['in']);
+    await pick(page, 'Checkout').uncheck();
+    await expect(main(page)).not.toContainText('your list is lost');
+  });
+
+  test('after 8 hours an open dialog starts nothing either', async ({ page }) => {
+    await page.goto('?row=live&viewer=mona#/apps/checkout');
+    await page.getByRole('button', { name: /^Roll back Checkout$/ }).first().click();
+    await page.evaluate(() => window.script.problem({ code: 'signed-out', text: 'Your sign-in has ended. Sign in again.' }));
+    const dialog = page.getByRole('dialog');
+    await dialog.getByRole('button', { name: /^Roll back to/ }).click();
+    await expect(dialog).toContainText('Your sign-in has ended. Sign in again.');
+    expect(await asked(page)).toEqual([]);
+  });
+
+  test('no board: a field for its repository, which opens it', async ({ page }) => {
+    await page.goto('?row=nothing&problem=no-board&viewer=mona');
+    await expect(main(page)).toContainText('Which board do you want to open?');
+    await expect(page.getByRole('button', { name: 'Read again' })).toHaveCount(0); // there is nothing to read
+    await expect(page.getByRole('button', { name: 'Sign out' })).toBeVisible();
+    await page.route('**/?board=*', (route) => route.fulfill({ body: 'opened' }));
+    await page.getByRole('textbox', { name: 'Repository with the board' }).fill(' harbor-shop/infra ');
+    await page.keyboard.press('Enter');
+    await page.waitForURL('**/?board=harbor-shop/infra');
+  });
+
+  test('a file with mistakes: one line for each, and "Read again"', async ({ page }) => {
+    await page.goto('?row=nothing&problem=bad-config&viewer=mona&board=harbor-shop/infra');
+    const text = main(page).getByText('has to be corrected');
+    await expect(text).toContainText('apps[1] has no name.');
+    expect((await text.boundingBox())!.height).toBeGreaterThan(60); // three lines
+    await expect(page.getByRole('button', { name: 'Read again' })).toBeVisible();
+  });
+
+  test('at 360 px the maker is at the end of the page, and nothing is wider than the window', async ({ page }) => {
+    const long = `harbor-shop/infrastructure-of-the-whole-shop, branch trial/${'release-demo-'.repeat(8)}`;
+    for (const [state, colorScheme] of [['row=nothing&problem=signed-out', 'light'], ['row=nothing&problem=no-board&viewer=mona', 'dark'], ['row=old&problem=signed-out&viewer=mona', 'light'], ['row=live&viewer=somebody-with-a-very-long-name-at-github', 'dark']] as const) {
+      await page.setViewportSize({ width: 360, height: 740 });
+      await page.emulateMedia({ colorScheme });
+      await page.goto(`?${state}&board=${long}`);
+      const maker = page.getByRole('link', { name: 'Liczi Tech' });
+      await expect(maker).toHaveCount(1);
+      const [box, end] = [(await maker.boundingBox())!, await page.evaluate(() => document.documentElement.scrollHeight)];
+      expect(end - box.y - box.height, state).toBeLessThan(state.includes('nothing') ? 740 : 60);
+      expect(await page.evaluate(() => document.documentElement.scrollWidth), state).toBeLessThanOrEqual(360);
+      await page.setViewportSize({ width: 1280, height: 800 });
+      await expect(maker).toHaveCount(1);
+    }
   });
 });

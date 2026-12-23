@@ -29,3 +29,5 @@ export const Dots = () => (
     {[3, 8, 13].flatMap((y) => [2.5, 7.5].map((x) => <circle key={`${x} ${y}`} cx={x} cy={y} r={1.3} />))}
   </svg>
 );
+
+export const Logo = () => <svg className="logo" viewBox="30 64 188 128" aria-hidden="true"><path className="one" d="M45 72h30.4a8 8 0 0 1 6.9 4l27.7 48a8 8 0 0 1 0 8l-27.7 48a8 8 0 0 1-6.9 4H45a8 8 0 0 1-6.9-12l23.1-40a8 8 0 0 0 0-8L38.1 84A8 8 0 0 1 45 72Z" /><path className="two" d="M103 72h70.4a8 8 0 0 1 6.9 4l27.7 48a8 8 0 0 1 0 8l-27.7 48a8 8 0 0 1-6.9 4H103a8 8 0 0 1-6.9-12l23.1-40a8 8 0 0 0 0-8L96.1 84a8 8 0 0 1 6.9-12Z" /></svg>;

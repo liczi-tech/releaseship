@@ -3,6 +3,7 @@ import type { ReactNode } from 'react';
 import type { App, AppId, Place, Release, Run, RunItem, Version } from '../contract.ts';
 import { githubSteps, type PlanItem } from '../model.ts';
 import { useBoard } from './context.ts';
+import liczi from './liczi.svg';
 import { Arrow, Mark, type MarkKind } from './marks.tsx';
 
 const PHASES = ['Writing the version', 'Argo CD is syncing', 'Checking health'];
@@ -30,6 +31,9 @@ export const Migration = () => <span className="tag warn">Database migration</sp
 /** Opens beside the board, because leaving the board would lose the list. */
 export const Outside = ({ href, children, ...rest }: { href: string | null | undefined; children: ReactNode; className?: string; 'aria-label'?: string }) =>
   (href ? <a href={href} target="_blank" rel="noreferrer" {...rest}>{children}</a> : <>{children}</>);
+
+/** Who made this. In the side bar, at the end of a narrow page and under the sign-in, and nowhere else (decision 30). */
+export const Maker = () => <p className="maker"><img src={liczi} alt="" width="18" height="18" /> Made by <Outside href="https://liczi.tech">Liczi Tech</Outside></p>;
 
 /** Where a person sees whether a start arrived. */
 export const LookInGitHub = ({ app }: { app: App }) => {

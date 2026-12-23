@@ -1,6 +1,6 @@
 // The board. It draws a `Source` and owns what belongs to the page: the list, the search, open rows, the dialog, the address.
 import { useEffect, useLayoutEffect, useReducer, useRef, useState, useSyncExternalStore } from 'react';
-import { Refused, type App, type AppId, type Problem, type ReleaseRequest, type Run, type Snapshot, type Source, type Version } from '../contract.ts';
+import { Refused, type App, type AppId, type Problem, type ReleaseRequest, type Run, type Snapshot, type Source, type Version, type Viewer } from '../contract.ts';
 import { fateOf, isRunFor, planList, returnedItems, SHOWS_UP_MS, splitByTarget, versionLabel, type LostStart } from '../model.ts';
 import { AppPage } from './AppPage.tsx';
 import { AskDialog } from './AskDialog.tsx';
@@ -8,9 +8,10 @@ import { BoardContext, type BoardView, type Page, type Question } from './contex
 import { Dashboard } from './Dashboard.tsx';
 import { Deployments } from './Deployments.tsx';
 import { Mark } from './marks.tsx';
-import { ago } from './parts.tsx';
+import { ago, Maker } from './parts.tsx';
 import { ReleaseList, TRIAL } from './ReleaseList.tsx';
 import { SideBar } from './SideBar.tsx';
+import { OpenBoard, SignInButton, Welcome } from './Welcome.tsx';
 
 interface Route { app: AppId | null; page: Page }
 /** #/deployments and #/apps/checkout are addresses, so Back works and a link to an app can be shared. */
@@ -75,7 +76,13 @@ interface Started { id: string | null; url: string | null; apps: AppId[]; known:
 const isRunOf = (s: Started, run: Run) => (s.id ? run.id === s.id : !s.known.has(run.id) && run.items.some((i) => s.apps.includes(i.app)));
 const isVisible = (s: Started, { runs }: Snapshot) => runs.some((r) => isRunOf(s, r));
 
+/** A board of its own for each person: the list, the search and what was said belong to who is signed in. */
 export function Board({ source }: { source: Source }) {
+  const viewer = useSyncExternalStore(source.subscribe, () => source.getViewer?.() ?? null);
+  return <BoardOf key={viewer?.id} source={source} viewer={viewer} />;
+}
+
+function BoardOf({ source, viewer }: { source: Source; viewer: Viewer | null }) {
   const snapshot = useSyncExternalStore(source.subscribe, source.getSnapshot);
   const problem = useSyncExternalStore(source.subscribe, source.getProblem);
   const [list, setList] = useState(new Map<AppId, Version>());
@@ -174,19 +181,26 @@ export function Board({ source }: { source: Source }) {
   }, [snapshot, seen, started, lost]);
   useFocusKept();
 
+  /** Nobody is signed in. After 8 hours the old data is still there. */
+  const over = problem?.code === 'signed-out';
+  const where = source.board ? <p className="sub where">{source.board}</p> : null;
+  const live = <p id="live" className="sr" role="status">{said}</p>;
+  if (!snapshot && over) return <><Welcome text={problem.text} where={where} signIn={source.signIn!} />{live}</>;
   const main = (inside: React.ReactNode) => (
     <>
       <a className="skip" href="#main" onClick={(e) => { e.preventDefault(); document.getElementById('main')!.focus(); }}>Skip to the content</a>
-      <SideBar snapshot={snapshot} app={app?.id ?? null} page={page} failing={failing} setFailing={source.failNext && ((on) => { setFailing(on); source.failNext!(on); })} />
+      <SideBar snapshot={snapshot} app={app?.id ?? null} page={page} failing={failing} setFailing={source.failNext && ((on) => { setFailing(on); source.failNext!(on); })} viewer={over ? null : viewer} signOut={source.signOut && (() => void source.signOut!())} />
       <main id="main" tabIndex={-1}>{inside}</main>
       <div id="toast" className={toast.on ? 'on' : ''} aria-hidden="true">{toast.text ? <><Mark kind={toast.bad ? 'bad' : 'ok'} />{toast.text}</> : null}</div>
-      <p id="live" className="sr" role="status">{said}</p>
+      <footer><Maker /></footer>
+      {live}
     </>
   );
   if (!snapshot) {
-    const readAgain = problem && problem.code !== 'not-built';
-    return main(readAgain ? <div className="content"><h1 id="page-title" tabIndex={-1}>ReleaseShip</h1><p>{problem.text}</p><p><button className="btn quiet" onClick={() => source.refresh()}>Read again</button></p></div>
-      : <p>{problem?.text ?? 'Reading the versions…'}</p>);
+    if (!problem) return main(<div className="content">{where}<p>Reading the versions…</p></div>);
+    return main(<div className="content">{where}<h1 id="page-title" tabIndex={-1}>ReleaseShip</h1><p className="lines">{problem.text}</p>
+      {problem.code !== 'no-board' || source.board ? <p><button className="btn quiet" onClick={() => source.refresh()}>Read again</button></p> : null}
+      {problem.code === 'no-board' ? <OpenBoard /> : null}</div>);
   }
 
   const { config } = snapshot;
@@ -210,6 +224,8 @@ export function Board({ source }: { source: Source }) {
   /** One call to the source. Never repeated: when no answer came back, it may have started, and its apps are held.
       `anyway`: the person confirmed that a held app may run twice. */
   async function send(request: ReleaseRequest, anyway = false): Promise<Problem | null> {
+    const ended = source.getProblem();
+    if (ended?.code === 'signed-out') return ended;
     const apps = request.items.map((i) => i.app);
     const names = apps.map(nameOf).join(', ');
     const twice = apps.find((id) => calling.current.has(id) || pending.current.sent(id));
@@ -289,14 +305,16 @@ export function Board({ source }: { source: Source }) {
         <>
           <div className="content">
             {snapshot.dryRun ? <p className="alert soft top">Trial: nothing is deployed</p> : null}
-            {problem ? <div className="alert"><div className="grow"><p className="top">{problem.text}</p><p>What you see was read {ago(snapshot.readAt)}.</p></div><button className="btn quiet" onClick={() => source.refresh()}>Read again</button></div> : null}
+            {problem ? <div className="alert"><div className="grow"><p className="top lines">{problem.text}</p><p>What you see was read {ago(snapshot.readAt)}.{over && list.size ? ' The way to GitHub leaves this page, so your list is lost.' : ''}</p></div>
+              {over ? <SignInButton signIn={source.signIn!} /> : <button className="btn quiet" onClick={() => source.refresh()}>Read again</button>}</div> : null}
             {general.length ? <ul className="alert soft">{general.map((g) => <li key={g.what + g.text}>{g.text}</li>)}</ul> : null}
+            {where}
             {app ? <AppPage key={app.id} app={app} from={route.page} arrived={arrived === app.id} />
               : page === 'deployments' ? <Deployments about={about} setAbout={setAbout} />
                 : <Dashboard find={find} setFind={setFind} open={open} toggle={(id) => setOpen((now) => { const next = new Set(now); if (!next.delete(id)) next.add(id); return next; })} />}
           </div>
           <ReleaseList runs={snapshot.runs.filter((r) => seen.has(r.id) || started.some((s) => isRunOf(s, r)))} sent={sent} held={held} refusals={refusals} inOrder={inOrder} setInOrder={setInOrder}
-            open={sheet} setOpen={setSheet} sending={sending} approve={() => void approve()} say={say}
+            open={sheet} setOpen={setSheet} sending={sending || over} approve={() => void approve()} say={say}
             allow={(id) => { setLost((all) => all.filter((s) => s.app !== id)); say(`${nameOf(id)} can be released again`); }}
             clear={sent.some((s) => Date.now() - s.at < SHOWS_UP_MS) ? null : () => { setSeen(new Set()); setStarted([]); setRefusals([]); setSheet(false); }} />
         </>,
