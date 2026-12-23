@@ -194,7 +194,7 @@ test.describe('what is not known', () => {
     for (const text of ['checkout: 2.8.1 is blocked.', 'Nothing was deployed.']) await expect(panel(page).getByText(text, { exact: true })).toBeVisible();
     await expect(panel(page).getByRole('link', { name: 'Open the run in GitHub' })).toHaveAttribute('href', RUN);
     await expect(panel(page)).not.toContainText(/failed/i);
-    expect(await order(page)).toEqual(['checkout']);
+    await expect.poll(() => order(page)).toEqual(['checkout']);
     await expect(panel(page)).toContainText('1 app is back in the list.');
     await expect(page.getByRole('status')).toHaveText('The workflow refused the list');
   });
@@ -347,7 +347,7 @@ test.describe('approving on a live source', () => {
     expect((await asked(page)).map((r) => r.items.map((i) => i.app))).toEqual([['checkout', 'catalog']]);
     await page.evaluate(() => window.script.answer({ runId: 'run-1' }));
     await expect.poll(async () => (await asked(page)).length).toBe(2);
-    expect(await order(page)).toEqual(['search']);
+    await expect.poll(() => order(page)).toEqual(['search']);
     await page.evaluate(() => window.script.answer({ runId: 'run-2' }));
     await expect(approve(page)).toHaveCount(0);
     expect(await asked(page)).toEqual([
@@ -376,7 +376,7 @@ test.describe('approving on a live source', () => {
     await show(page, 'refused'); // so quick that nobody saw it running
     await expect(panel(page)).toContainText('The workflow refused the list');
     await expect(panel(page)).not.toContainText('Sent:');
-    expect(await order(page)).toEqual(['checkout']);
+    await expect.poll(() => order(page)).toEqual(['checkout']);
   });
 
   test('a start whose run never shows up can be cleared after two minutes', async ({ page }) => {
@@ -418,7 +418,7 @@ test.describe('approving on a live source', () => {
     await page.evaluate(() => window.script.answer({ runId: 'run-1' }));
     await expect(panel(page)).toContainText('Sent: Checkout');
     await show(page, 'live');
-    expect(await order(page)).toEqual([]);
+    await expect.poll(() => order(page)).toEqual([]);
     await expect(page.getByRole('button', { name: 'Roll back Checkout to 2.5.0' })).toBeDisabled();
   });
 
@@ -456,7 +456,7 @@ test.describe('approving on a live source', () => {
     await approve(page).click();
     const text = panel(page).locator('[data-app=catalog]').getByText('Catalog 1.3.0 was blocked a minute ago.');
     await expect(text).toBeFocused();
-    expect(await order(page)).toEqual(['checkout', 'catalog']); // Search went out
+    await expect.poll(() => order(page)).toEqual(['checkout', 'catalog']); // Search went out
     await expect(approve(page)).toBeEnabled();
     expect((await asked(page)).length).toBe(2); // nothing is sent again by itself
     await pick(page, 'Checkout').uncheck();
@@ -484,7 +484,7 @@ test.describe('approving on a live source', () => {
     await expect(pick(page, 'Checkout')).toHaveCount(0);
     await expect(panel(page).getByRole('button', { name: 'Clear' })).toHaveCount(0); // it would forget the start
     await page.getByRole('checkbox', { name: 'Add everything that is ready to the list' }).check();
-    expect(await order(page)).toEqual(['catalog', 'search']);
+    await expect.poll(() => order(page)).toEqual(['catalog', 'search']);
     expect((await asked(page)).length).toBe(1);
   });
 
@@ -514,7 +514,7 @@ test.describe('approving on a live source', () => {
     await expect(page.getByRole('status')).toHaveText('Checkout can be released again');
     await expect(panel(page)).not.toContainText('No answer came back');
     expect((await asked(page)).length).toBe(2); // allowing sends nothing
-    expect(await order(page)).toEqual(['checkout']);
+    await expect.poll(() => order(page)).toEqual(['checkout']);
     await approve(page).click();
     await expect(panel(page)).toContainText('Sent: Checkout');
     expect((await asked(page)).at(-1)!.items.map((i) => i.app)).toEqual(['checkout']);
@@ -538,13 +538,13 @@ test.describe('approving on a live source', () => {
     await page.clock.runFor(150_000);
     await show(page, 'running'); // Checkout is in it, and Catalog may still follow
     await expect(allow(page, 'Checkout')).toHaveCount(0);
-    expect(await order(page)).toEqual([]);
+    await expect.poll(() => order(page)).toEqual([]);
     await allow(page, 'Catalog').click();
-    expect(await order(page)).toEqual(['catalog']);
+    await expect.poll(() => order(page)).toEqual(['catalog']);
     await expect(panel(page)).not.toContainText('No answer came back');
     await expect(panel(page).getByRole('link', { name: 'Running in GitHub' })).toBeVisible();
     await show(page, 'live'); // over: Checkout is not put into the list again by itself
-    expect(await order(page)).toEqual(['catalog']);
+    await expect.poll(() => order(page)).toEqual(['catalog']);
     await expect(pick(page, 'Checkout')).not.toBeChecked();
   });
 
@@ -638,7 +638,7 @@ test.describe('approving on a live source', () => {
     await page.clock.runFor(150_000);
     await show(page, 'ran-unseen');
     await expect(allow(page, 'Checkout')).toHaveCount(0);
-    expect(await order(page)).toEqual([]);
+    await expect.poll(() => order(page)).toEqual([]);
     await expect(pick(page, 'Checkout')).not.toBeChecked();
   });
 
@@ -674,10 +674,10 @@ test.describe('approving on a live source', () => {
     await show(page, 'run-failed');
     await expect(panel(page)).toContainText('Failed. What runs now is not known.');
     await expect(panel(page)).toContainText('1 app after it did not start and is back in the list.');
-    expect(await order(page)).toEqual(['catalog']);
+    await expect.poll(() => order(page)).toEqual(['catalog']);
     await panel(page).getByRole('button', { name: 'Remove Catalog' }).click();
     await show(page, 'run-failed');
-    expect(await order(page)).toEqual([]);
+    await expect.poll(() => order(page)).toEqual([]);
     await panel(page).getByRole('button', { name: 'Clear' }).click();
     await show(page, 'run-failed');
     await expect(panel(page)).toContainText('Nothing chosen yet');
