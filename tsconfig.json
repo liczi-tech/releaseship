@@ -15,5 +15,6 @@
     "skipLibCheck": true
   },
   "include": ["src", "server", "scripts", "test", "*.config.ts"],
-  "exclude": ["src/model.ts", "src/demo/data.ts", "test/model.test.ts"]
+  // The rules as they were before they had types. Newer tests are checked.
+  "exclude": ["test/model.test.ts"]
 }

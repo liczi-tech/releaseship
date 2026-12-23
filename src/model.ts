@@ -1,21 +1,34 @@
 // Pure rules of the board: no DOM, no network. Everything here is covered by test/model.test.ts.
 // Every app has a release cycle of its own: its versions, its deployments and its rollbacks touch no other app.
+import type { App, AppId, BoardConfig, Deployment, EnvId, Mode, Place, Release, Target, Version } from './contract.ts';
+import type { DemoDeployment, DemoState } from './demo/data.ts';
 
-export const TARGET_TYPES = ['pin', 'tag'];
-export const GATES = ['healthy', 'none'];
+/** What the rules need to know. A `Snapshot` has it, and so has the state of the demo. */
+export interface Facts {
+  releases: Record<AppId, Pick<Release, 'version'>[]>;
+  apps: Record<AppId, Record<EnvId, Pick<Place, 'version' | 'wanted' | 'health' | 'sync'>>>;
+  deployments: Pick<Deployment, 'app' | 'from' | 'to' | 'status'>[];
+  blocked: Record<string, string>;
+}
+export type Why = 'unknown' | 'never-ran' | 'blocked' | 'current' | 'not-tested' | 'unhealthy';
+export interface Verdict { action: Mode | null; why?: Why }
+export interface Status { kind: 'not-shipped' | 'failed' | 'drift' | 'same' | 'ready' | Why; to?: Version; waiting?: number; direct?: boolean }
 
-const isObject = (v) => v !== null && typeof v === 'object' && !Array.isArray(v);
-const isText = (v) => typeof v === 'string' && v.trim() !== '';
+export const TARGET_TYPES: Target['type'][] = ['pin', 'tag'];
+export const GATES: NonNullable<App['gate']>[] = ['healthy', 'none'];
+
+const isObject = (v: unknown): v is Record<string, any> => v !== null && typeof v === 'object' && !Array.isArray(v);
+const isText = (v: unknown): v is string => typeof v === 'string' && v.trim() !== '';
 const REPO = /^[\w.-]+\/[\w.-]+$/;
 
 /** Every problem in a configuration, as readable sentences. An empty list means it is valid. */
-export function validateConfig(config) {
+export function validateConfig(config: unknown): string[] {
   if (!isObject(config)) return ['The configuration must be a JSON object.'];
-  const errors = [];
+  const errors: string[] = [];
   if (config.version !== 1) errors.push('version must be 1.');
   if (!isText(config.title)) errors.push('title is missing.');
 
-  const envs = Array.isArray(config.environments) ? config.environments : [];
+  const envs: any[] = Array.isArray(config.environments) ? config.environments : [];
   if (envs.length < 2) errors.push('environments needs at least two entries, in promotion order.');
   const envIds = envs.map((e) => e?.id);
   envIds.forEach((id, i) => {
@@ -32,9 +45,9 @@ export function validateConfig(config) {
     if (t?.type === 'tag' && !isText(t.prefix)) errors.push(`target "${id}": prefix is missing.`);
   }
 
-  const apps = Array.isArray(config.apps) ? config.apps : [];
+  const apps: any[] = Array.isArray(config.apps) ? config.apps : [];
   if (apps.length === 0) errors.push('apps is empty.');
-  const last = envIds.at(-1);
+  const last: string = envIds.at(-1);
   apps.forEach((app, i) => {
     const name = isText(app?.id) ? `app "${app.id}"` : `apps[${i}]`;
     if (!isText(app?.id)) errors.push(`${name} has no id.`);
@@ -60,15 +73,16 @@ export function validateConfig(config) {
   return errors;
 }
 
-const place = (releases, version) => releases.findIndex((r) => r.version === version);
+type Versioned = Pick<Release, 'version'>;
+const place = (releases: Versioned[] | undefined, version: Version | null) => (releases ?? []).findIndex((r) => r.version === version);
 /** What Git asks for. It differs from what runs after a deployment that failed. */
-const wanted = (here) => here.wanted ?? here.version;
-const lastEnv = (config) => config.environments.at(-1).id;
+const wanted = (here: Pick<Place, 'version' | 'wanted'>) => here.wanted ?? here.version;
+const lastEnv = (config: BoardConfig) => config.environments.at(-1)!.id;
 /** The environment an app has to pass before production, or null. */
-const gateEnv = (config, app) => config.environments.map((e) => e.id).filter((id) => id in app.versions).at(-2) ?? null;
+const gateEnv = (config: BoardConfig, app: App) => config.environments.map((e) => e.id).filter((id) => id in app.versions).at(-2) ?? null;
 
 /** Decided by the order of releases, not by the look of the number. Null when a version is not in the list. */
-export function deployMode(releases, current, target) {
+export function deployMode(releases: Versioned[] | undefined, current: Version | null, target: Version | null): Mode | null {
   const [a, b] = [place(releases, current), place(releases, target)];
   if (a === -1 || b === -1) return null;
   if (a === b) return 'redeploy';
@@ -76,15 +90,15 @@ export function deployMode(releases, current, target) {
 }
 
 /** The releases a deployment adds, or takes back. Skipped ones are included: their changes travel along. */
-export function releasesBetween(releases, from, to) {
+export function releasesBetween<R extends Versioned>(releases: R[], from: Version | null, to: Version | null): R[] | null {
   const [a, b] = [place(releases, from), place(releases, to)];
   return a === -1 || b === -1 ? null : releases.slice(Math.min(a, b), Math.max(a, b));
 }
 
-const ranThere = (state, appId, version) => state.deployments.some((d) => d.app === appId && ((d.to === version && d.status === 'done') || d.from === version));
+const ranThere = (state: Facts, appId: AppId, version: Version) => state.deployments.some((d) => d.app === appId && ((d.to === version && d.status === 'done') || d.from === version));
 
 /** What can be done with one release on production, and if nothing, why. */
-export function releaseAction(config, app, state, version) {
+export function releaseAction(config: BoardConfig, app: App, state: Facts, version: Version): Verdict {
   const here = state.apps[app.id]?.[lastEnv(config)];
   if (!here) return { action: null, why: 'unknown' };
   const mode = deployMode(state.releases[app.id], wanted(here), version);
@@ -94,7 +108,7 @@ export function releaseAction(config, app, state, version) {
   if (state.blocked[`${app.id}@${version}`]) return { action: null, why: 'blocked' };
   if (mode === 'redeploy') return { action: here.wanted || here.sync === 'out' ? mode : null, why: 'current' };
   const gate = gateEnv(config, app);
-  const there = gate && state.apps[app.id][gate];
+  const there = gate && state.apps[app.id]?.[gate];
   if (gate && app.gate !== 'none') {
     if (!there || deployMode(state.releases[app.id], there.version, version) === 'deploy') return { action: null, why: 'not-tested' };
     if (there.version === version && there.health !== 'healthy') return { action: null, why: 'unhealthy' };
@@ -103,7 +117,7 @@ export function releaseAction(config, app, state, version) {
 }
 
 /** What the dashboard says about one app: the newest release it could get, and what stands in the way. */
-export function appStatus(config, app, state) {
+export function appStatus(config: BoardConfig, app: App, state: Facts): Status {
   if (!(lastEnv(config) in app.versions)) return { kind: 'not-shipped' };
   const here = state.apps[app.id]?.[lastEnv(config)];
   const gate = gateEnv(config, app);
@@ -114,55 +128,66 @@ export function appStatus(config, app, state) {
   if (mode === null) return { kind: 'unknown' };
   if (mode !== 'deploy') return { kind: here.sync === 'out' ? 'drift' : 'same' };
   const { action, why } = releaseAction(config, app, state, next);
-  return { kind: action ? 'ready' : why, to: next, waiting: releasesBetween(state.releases[app.id], here.version, next).length, direct: gate === null };
+  return { kind: action ? 'ready' : why ?? 'unknown', to: next, waiting: releasesBetween(state.releases[app.id] ?? [], here.version, next)?.length, direct: gate === null };
 }
 
 /** The versions an app can go back to, newest first. After a failure the first one is what still runs. */
-export function earlierVersions(config, app, state) {
-  return state.releases[app.id].map((r) => r.version).filter((v) => releaseAction(config, app, state, v).action === 'rollback');
+export function earlierVersions(config: BoardConfig, app: App, state: Facts): Version[] {
+  return (state.releases[app.id] ?? []).map((r) => r.version).filter((v) => releaseAction(config, app, state, v).action === 'rollback');
 }
 
 /** Writes down how a deployment ended. A failed one leaves the old version running while Git asks for the new one. */
-export function finishDeployment(state, env, { app, to, by }, ok) {
-  const here = state.apps[app][env];
+export function finishDeployment(state: DemoState, env: EnvId, { app, to, by }: { app: AppId; to: Version; by: string }, ok: boolean): DemoDeployment {
+  const places = state.apps[app]!;
+  const here = places[env]!;
   const from = wanted(here);
   const id = Math.max(0, ...state.deployments.map((d) => d.id)) + 1;
-  state.deployments.unshift({ id, app, from, to, by, ago: 0, mode: deployMode(state.releases[app], from, to), status: ok ? 'done' : 'failed' });
-  if (ok) state.apps[app][env] = to === here.version ? { version: to, ago: here.ago, health: here.health } : { version: to, ago: 0, health: 'healthy' };
-  else if (to !== here.version) state.apps[app][env] = { ...here, wanted: to };
-  return state.deployments[0];
+  const written: DemoDeployment = { id, app, from, to, by, ago: 0, mode: deployMode(state.releases[app], from, to), status: ok ? 'done' : 'failed' };
+  state.deployments.unshift(written);
+  if (ok) places[env] = to === here.version ? { version: to, ago: here.ago, health: here.health } : { version: to, ago: 0, health: 'healthy' };
+  else if (to !== here.version) places[env] = { ...here, wanted: to };
+  return written;
 }
 
 /** The release that says most about a waiting version: one with a migration, else the newest that is more than a patch. */
-export const headline = (releases) => releases.find((r) => r.migration) ?? releases.find((r) => r.version.endsWith('.0')) ?? releases[0] ?? null;
+export const headline = <R extends Pick<Release, 'version'> & { migration?: boolean | null }>(releases: R[]): R | null => releases.find((r) => r.migration) ?? releases.find((r) => r.version.endsWith('.0')) ?? releases[0] ?? null;
+
+/** One line of the list to approve. */
+export interface PlanItem<R extends Versioned = Versioned> { app: App; from: Version; to: Version; releases: R[] }
 
 /** What the list of chosen versions would do now. A choice that is no longer allowed drops out instead of being deployed. */
-export function planList(config, state, list) {
+export function planList<R extends Versioned>(config: BoardConfig, state: Facts & { releases: Record<AppId, R[]> }, list: Map<AppId, Version>): PlanItem<R>[] {
   return [...list].flatMap(([id, to]) => {
     const app = config.apps.find((a) => a.id === id);
     if (!app || releaseAction(config, app, state, to).action !== 'deploy') return [];
-    const from = wanted(state.apps[id][lastEnv(config)]);
-    return [{ app, from, to, releases: releasesBetween(state.releases[id], from, to) }];
+    const from = wanted(state.apps[id]![lastEnv(config)]!)!; // known, or nothing could be deployed
+    return [{ app, from, to, releases: releasesBetween(state.releases[id]!, from, to)! }];
   });
 }
 
+export type GithubStep = { repo: string; workflow: string; several: string; inOrder: boolean } | { repo: string; tag: string };
+
 /** The same approval done by hand in GitHub: one workflow run per `pin` target, one tag per `tag` app. The board adds nothing to it. */
-export function githubSteps(config, items, inOrder) {
-  const runs = Map.groupBy(items.filter(({ app }) => config.targets[app.target].type === 'pin'), ({ app }) => app.target);
-  return [
-    ...[...runs].map(([id, mine]) => {
-      const { repo, workflow } = config.targets[id];
-      return { repo, workflow, several: mine.map(({ app, to }) => `${app.id}@${to}`).join(', '), inOrder: inOrder && mine.length > 1 };
-    }),
-    ...items.filter(({ app }) => config.targets[app.target].type === 'tag').map(({ app, to }) => ({ repo: config.targets[app.target].repo, tag: `${config.targets[app.target].prefix}${to}` })),
-  ];
+export function githubSteps(config: BoardConfig, items: Pick<PlanItem, 'app' | 'to'>[], inOrder: boolean): GithubStep[] {
+  const runs = new Map<string, { repo: string; workflow: string; list: string[] }>();
+  const tags: GithubStep[] = [];
+  for (const { app, to } of items) {
+    const target = app.target ? config.targets[app.target] : undefined;
+    if (target?.type === 'tag') tags.push({ repo: target.repo, tag: `${target.prefix}${to}` });
+    if (target?.type !== 'pin') continue;
+    const { repo, workflow } = target;
+    const run = runs.get(app.target!) ?? { repo, workflow, list: [] };
+    runs.set(app.target!, run);
+    run.list.push(`${app.id}@${to}`);
+  }
+  return [...[...runs.values()].map(({ list, ...where }) => ({ ...where, several: list.join(', '), inOrder: inOrder && list.length > 1 })), ...tags];
 }
 
 /** Moves one app in the list to just before another one, or to the end when `before` is null. */
-export function moveBefore(list, id, before) {
+export function moveBefore(list: Map<AppId, Version>, id: AppId, before: AppId | null): Map<AppId, Version> {
   if (!list.has(id) || id === before) return list;
   const rows = [...list].filter(([x]) => x !== id);
   const at = rows.findIndex(([x]) => x === before);
-  rows.splice(at < 0 ? rows.length : at, 0, [id, list.get(id)]);
+  rows.splice(at < 0 ? rows.length : at, 0, [id, list.get(id)!]);
   return new Map(rows);
 }
