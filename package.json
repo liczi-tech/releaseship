@@ -6,11 +6,15 @@
   "license": "Apache-2.0",
   "type": "module",
   "engines": {
-    "node": ">=22"
+    "node": ">=22.18"
   },
   "scripts": {
     "dev": "node scripts/serve.mjs",
-    "test": "node --test",
-    "bundle": "node scripts/bundle.mjs"
+    "test": "node --test 'test/*.test.js'",
+    "bundle": "node scripts/bundle.mjs",
+    "test:browser": "playwright test"
+  },
+  "devDependencies": {
+    "@playwright/test": "1.66.1"
   }
 }
