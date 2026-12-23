@@ -95,7 +95,8 @@ The board and the workflow both read the commit status `argocd/<environment>/<ap
 writes it. The runner then needs no access to the cluster.
 
 Use a **separate GitHub App** with "Commit statuses: read and write" and nothing else. Its key lives in the
-cluster; the key that can push to `main` must not.
+cluster; the key that can push to `main` must not. How to set it up, mostly from a terminal:
+[github-app.md](github-app.md).
 
 Four cases a simple "on sync succeeded" misses:
 
