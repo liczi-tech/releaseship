@@ -124,6 +124,23 @@ test('the board is read once a minute, once for requests at the same time, and w
   assert.equal(reads(), 3);
 });
 
+test('a read that takes longer than a minute is still shared', async (t) => {
+  const { get, github, clock } = await started(t);
+  let go = () => {};
+  const wait = new Promise<undefined>((done) => { go = () => done(undefined); });
+  t.after(() => go());
+  github.instead = () => wait;
+  const first = get('/api/board');
+  while (!github.seen.length) await new Promise((done) => setTimeout(done, 5));
+  const asked = github.seen.length;
+  clock.now += 90_000;
+  const second = get('/api/board?fresh=1');
+  await new Promise((done) => setTimeout(done, 50));
+  assert.equal(github.seen.length, asked);
+  go();
+  assert.equal((await first).body, (await second).body);
+});
+
 test('when nothing can be read the answer is 502 with the problem, and the next one is right again', async (t) => {
   const { get, github, clock } = await started(t);
   github.instead = () => new Response('', { status: 401 });
@@ -228,6 +245,7 @@ test('the token is in no answer, header or output, whatever goes wrong', async (
   const expected = { fine: [200], login: [502, 'github-login'], refused: [502, 'github-refused'], missing: [502, 'github-refused'], limit: [502, 'github-limit'], down: [502, 'github-down'], lost: [502, 'github-down'], 'not-json': [502, 'github-down'], partial: [200], errors: [502, 'github-down'] };
   await Promise.all(Object.entries(expected).map(async ([way, [status, code]]) => {
     const child = spawn(process.execPath, ['--import', join(top, 'fake.ts'), join(top, 'server/main.ts'), '--config', join(top, 'good.json'), '--port', '0'], { env: { ...env, FAKE: way } });
+    t.after(() => child.kill()); // also when a check below fails
     let all = '';
     const ready = new Promise<number>((done, fail) => {
       child.stdout.on('data', (part) => { all += part; const port = /127\.0\.0\.1:(\d+)/.exec(all)?.[1]; if (port) done(Number(port)); });

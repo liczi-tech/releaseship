@@ -66,13 +66,11 @@ function versionChanges({ nodes, pageInfo }: FileHistory, image: string): Versio
 const RESULTS: Record<string, Result> = { SUCCESS: 'healthy', FAILURE: 'failed', ERROR: 'failed', PENDING: 'syncing', EXPECTED: 'syncing' };
 
 /** The last result of each change: on its commit or one built on it, but not on one that has the next change too. */
-function resultsOf(changes: VersionChange[], context: string, commits: BranchCommit[], after: (oid: Oid) => Set<Oid>, read: Set<Oid>): Spot['results'] {
+function resultsOf(changes: VersionChange[], context: string, commits: BranchCommit[], after: (oid: Oid) => Set<Oid>): Spot['results'] {
   const results: Spot['results'] = new Map();
-  const unread = changes.findIndex((c) => !read.has(c.oid));
-  const known = unread === -1 ? changes : changes.slice(0, unread); // a change that was not read could own any result before it
   for (const { oid, status } of commits) {
     const found = status?.contexts.find((c) => c.context === context);
-    const change = found && known.find((c) => after(c.oid).has(oid));
+    const change = found && changes.find((c) => after(c.oid).has(oid));
     if (!change || (results.get(change.oid)?.at ?? '') >= found.createdAt) continue;
     results.set(change.oid, { state: RESULTS[found.state] ?? 'unknown', at: found.createdAt, on: oid });
   }
@@ -202,7 +200,7 @@ export async function readBoard({ config, github, now, dryRun, cache }: { config
       cursor = history.pageInfo.endCursor;
     }
     const after = descendants(commits);
-    for (const spot of mine) spot.results = resultsOf(spot.changes, `argocd/${spot.env}/${spot.app.id}`, commits, after, read);
+    for (const spot of mine) spot.results = resultsOf(spot.changes, `argocd/${spot.env}/${spot.app.id}`, commits, after);
     // Where branches were merged, Git can leave a change out of the history of a file. So look what the file said at the commit with the result.
     const doubtful = commits.some((c) => c.parents.nodes.length > 1) ? mine.flatMap((spot) => spot.changes.flatMap(({ oid, version }) => {
       const on = spot.results.get(oid)?.on ?? oid;

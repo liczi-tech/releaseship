@@ -434,7 +434,7 @@ test('versions, results and blocks come from the configured branch, never from m
 
 test('asking: 10 files in a request, 4 requests at a time, and all of them see the same commit', async () => {
   const w = harborShop();
-  const apps = Array.from({ length: 25 }, (_, i) => service(`app${i}`, { paths: undefined, migrations: undefined }));
+  const apps = Array.from({ length: 35 }, (_, i) => service(`app${i}`, { paths: undefined, migrations: undefined }));
   w.infra.commit({ files: Object.fromEntries(apps.flatMap((a) => ['test', 'prod'].map((env) => [file(env, a.id), kustomization({ [a.id]: '1' })]))) });
   let moved = false;
   w.github.instead = () => {
@@ -446,8 +446,8 @@ test('asking: 10 files in a request, 4 requests at a time, and all of them see t
   };
   const s = await read({ github: w.github, config: board(apps, { blocked: undefined }) });
   assert.ok(moved);
-  assert.equal(w.github.seen.filter((x) => x.endsWith('Versions')).length, 5);
-  assert.ok(w.github.busiest <= 4, String(w.github.busiest));
+  assert.equal(w.github.seen.filter((x) => x.endsWith('Versions')).length, 7);
+  assert.equal(w.github.busiest, 4);
   assert.deepEqual([...new Set(apps.map((a) => s.apps[a.id]!.test!.version))], ['1'], 'no app is ahead of the others');
 });
 
@@ -503,6 +503,16 @@ test('asking: a part of the versions that GitHub could not give is a gap', async
   const s = await read(w);
   assert.deepEqual(Object.keys(s.apps.checkout!), ['test']);
   assert.match(gaps(s, 'version').join(), /GitHub did not/);
+  // Only an older file is missing: since when the version is there would be wrong.
+  w.set('prod', '2');
+  w.github.instead = async (what, body) => {
+    if (!what.endsWith('Versions')) return undefined;
+    const whole = await answerOf(w.github, body);
+    whole.data.repository.ref.target.f1.nodes[1].file = null;
+    return Response.json({ ...whole, errors: [{ path: ['repository', 'ref', 'target', 'f1', 'nodes', 1, 'file'] }] });
+  };
+  const older = await read(w);
+  assert.deepEqual([Object.keys(older.apps.checkout!), older.deployments], [['test'], []]);
 });
 
 // ---- the whole shop
