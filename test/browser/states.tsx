@@ -1,0 +1,121 @@
+// A source that does what a test says. `states.html?row=unknown` shows one state that a live source may report.
+import { createRoot } from 'react-dom/client';
+import { Refused, type App, type BoardConfig, type Problem, type Release, type ReleaseRequest, type Run, type RunItem, type Snapshot, type Source } from '../../src/contract.ts';
+import { Board } from '../../src/ui/Board.tsx';
+import '../../src/ui/style.css';
+
+const MINUTE = 60_000;
+const before = (min: number) => new Date(Date.now() - min * MINUTE).toISOString();
+/** 40 characters, like a commit. */
+const sha = (n: number) => String(n).padStart(4, '0').repeat(10);
+export const V = { '2.8.1': sha(281), '2.8.0': sha(280), '2.6.0': sha(260), '2.5.0': sha(250), '2.4.0': sha(240) };
+
+const infra = (env: string, app: string) => ({ repo: 'harbor-shop/infra', file: `k8s/${env}/${app}/kustomization.yaml`, image: app });
+const app = (id: string, name: string, more?: Partial<App>): App => ({ id, name, repo: 'harbor-shop/shop', target: 'cluster', versions: { test: infra('test', id), prod: infra('prod', id) }, ...more });
+const config: BoardConfig = {
+  version: 1, title: 'Harbor Shop', environments: [{ id: 'test', name: 'Test' }, { id: 'prod', name: 'Production' }],
+  targets: {
+    cluster: { type: 'pin', repo: 'harbor-shop/infra', workflow: 'promote.yml', blocked: 'k8s/blocked.yaml' },
+    other: { type: 'pin', repo: 'harbor-shop/other', workflow: 'ship.yml' },
+    website: { type: 'tag', repo: 'harbor-shop/website', prefix: 'v' },
+  },
+  apps: [app('checkout', 'Checkout'), app('catalog', 'Catalog'), app('search', 'Search', { target: 'other' })],
+};
+
+const release = (version: string, label: string, age: number, title: string): Release => ({ version, label, commit: version, title, by: 'Tom', at: before(age), migration: false, tested: 'healthy', changes: [{ commit: version, title, by: 'Tom', migration: false }] });
+const small = (app: string) => [release(`${app}-3`, '1.3.0', 60, 'Newest'), release(`${app}-2`, '1.2.0', 600, 'Second'), release(`${app}-1`, '1.1.0', 6000, 'First')];
+const item = (more: Partial<RunItem>): RunItem => ({ app: 'checkout', from: V['2.6.0'], to: V['2.8.1'], mode: 'deploy', state: 'running', phase: null, url: null, ...more });
+const run = (more: Partial<Run>): Run => ({ id: 'run-1', url: 'https://github.com/harbor-shop/infra/actions/runs/1', startedBy: 'board', at: before(1), inOrder: false, dryRun: false, status: 'running', refusal: [], items: [item({})], ...more });
+
+/** Live, everything known: Checkout waits with two releases, Catalog and Search with one each. */
+const live = (): Snapshot => ({
+  kind: 'live', config: structuredClone(config), readAt: before(0), dryRun: false,
+  can: { targets: ['pin'], unblock: false, orderAcrossTargets: false, rollbackWhileRunning: true },
+  releases: {
+    checkout: [release(V['2.8.1'], '2.8.1', 120, 'Update the base image'), release(V['2.8.0'], '2.8.0', 1500, 'Refund button'), release(V['2.6.0'], '2.6.0', 15_000, 'Stock level'), release(V['2.5.0'], '2.5.0', 16_000, 'Bank transfer'), release(V['2.4.0'], '2.4.0', 30_000, 'Prices')],
+    catalog: small('catalog'), search: small('search'),
+  },
+  apps: {
+    checkout: { test: { version: V['2.8.1'], health: 'healthy', at: before(120) }, prod: { version: V['2.6.0'], health: 'healthy', at: before(13_000) } },
+    catalog: { test: { version: 'catalog-3', health: 'healthy', at: before(60) }, prod: { version: 'catalog-2', health: 'healthy', at: before(500) } },
+    search: { test: { version: 'search-3', health: 'healthy', at: before(60) }, prod: { version: 'search-2', health: 'healthy', at: before(500) } },
+  },
+  deployments: [
+    { id: 'c', app: 'checkout', from: V['2.5.0'], to: V['2.6.0'], by: 'Tom', at: before(13_000), mode: 'deploy', status: 'done', url: null },
+    { id: 'b', app: 'checkout', from: V['2.4.0'], to: V['2.5.0'], by: 'Ida', at: before(14_000), mode: 'deploy', status: 'done', url: null },
+    { id: 'a', app: 'checkout', from: null, to: V['2.4.0'], by: 'Lena', at: before(20_000), mode: 'deploy', status: 'done', url: null },
+  ],
+  blocked: {}, runs: [], gaps: [],
+});
+
+const checkout = (s: Snapshot) => s.config.apps[0]!;
+const ROWS: Record<string, (s: Snapshot) => void> = {
+  live: () => {},
+  'no-place': (s) => { delete s.apps.checkout!.prod; s.gaps.push({ app: 'checkout', env: 'prod', what: 'version', text: 'GitHub has no file k8s/prod/checkout/kustomization.yaml.' }); },
+  unknown: (s) => { s.apps.checkout!.prod!.health = 'unknown'; },
+  syncing: (s) => { s.apps.checkout!.prod = { version: V['2.8.1'], health: 'syncing', at: before(1) }; },
+  'failed-unknown': (s) => { s.apps.checkout!.prod = { version: null, wanted: V['2.8.1'], health: 'unknown', at: before(5) }; },
+  'failed-known': (s) => { s.apps.checkout!.prod!.wanted = V['2.8.1']; },
+  'migration-null': (s) => { for (const r of s.releases.checkout!) r.migration = null; },
+  'changes-null': (s) => { for (const r of s.releases.checkout!) r.changes = null; },
+  'changes-many': (s) => { s.releases.checkout![0]!.changes = [{ commit: sha(1), title: 'Add an index', by: 'Ida', migration: true }, { commit: sha(2), title: 'Use the index', by: 'Tom', migration: false }]; s.releases.checkout![1]!.changes = []; },
+  unsure: (s) => { s.deployments[1]!.status = 'unknown'; },
+  'by-hand': (s) => { checkout(s).target = null; },
+  'by-hand-tag': (s) => { checkout(s).target = 'website'; },
+  unconfirmed: (s) => { s.apps.checkout!.test!.health = 'unknown'; },
+  'newest-unknown': (s) => {
+    delete checkout(s).versions.test; checkout(s).gate = 'none'; delete s.apps.checkout!.test;
+    s.releases.checkout!.splice(0, 2); s.gaps.push({ app: 'checkout', env: null, what: 'newest', text: 'Builds are not listed.' });
+  },
+  running: (s) => { s.runs = [run({})]; },
+  refused: (s) => { s.runs = [run({ status: 'refused', refusal: ['checkout: 2.8.1 is blocked.', 'Nothing was deployed.'], items: [item({ state: 'not-started' })] })]; },
+  'run-unknown': (s) => { s.runs = [run({ status: 'unknown' })]; },
+  'item-unknown': (s) => { s.runs = [run({ status: 'done', items: [item({ state: 'unknown', url: 'https://github.com/harbor-shop/infra/actions/runs/1/job/7' })] })]; },
+  'run-failed': (s) => { s.runs = [run({ status: 'failed', items: [item({ state: 'failed' }), item({ app: 'catalog', from: 'catalog-2', to: 'catalog-3', state: 'not-started' })] })]; s.apps.checkout!.prod = { version: null, wanted: V['2.8.1'], health: 'unknown', at: before(1) }; },
+  old: (s) => { s.readAt = before(12); },
+  trial: (s) => { s.dryRun = true; },
+  'trial-done': (s) => { s.dryRun = true; s.runs = [run({ status: 'done', dryRun: true, items: [item({ state: 'done' })] })]; },
+  blocked: (s) => { s.blocked[`checkout@${V['2.8.0']}`] = 'Refunds fail'; },
+  // Four environments in one: a healthy one, one without a result, one that is not readable, one that deploys.
+  mixed: (s) => { s.apps.checkout!.prod!.health = 'unknown'; delete s.apps.catalog!.prod; s.apps.search!.test!.health = 'syncing'; },
+};
+
+type Answer = { refuse: Problem } | { break: string } | { runId: string | null };
+export interface Script {
+  /** What was asked, in order. */
+  asked: ReleaseRequest[];
+  /** How the next calls end. Without one, a call stays open until `answer`. */
+  answers: Answer[];
+  answer(a: Answer): void;
+  show(row: string): void;
+  problem(p: Problem | null): void;
+  refreshed: number;
+}
+declare global { interface Window { script: Script } }
+
+const make = (row: string) => { const s = live(); ROWS[row]!(s); return s; };
+let snapshot = make(new URLSearchParams(location.search).get('row') ?? 'live');
+let problem: Problem | null = null;
+const listeners = new Set<() => void>();
+const tell = () => { for (const l of listeners) l(); };
+const open: ((a: Answer) => void)[] = [];
+
+window.script = {
+  asked: [], answers: [], refreshed: 0,
+  answer: (a) => open.shift()!(a),
+  show: (row) => { snapshot = make(row); tell(); },
+  problem: (p) => { problem = p; tell(); },
+};
+const source: Source = {
+  getSnapshot: () => snapshot, getProblem: () => problem,
+  subscribe: (l) => { listeners.add(l); return () => { listeners.delete(l); }; },
+  refresh: () => { window.script.refreshed += 1; },
+  release: async (request) => {
+    window.script.asked.push(request);
+    const a = window.script.answers.shift() ?? await new Promise<Answer>((done) => { open.push(done); });
+    if ('refuse' in a) throw new Refused(a.refuse);
+    if ('break' in a) throw new TypeError(a.break);
+    return { runId: a.runId, url: 'https://github.com/harbor-shop/infra/actions' };
+  },
+};
+createRoot(document.getElementById('root')!).render(<Board source={source} />);

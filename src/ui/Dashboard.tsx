@@ -33,8 +33,8 @@ function Reason({ app, st }: { app: App; st: Status }) {
     case 'by-hand': return <>{app.target === null ? 'Goes to production another way' : byTag(app, config.targets) ? BY_TAG : 'The board cannot start this release yet'}</>;
     case 'same': case 'not-shipped': return null;
     default: {
-      const missing = [last.id, gate].find((id) => id && !snapshot.apps[app.id]?.[id]);
-      return <>{missing ? gap(app, missing) ?? 'Version not readable' : 'No version found'}</>;
+      const missing = [last.id, gate].filter((id) => id && !snapshot.apps[app.id]?.[id]).map((id) => gap(app, id!) ?? 'Version not readable');
+      return <>{missing.length ? [...new Set(missing)].join(' ') : 'No version found'}</>;
     }
   }
 }
@@ -46,11 +46,12 @@ function EnvCell({ app, env, st }: { app: App; env: Environment; st: Status }) {
   const now = env.id === last.id ? current(app) : null;
   if (now && now.item.state !== 'waiting') return <RunCell {...now} />;
   const { kind, name, tone } = healthOf(here);
-  if (!here) return <Cell tone="words" mark={<Mark kind={kind} name={name} />} top={name} sub={gap(app, env.id)} />;
+  // The last column has more room, and names the gap when it is what stands in the way.
+  if (!here) return <Cell tone="words" mark={<Mark kind={kind} name={name} />} top={name} sub={st.kind === 'unknown' ? null : gap(app, env.id)} />;
   const version = here.version === null ? 'Not known' : <Ver app={app.id} v={here.version} />;
   if (now) return <Cell mark={<Mark kind="none" name="Waiting" />} top={version} sub="Waits for its turn" />;
   const mark = <Mark kind={kind} tone={kind === 'ok' && env.id === last.id && st.waiting ? 'before' : kind} name={name} />;
-  if (here.wanted) return <Cell tone={tone} mark={mark} top={version} sub={here.version === null ? <AfterFailure app={app.id} here={here} /> : <><Ver app={app.id} v={here.wanted} /> failed</>} />;
+  if (here.wanted) return <Cell tone={tone} mark={mark} top={version} sub={<><Ver app={app.id} v={here.wanted} /> failed</>} />;
   // Git asks for it, but it does not run yet, so the version alone would say too much.
   if (here.health === 'syncing') return <Cell mark={mark} top={<>To {version}</>} sub={name} />;
   return <Cell tone={tone} mark={mark} top={version} sub={kind === 'ok' ? ago(here.at) : name} />;

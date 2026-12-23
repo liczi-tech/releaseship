@@ -121,12 +121,12 @@ function RunNote({ run, back }: { run: Run; back: number }) {
   return returned ? <p className="advice warn">{returned}</p> : null;
 }
 
-export function ReleaseList({ runs, sent, refusals, inOrder, setInOrder, open, setOpen, sending, approve, clear, say }: Props) {
+export function ReleaseList({ inOrder, setInOrder, open, setOpen, sending, approve, clear, say, ...news }: Props) {
   const { config, snapshot, last, list, plan, setList, choose, label } = useBoard();
   const apart = !snapshot.can.orderAcrossTargets && splitByTarget(config, plan.map((i) => ({ app: i.app.id }))).length > 1;
   const ordered = inOrder && !apart;
   const answers = useRef<HTMLDivElement>(null);
-  useLayoutEffect(() => { if (refusals.length) answers.current?.querySelector<HTMLElement>('[data-refusal]')?.focus(); }, [refusals]);
+  useLayoutEffect(() => { if (news.refusals.length) answers.current?.querySelector<HTMLElement>('[data-refusal]')?.focus(); }, [news.refusals]);
 
   function moveItem(id: AppId, before: AppId | null) {
     const next = moveBefore(list, id, before);
@@ -141,6 +141,10 @@ export function ReleaseList({ runs, sent, refusals, inOrder, setInOrder, open, s
   }
   const { held, start } = useDrag(moveItem);
   const rows = held?.rows ?? plan;
+  // What stands above the rows waits too, or it would push them away under the pointer.
+  const still = useRef(news);
+  if (!held) still.current = news;
+  const { runs, sent, refusals } = still.current;
   function moveBy(id: AppId, step: 1 | -1) {
     const ids = plan.map((i) => i.app.id);
     const to = ids.indexOf(id) + step;
@@ -155,7 +159,7 @@ export function ReleaseList({ runs, sent, refusals, inOrder, setInOrder, open, s
     lines: run.status === 'refused' ? [] : run.items.filter((i) => i.state !== 'not-started' && !told.has(i.app) && told.add(i.app)),
   }));
   const going = runs.some((r) => r.status === 'running');
-  const plain = runs.every((r) => r.status === 'done' || r.status === 'failed') && sent.length === 0;
+  const plain = sent.length === 0 && runs.every((r) => (r.status === 'done' || r.status === 'failed') && r.items.every((i) => i.state !== 'unknown'));
   const inRow = (p: Problem) => rows.some((i) => i.app.id === p.app);
   const general = refusals.filter((p) => !inRow(p));
   const busy = runs.length > 0 || sent.length > 0;
