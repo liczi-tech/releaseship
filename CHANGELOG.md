@@ -15,3 +15,8 @@ Format: [Keep a Changelog](https://keepachangelog.com/).
 - Under every list, how to do the same by hand in GitHub.
 - What a pipeline needs, from building and trying one: `docs/requirements.md`.
 - Configuration format, JSON Schema and two examples.
+- Configuration: branches, a file with blocked versions, folders with migrations, and `"target": null` for an app that
+  is only shown.
+- Rules: a version without a good result on test cannot be released, and one that only ever failed on production is not
+  offered for a rollback.
+- Built with Vite and TypeScript, with browser tests around the demo.
