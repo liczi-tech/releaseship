@@ -1,0 +1,97 @@
+{
+  "$schema": "../schema/releaseship.schema.json",
+  "version": 1,
+  "title": "Example Org",
+  "environments": [
+    {
+      "id": "test",
+      "name": "Test"
+    },
+    {
+      "id": "prod",
+      "name": "Production"
+    }
+  ],
+  "targets": {
+    "cluster": {
+      "type": "release-file",
+      "repo": "example-org/infra",
+      "workflow": "release.yml",
+      "file": "k8s/prod/release.json"
+    }
+  },
+  "apps": [
+    {
+      "id": "kafka",
+      "name": "Kafka topics",
+      "repo": "example-org/infra",
+      "target": "cluster",
+      "step": 1,
+      "versions": {
+        "test": {
+          "repo": "example-org/infra",
+          "file": "k8s/test/kafka/kustomization.yaml",
+          "image": "ghcr.io/example-org/kafka"
+        },
+        "prod": {
+          "repo": "example-org/infra",
+          "file": "k8s/prod/kafka/kustomization.yaml",
+          "image": "ghcr.io/example-org/kafka"
+        }
+      }
+    },
+    {
+      "id": "orders",
+      "name": "Orders",
+      "repo": "example-org/monorepo",
+      "target": "cluster",
+      "step": 2,
+      "versions": {
+        "test": {
+          "repo": "example-org/infra",
+          "file": "k8s/test/orders/kustomization.yaml",
+          "image": "ghcr.io/example-org/orders"
+        },
+        "prod": {
+          "repo": "example-org/infra",
+          "file": "k8s/prod/orders/kustomization.yaml",
+          "image": "ghcr.io/example-org/orders"
+        }
+      }
+    },
+    {
+      "id": "reports",
+      "name": "Reports",
+      "repo": "example-org/monorepo",
+      "target": "cluster",
+      "step": 2,
+      "gate": "none",
+      "versions": {
+        "prod": {
+          "repo": "example-org/infra",
+          "file": "k8s/prod/reports/kustomization.yaml",
+          "image": "ghcr.io/example-org/reports"
+        }
+      }
+    },
+    {
+      "id": "web",
+      "name": "Web",
+      "repo": "example-org/monorepo",
+      "target": "cluster",
+      "step": 3,
+      "versions": {
+        "test": {
+          "repo": "example-org/infra",
+          "file": "k8s/test/web/kustomization.yaml",
+          "image": "ghcr.io/example-org/web"
+        },
+        "prod": {
+          "repo": "example-org/infra",
+          "file": "k8s/prod/web/kustomization.yaml",
+          "image": "ghcr.io/example-org/web"
+        }
+      }
+    }
+  ]
+}

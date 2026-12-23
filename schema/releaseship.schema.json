@@ -1,0 +1,201 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "ReleaseShip configuration",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "version",
+    "title",
+    "environments",
+    "targets",
+    "apps"
+  ],
+  "properties": {
+    "$schema": {
+      "type": "string"
+    },
+    "version": {
+      "const": 1
+    },
+    "title": {
+      "type": "string",
+      "minLength": 1
+    },
+    "environments": {
+      "type": "array",
+      "minItems": 2,
+      "description": "In promotion order. The last one is production.",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "id",
+          "name"
+        ],
+        "properties": {
+          "id": {
+            "type": "string",
+            "minLength": 1
+          },
+          "name": {
+            "type": "string",
+            "minLength": 1
+          }
+        }
+      }
+    },
+    "targets": {
+      "type": "object",
+      "minProperties": 1,
+      "additionalProperties": {
+        "$ref": "#/$defs/target"
+      }
+    },
+    "apps": {
+      "type": "array",
+      "minItems": 1,
+      "items": {
+        "$ref": "#/$defs/app"
+      }
+    }
+  },
+  "$defs": {
+    "target": {
+      "oneOf": [
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "type",
+            "repo",
+            "workflow",
+            "file"
+          ],
+          "description": "One workflow ships the whole release, in steps.",
+          "properties": {
+            "type": {
+              "const": "release-file"
+            },
+            "repo": {
+              "type": "string",
+              "pattern": "^[\\w.-]+/[\\w.-]+$",
+              "description": "owner/name on GitHub"
+            },
+            "workflow": {
+              "type": "string",
+              "minLength": 1,
+              "description": "Workflow file with a workflow_dispatch trigger"
+            },
+            "file": {
+              "type": "string",
+              "minLength": 1,
+              "description": "The release file that workflow commits"
+            }
+          }
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "type",
+            "repo",
+            "prefix"
+          ],
+          "description": "A pushed tag ships the app.",
+          "properties": {
+            "type": {
+              "const": "tag"
+            },
+            "repo": {
+              "type": "string",
+              "pattern": "^[\\w.-]+/[\\w.-]+$",
+              "description": "owner/name on GitHub"
+            },
+            "prefix": {
+              "type": "string",
+              "minLength": 1,
+              "description": "Tag prefix, for example v"
+            }
+          }
+        }
+      ]
+    },
+    "source": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "repo",
+        "file",
+        "image"
+      ],
+      "properties": {
+        "repo": {
+          "type": "string",
+          "pattern": "^[\\w.-]+/[\\w.-]+$",
+          "description": "owner/name on GitHub"
+        },
+        "file": {
+          "type": "string",
+          "minLength": 1,
+          "description": "Kustomization with the image tag"
+        },
+        "image": {
+          "type": "string",
+          "minLength": 1,
+          "description": "Image name in that file"
+        }
+      }
+    },
+    "app": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "id",
+        "name",
+        "repo",
+        "versions"
+      ],
+      "properties": {
+        "id": {
+          "type": "string",
+          "minLength": 1
+        },
+        "name": {
+          "type": "string",
+          "minLength": 1
+        },
+        "repo": {
+          "type": "string",
+          "pattern": "^[\\w.-]+/[\\w.-]+$",
+          "description": "Where the code lives, for the list of changes"
+        },
+        "target": {
+          "type": "string",
+          "minLength": 1,
+          "description": "Key in targets. Leave out for an app that never goes to production."
+        },
+        "step": {
+          "type": "integer",
+          "minimum": 1,
+          "description": "Order inside a release-file target"
+        },
+        "gate": {
+          "enum": [
+            "healthy",
+            "none"
+          ],
+          "default": "healthy",
+          "description": "healthy: only a version healthy on the previous environment can ship"
+        },
+        "versions": {
+          "type": "object",
+          "minProperties": 1,
+          "description": "Where each environment's version is written in Git",
+          "additionalProperties": {
+            "$ref": "#/$defs/source"
+          }
+        }
+      }
+    }
+  }
+}

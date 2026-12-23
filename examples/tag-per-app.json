@@ -1,0 +1,54 @@
+{
+  "$schema": "../schema/releaseship.schema.json",
+  "version": 1,
+  "title": "Example Org",
+  "environments": [
+    {
+      "id": "test",
+      "name": "Test"
+    },
+    {
+      "id": "prod",
+      "name": "Production"
+    }
+  ],
+  "targets": {
+    "crm": {
+      "type": "tag",
+      "repo": "example-org/crm",
+      "prefix": "v"
+    }
+  },
+  "apps": [
+    {
+      "id": "crm",
+      "name": "CRM",
+      "repo": "example-org/crm",
+      "target": "crm",
+      "versions": {
+        "test": {
+          "repo": "example-org/crm",
+          "file": "k8s/overlays/test/kustomization.yaml",
+          "image": "crm-server"
+        },
+        "prod": {
+          "repo": "example-org/crm",
+          "file": "k8s/overlays/prod/kustomization.yaml",
+          "image": "crm-server"
+        }
+      }
+    },
+    {
+      "id": "hiring",
+      "name": "Hiring",
+      "repo": "example-org/hiring",
+      "versions": {
+        "test": {
+          "repo": "example-org/hiring",
+          "file": "k8s/overlays/test/kustomization.yaml",
+          "image": "hiring-server"
+        }
+      }
+    }
+  ]
+}

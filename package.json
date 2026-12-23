@@ -1,0 +1,16 @@
+{
+  "name": "releaseship",
+  "version": "0.0.0",
+  "private": true,
+  "description": "A release board for GitHub Actions and Argo CD",
+  "license": "Apache-2.0",
+  "type": "module",
+  "engines": {
+    "node": ">=22"
+  },
+  "scripts": {
+    "dev": "node scripts/serve.mjs",
+    "test": "node --test",
+    "bundle": "node scripts/bundle.mjs"
+  }
+}
