@@ -154,8 +154,8 @@ export function appStatus(config: BoardConfig, app: App, state: Facts): Status {
   const gate = gateEnv(config, app);
   const there = gate ? state.apps[app.id]?.[gate] : null;
   const next = there ? wanted(there) : gate ? null : state.releases[app.id]?.[0]?.version;
+  if (here?.wanted) return { kind: 'failed', to: here.wanted };
   if (!here || !next) return { kind: 'unknown' };
-  if (here.wanted) return { kind: 'failed', to: here.wanted };
   const mode = deployMode(state.releases[app.id], here.version, next);
   if (mode === null) return { kind: 'unknown' };
   if (mode !== 'deploy') {

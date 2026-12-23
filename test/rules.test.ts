@@ -123,3 +123,8 @@ test('no test environment: "up to date" only when the source can see new builds'
   assert.equal(status(newest('checkout'), app('reports')).kind, 'same');
   assert.equal(status(facts((s) => { s.gaps = [{ app: 'reports', what: 'newest' }]; }), app('reports')).kind, 'ready');
 });
+
+test('a failure on production is named even when the version on test is not known', () => {
+  const s = facts((x) => { Object.assign(x.apps.checkout!.prod!, { version: null, wanted: '2.8.1', health: 'unknown' }); delete x.apps.checkout!.test; });
+  assert.deepEqual(status(s), { kind: 'failed', to: '2.8.1' });
+});
