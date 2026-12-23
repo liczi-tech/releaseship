@@ -256,7 +256,7 @@ test.describe('what is not known', () => {
 
   test('when nothing could be read yet: why, and a button to read again', async ({ page }) => {
     await dashboard(page, 'nothing');
-    await page.evaluate(() => window.script.problem({ code: 'github-login', text: 'GitHub does not accept the login. Sign in again.' }));
+    await page.evaluate(() => window.script.problem({ code: 'github-refused', text: 'GitHub does not show this to your account.' }));
     await expect(main(page)).toContainText('GitHub does not accept the login. Sign in again.');
     await page.getByRole('button', { name: 'Read again' }).click();
     expect(await page.evaluate(() => window.script.refreshed)).toBe(1);

@@ -31,14 +31,11 @@ test('a request goes to api.github.com, with the login, the version and a time l
   assert.deepEqual([init.method, init.body, headers.get('authorization'), headers.get('x-github-api-version')], ['POST', '{"ref":"main"}', `Bearer ${TOKEN}`, '2026-03-10']);
   assert.deepEqual(limit.mock.calls[0]!.arguments, [20_000]);
   assert.equal(init.signal, limit.mock.calls[0]!.result);
+  assert.deepEqual([init.cache, init.credentials, headers.has('user-agent')], ['no-store', 'omit', false]);
   assert.equal(await client(() => new Response(null, { status: 204 })).github.rest('POST', ['x']), null);
 });
 
-test('errors: 401 is the login, 403 and 404 are refused, anything else is down', async () => {
-  assert.equal((await problem(says(401))).code, 'github-login');
-  assert.equal((await problem(says(401))).text, 'GitHub does not accept the login. Sign in again.');
-  const local = createGitHub({ token: TOKEN, fetch: async () => says(401)(), signIn: 'Run: gh auth login.' });
-  await assert.rejects(local.rest('GET', ['x']), { message: 'GitHub does not accept the login. Run: gh auth login.' }); // only who uses gh says so
+test('errors: 403 and 404 are refused, anything else is down', async () => {
   assert.equal((await problem(says(403))).code, 'github-refused');
   assert.equal((await problem(says(404))).code, 'github-refused');
   assert.equal((await problem(says(500))).code, 'github-down');
@@ -88,4 +85,23 @@ test('attack: a name that leaves its repository is refused by the client too, an
     await assert.rejects(github.rest('POST', ['repos', 'a', 'b', 'actions', 'workflows', name, 'dispatches'], undefined, {}), (e) => e instanceof Refused && e.problem.code === 'github-refused', name);
   }
   assert.deepEqual(sent, []);
+});
+
+test('errors: a 401 is the end of the sign-in only when GitHub does not know the person either', async () => {
+  let person: () => Response | Promise<Response> = says(401);
+  const asked: string[] = [];
+  const github = createGitHub({ token: TOKEN, fetch: async (url) => { const { pathname } = new URL(String(url)); asked.push(pathname); return pathname === '/user' ? person() : says(401)(); } });
+  const code = async (path = 'x') => { try { await github.rest('GET', [path]); } catch (e) { return (e as Refused).problem.code; } return null; };
+  for (const [answer, expected] of [[() => Response.json({ id: 1 }), 'github-refused'], [says(500), 'github-refused'], [() => { throw new TypeError(TOKEN); }, 'github-refused']] as const) {
+    person = answer;
+    asked.length = 0;
+    assert.equal(await code(), expected);
+    assert.deepEqual(asked, ['/x', '/user']);
+  }
+  person = says(401);
+  asked.length = 0;
+  assert.deepEqual(await Promise.all([code(), code(), code()]), ['signed-out', 'signed-out', 'signed-out']);
+  assert.deepEqual(asked, ['/x', '/x', '/x', '/user'], 'asked once for all of them');
+  assert.equal(await code(), 'signed-out');
+  assert.equal(asked.length, 4, 'and a token that is over is not sent again');
 });
