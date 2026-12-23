@@ -74,3 +74,16 @@ test('an id that would change the meaning of the list for the workflow is refuse
   }
   for (const id of ['check-out', 'A.b_c-1', '7']) assert.deepEqual(named(id, 'cluster'), [], id);
 });
+
+test('every version file needs a repository, a file and an image', () => {
+  const change = (from: unknown) => errors((_, checkout) => { Object.assign(checkout.versions, { prod: from }); });
+  const file = { repo: 'harbor-shop/infra', file: 'k8s/prod/checkout/kustomization.yaml', image: 'checkout' };
+  assert.deepEqual(change(file), []);
+  for (const wrong of [null, {}, { ...file, repo: 'infra' }, { ...file, file: '' }, { ...file, image: undefined }]) {
+    assert.deepEqual(change(wrong), ['app "checkout": the version file for "prod" needs repo (owner/name), file and image.']);
+  }
+});
+
+test('a target is one that the configuration defines, not something every object has', () => {
+  assert.deepEqual(errors((_, checkout) => { checkout.target = 'constructor'; }), ['app "checkout": target "constructor" is not defined.']);
+});

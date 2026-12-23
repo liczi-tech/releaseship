@@ -66,13 +66,14 @@ export function validateConfig(config: unknown): string[] {
     if (Object.keys(versions).length === 0) errors.push(`${name}: versions is empty.`);
     for (const [env, from] of Object.entries<any>(versions)) {
       if (!envIds.includes(env)) errors.push(`${name}: unknown environment "${env}".`);
+      if (!REPO.test(from?.repo ?? '') || !isText(from.file) || !isText(from.image)) errors.push(`${name}: the version file for "${env}" needs repo (owner/name), file and image.`);
       if (from?.branch !== undefined && !isText(from.branch)) errors.push(`${name}: branch for "${env}" must be a name.`);
     }
     if (app?.gate !== undefined && !GATES.includes(app.gate)) errors.push(`${name}: gate must be ${GATES.join(' or ')}.`);
     if (app?.paths !== undefined && !isList(app.paths)) errors.push(`${name}: paths must be a list of folders or files.`);
     if (app?.migrations !== undefined && !isList(app.migrations)) errors.push(`${name}: migrations must be a list of folders.`);
     if (app?.group !== undefined && !isText(app.group)) errors.push(`${name}: group must be a name.`);
-    const target = targets[app?.target];
+    const target = Object.hasOwn(targets, app?.target) ? targets[app.target] : undefined;
     if (target?.type === 'pin' && isText(app.id) && !APP_ID.test(app.id)) {
       errors.push(`${name}: the workflow reads the id, so it may only have letters, digits, ".", "_" and "-", and starts with a letter or a digit.`);
     }
