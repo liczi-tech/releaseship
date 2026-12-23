@@ -1,12 +1,17 @@
 // The board's data. The page reads GitHub by itself, every minute while somebody looks at it.
 // What was read is in memory only, for one person and one board: signing out drops it, and so does every page load.
-import { Refused, type Gap, type Problem, type Snapshot, type Source } from '../contract.ts';
+import { Refused, type AppId, type BoardConfig, type Problem, type ReleaseRequest, type Snapshot, type Source, type Started } from '../contract.ts';
 import { createGitHub, signedOut, type GitHub } from '../github/client.ts';
-import { readAccess, readBoard, type Cache } from '../github/read.ts';
+import { readAccess, readBoard, type Access, type Cache } from '../github/read.ts';
+import { createRuns, type Runs } from '../github/runs.ts';
+import { needNetwork, startWorkflow } from '../github/start.ts';
+import { checkFresh, checkRequest, type Pin } from '../model.ts';
 import { boardName, readConfig, type BoardId } from './board-file.ts';
 import { TROUBLE, type SignIn, type Trouble } from './sign-in.ts';
 
 const EVERY = 60_000;
+/** The runs that have not ended. */
+const OFTEN = 10_000;
 /** A person who asks for fresh data waits this long since the last read. */
 const PAUSE = 5_000;
 
@@ -20,17 +25,24 @@ interface Options {
   now: () => number;
 }
 
+interface Mine { github: GitHub; cache: Cache; files: Map<string, BoardConfig>; access: Promise<Access> | null; runs: Runs }
+
 export function createLiveSource({ login, trouble, board, fetch, now }: Options): Source {
   const out = (text: string): Problem => ({ code: 'signed-out', text });
   let viewer = login.session()?.viewer ?? null;
   let snapshot: Snapshot | null = null;
   let problem: Problem | null = !viewer ? out(trouble ? TROUBLE[trouble] : 'See what runs on test and production, and what is still waiting to go out.') : 'code' in board ? board : null;
   /** What belongs to this sign-in. An answer that arrives when it is another one, or none, is thrown away. */
-  let mine: { github: GitHub; cache: Cache; access: Promise<Gap[]> | null } | null = null;
+  let mine: Mine | null = null;
+  /** Reads can overtake each other. An older one never replaces a newer one. */
+  let [begun, shown] = [0, 0];
+  /** Apps whose start is on its way. */
+  const starting = new Set<AppId>();
   let last = -Infinity;
   let reading = false;
   let again = false;
   let timer: ReturnType<typeof setTimeout> | undefined;
+  let watching: ReturnType<typeof setTimeout> | undefined;
   const listeners = new Set<() => void>();
   const tell = () => { for (const listener of listeners) listener(); };
 
@@ -43,6 +55,7 @@ export function createLiveSource({ login, trouble, board, fetch, now }: Options)
     snapshot = viewer = null;
     problem = out(text);
     clearTimeout(timer);
+    clearTimeout(watching);
     tell();
   }
   /** The next read, so long after the start of the last one. A hidden page reads when it is shown again. */
@@ -52,38 +65,107 @@ export function createLiveSource({ login, trouble, board, fetch, now }: Options)
     const left = Math.min(wait, last + wait - now());
     if (left > 0) timer = setTimeout(read, left); else void read();
   }
-  async function read() {
-    const session = login.session();
-    if (!session) {
-      if (!viewer || problem?.code === 'signed-out') return;
-      drop(); // the snapshot stays, with its age
+  /** Asks for the active runs while somebody looks. When an app or a run ended, Git has something new too. */
+  function watch() {
+    clearTimeout(watching);
+    if (!mine || listeners.size === 0 || document.hidden || !snapshot?.runs.some((r) => r.status === 'running')) return;
+    const my = mine;
+    watching = setTimeout(async () => {
+      if (!login.session()) return void read();
+      const ended = await my.runs.watch().catch(() => true); // the read says what went wrong
+      if (my !== mine || !snapshot) return;
+      if (ended) { again = true; return plan(0); }
+      const runs = my.runs.shown(snapshot.config, snapshot);
+      if (JSON.stringify(runs) !== JSON.stringify(snapshot.runs)) { snapshot = { ...snapshot, runs }; tell(); }
+      watch();
+    }, OFTEN);
+  }
+  /** The end of the sign-in, when it is one. The snapshot stays, with its age. */
+  function isSignedOut(): boolean {
+    if (login.session()) return false;
+    if (viewer && problem?.code !== 'signed-out') {
+      drop();
       problem = signedOut().problem;
-      return tell();
+      tell();
     }
-    if ('code' in board) return;
-    const my = mine ??= { github: createGitHub({ token: session.token, fetch, now }), cache: new Map(), access: null };
-    [reading, again, last] = [true, false, now()];
+    return true;
+  }
+  function begin(id: BoardId): Mine {
+    const { token, viewer: { id: person } } = login.session()!;
+    const github = createGitHub({ token, fetch, now });
+    return mine ??= { github, cache: new Map(), files: new Map(), access: null, runs: createRuns({ github, person, now }) };
+  }
+  /** One read of everything, which shows what it found. What it could not read it returns. */
+  async function load(my: Mine, id: BoardId): Promise<Snapshot | Problem> {
+    const turn = ++begun;
+    const start = last = now();
     let found: Snapshot | Problem;
     try {
-      const config = await readConfig(my.github, board);
-      my.access ??= readAccess(board.repo.split('/')[0]!, my.github);
-      const [read, access] = await Promise.all([readBoard({ config, github: my.github, now: last, dryRun: false, cache: my.cache }), my.access]);
-      found = { ...read, gaps: [...access, ...read.gaps] };
+      const config = await readConfig(my.github, id, my.files);
+      my.access ??= readAccess(id.repo.split('/')[0]!, my.github);
+      const gaps = await my.runs.read(config); // before Git, so what a run wrote until it ended is in there
+      const [read, access] = await Promise.all([readBoard({ config, github: my.github, now: start, dryRun: config.dryRun === true, cache: my.cache }), my.access]);
+      found = { ...read, can: { ...read.can, targets: access.start ? ['pin'] : [] }, runs: my.runs.shown(config, read), gaps: [...access.gaps, ...gaps, ...read.gaps] };
     } catch (e) {
       found = e instanceof Refused ? e.problem : { code: 'github-down', text: 'The board could not make sense of what GitHub answered. Try again in a minute.' };
     }
-    reading = false;
-    if (my !== mine) return;
+    if (my !== mine) return signedOut().problem;
+    if (turn < shown) return found;
+    shown = turn;
     if ('kind' in found) [snapshot, problem] = [found, null];
-    else {
-      problem = found;
-      if (found.code === 'no-board') { snapshot = null; my.cache.clear(); }
-      if (found.code === 'signed-out') { login.drop(); drop(); }
-    }
+    else failed(found, my);
     tell();
-    if (mine) plan(again ? PAUSE : EVERY);
+    watch();
+    return found;
   }
-  const looked = () => plan(EVERY);
+  function failed(found: Problem, my: Mine) {
+    problem = found;
+    if (found.code === 'no-board') { snapshot = null; my.cache.clear(); }
+    if (found.code === 'signed-out') { login.drop(); drop(); }
+  }
+  async function read() {
+    if (isSignedOut() || 'code' in board) return;
+    [reading, again] = [true, false];
+    const my = begin(board);
+    await load(my, board);
+    reading = false;
+    if (my === mine) plan(again ? PAUSE : EVERY);
+  }
+  const looked = () => { plan(EVERY); watch(); };
+
+  /** Reads everything again, checks, and starts at once. Nothing here is ever tried a second time. */
+  async function start(request: ReleaseRequest, seen: Snapshot): Promise<Started> {
+    if (isSignedOut() || 'code' in board) throw signedOut();
+    const nothing = ({ text, ...rest }: Problem) => new Refused({ ...rest, text: `${text} Nothing was started.` });
+    needNetwork();
+    const my = begin(board);
+    const fresh = await load(my, board);
+    if (!('kind' in fresh)) throw nothing(fresh);
+    if (my !== mine) throw signedOut();
+    const approved = checkFresh(request, seen.config, fresh);
+    if ('code' in approved) throw new Refused(approved);
+    const target = fresh.config.targets[approved.target] as Pin; // check 4
+    const how = { inOrder: request.inOrder && request.items.length > 1, block: request.block, dryRun: fresh.dryRun };
+    const before = my.runs.ids();
+    const remember = (id: string | null) => {
+      my.runs.started({ ...approved, ...how, id, before }, target.repo);
+      if (my !== mine || !snapshot) return;
+      snapshot = { ...snapshot, runs: my.runs.shown(snapshot.config, snapshot) };
+      tell();
+      watch();
+      if (id === null) { again = true; plan(PAUSE); } // its run has to be found
+    };
+    try {
+      const started = await startWorkflow(my.github, target, approved.items, how);
+      remember(started.runId);
+      return started;
+    } catch (e) {
+      if (!(e instanceof Refused)) throw e;
+      if (e.problem.code === 'maybe-started') remember(null);
+      if (e.problem.code === 'signed-out' && my === mine) { failed(e.problem, my); tell(); }
+      throw e.problem.code === 'github-limit' || e.problem.code === 'signed-out' ? nothing(e.problem) : e;
+    }
+  }
 
   return {
     getSnapshot: () => snapshot,
@@ -95,11 +177,20 @@ export function createLiveSource({ login, trouble, board, fetch, now }: Options)
       if (listeners.size === 1) { document.addEventListener('visibilitychange', looked); looked(); }
       return () => {
         listeners.delete(listener);
-        if (listeners.size === 0) { document.removeEventListener('visibilitychange', looked); clearTimeout(timer); }
+        if (listeners.size === 0) { document.removeEventListener('visibilitychange', looked); clearTimeout(timer); clearTimeout(watching); }
       };
     },
     refresh: () => { again = true; plan(PAUSE); },
-    release: () => Promise.reject(new Refused({ code: 'not-built', text: 'The board cannot start releases yet.' })),
+    async release(request, seen) {
+      if (isSignedOut()) throw signedOut();
+      const wrong = checkRequest(seen.config, request);
+      if (wrong) throw new Refused(wrong);
+      const apps = request.items.map((i) => i.app);
+      const twice = apps.find((id) => starting.has(id));
+      if (twice) throw new Refused({ code: 'busy', text: `${seen.config.apps.find((a) => a.id === twice)!.name} is being sent right now. Wait until its run shows up.`, app: twice });
+      for (const id of apps) starting.add(id);
+      try { return await start(request, seen); } finally { for (const id of apps) starting.delete(id); }
+    },
     async signIn() {
       const no = await login.start(() => forget('Going to GitHub…'));
       if (no) { problem = out(TROUBLE[no]); tell(); }

@@ -27,11 +27,15 @@ export function boardFrom(search: string): BoardId | Problem {
   return { repo, branch };
 }
 
-/** The configuration of a board. Rejects with `Refused`. */
-export async function readConfig(github: GitHub, id: BoardId): Promise<BoardConfig> {
+/**
+ * The configuration of a board. Rejects with `Refused`. `known` has what was read before, by the text of the file: the same
+ * text gives the same object, so a start can tell whether the person saw this file.
+ */
+export async function readConfig(github: GitHub, id: BoardId, known = new Map<string, BoardConfig>()): Promise<BoardConfig> {
   const [owner, name] = id.repo.split('/');
+  // Without following a rename: the old name can lead to a repository of somebody else, and a start would go there.
   // Through the branch itself and never as an expression "branch:file": Git reads "x-1-g9f31c2e" in one as a commit, also of a fork.
-  const { data, errors } = await github.graphql(`query BoardFile($owner: String!, $name: String!${id.branch === null ? '' : ', $ref: String!'}) { repository(owner: $owner, name: $name) {
+  const { data, errors } = await github.graphql(`query BoardFile($owner: String!, $name: String!${id.branch === null ? '' : ', $ref: String!'}) { repository(owner: $owner, name: $name, followRenames: false) {
     ref: ${id.branch === null ? 'defaultBranchRef' : 'ref(qualifiedName: $ref)'} { target { ... on Commit { file(path: "${FILE}") { object { ... on Blob { text isTruncated } } } } } } } }`, { owner, name, ...(id.branch === null ? {} : { ref: `refs/heads/${id.branch}` }) });
   let blob = data; // null where GitHub says that there is nothing, undefined where the answer makes no sense
   for (const step of ['repository', 'ref', 'target', 'file', 'object']) blob = blob && blob[step];
@@ -44,9 +48,12 @@ export async function readConfig(github: GitHub, id: BoardId): Promise<BoardConf
     `The file ${FILE} in ${boardName(id)} has to be corrected:`, ...mistakes.slice(0, 20).map(line), ...(mistakes.length > 20 ? [`And ${mistakes.length - 20} more.`] : []),
   ].join('\n') });
   if (blob.isTruncated || typeof blob.text !== 'string' || new TextEncoder().encode(blob.text).length > LARGEST) throw wrong(['It is not a text of at most 64 kB.']);
+  const before = known.get(blob.text);
+  if (before) return before;
   let config: unknown;
   try { config = readJson(blob.text); } catch { throw wrong(['It is not valid JSON.']); } // the message of the error would quote the file
   const mistakes = validateFoundConfig(config, id.repo);
   if (mistakes.length) throw wrong(mistakes);
+  known.set(blob.text, config as BoardConfig);
   return config as BoardConfig;
 }

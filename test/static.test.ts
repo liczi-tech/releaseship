@@ -74,5 +74,5 @@ test('what runs at Cloudflare or in the page uses nothing of Node and writes no 
       seen++;
     }
   }
-  assert.equal(seen, 7);
+  assert.equal(seen, 9);
 });

@@ -1,7 +1,7 @@
 // The board. It draws a `Source` and owns what belongs to the page: the list, the search, open rows, the dialog, the address.
 import { useEffect, useLayoutEffect, useReducer, useRef, useState, useSyncExternalStore } from 'react';
 import { Refused, type App, type AppId, type Problem, type ReleaseRequest, type Run, type Snapshot, type Source, type Version, type Viewer } from '../contract.ts';
-import { fateOf, isRunFor, planList, returnedItems, SHOWS_UP_MS, splitByTarget, versionLabel, type LostStart } from '../model.ts';
+import { fateOf, isOnItsWay, isRunFor, planList, returnedItems, SHOWS_UP_MS, splitByTarget, versionLabel, type LostStart } from '../model.ts';
 import { AppPage } from './AppPage.tsx';
 import { AskDialog } from './AskDialog.tsx';
 import { BoardContext, type BoardView, type Page, type Question } from './context.ts';
@@ -207,7 +207,7 @@ function BoardOf({ source, viewer }: { source: Source; viewer: Viewer | null }) 
   const nameOf = (id: AppId) => config.apps.find((a) => a.id === id)?.name ?? id;
   const current: BoardView['current'] = ({ id }) => {
     for (const run of snapshot.runs) {
-      const item = run.status === 'running' ? run.items.find((i) => i.app === id && ['waiting', 'running', 'unknown'].includes(i.state)) : undefined;
+      const item = run.status === 'running' ? run.items.find((i) => i.app === id && isOnItsWay(i)) : undefined;
       if (item) return { run, item };
     }
     return null;
@@ -222,8 +222,8 @@ function BoardOf({ source, viewer }: { source: Source; viewer: Viewer | null }) 
   const plan = planList(config, snapshot, list).filter((i) => !busy(i.app));
 
   /** One call to the source. Never repeated: when no answer came back, it may have started, and its apps are held.
-      `anyway`: the person confirmed that a held app may run twice. */
-  async function send(request: ReleaseRequest, anyway = false): Promise<Problem | null> {
+      `anyway`: the person confirmed that a held app may run twice. `seen`: what was on the screen, which can be older than what the source has now. */
+  async function send(request: ReleaseRequest, anyway = false, seen: Snapshot = snapshot!): Promise<Problem | null> {
     const ended = source.getProblem();
     if (ended?.code === 'signed-out') return ended;
     const apps = request.items.map((i) => i.app);
@@ -236,7 +236,7 @@ function BoardOf({ source, viewer }: { source: Source; viewer: Viewer | null }) 
     const { runs, deployments } = source.getSnapshot()!;
     const known = new Set([...runs, ...deployments].map((x) => x.id));
     try {
-      const { runId, url } = await source.release(request);
+      const { runId, url } = await source.release(request, seen);
       const start: Started = { id: runId, url, apps, known, at: Date.now() };
       setStarted((all) => [...all, start]);
       setLost((all) => all.filter((s) => !apps.includes(s.app)));
@@ -294,7 +294,7 @@ function BoardOf({ source, viewer }: { source: Source; viewer: Viewer | null }) 
     ask: (a, to, pick = false) => {
       const here = snapshot.apps[a.id]?.[config.environments.at(-1)!.id];
       const from = here?.wanted ?? here?.version;
-      if (from) setQuestion({ app: a, from, to, pick });
+      if (from) setQuestion({ app: a, from, to, pick, seen: snapshot });
     },
     unblock: (a, version) => { source.unblock?.(a.id, version); say(`${a.name} ${versionLabel(snapshot, a.id, version)} is no longer blocked`); },
   };
@@ -319,7 +319,7 @@ function BoardOf({ source, viewer }: { source: Source; viewer: Viewer | null }) 
             clear={sent.some((s) => Date.now() - s.at < SHOWS_UP_MS) ? null : () => { setSeen(new Set()); setStarted([]); setRefusals([]); setSheet(false); }} />
         </>,
       )}
-      {question ? <AskDialog question={question} send={send} close={() => setQuestion(null)} refuse={(p) => refuse([p])} /> : null}
+      {question ? <AskDialog question={question} send={(request, anyway) => send(request, anyway, question.seen)} close={() => setQuestion(null)} refuse={(p) => refuse([p])} /> : null}
     </BoardContext>
   );
 }

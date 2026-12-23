@@ -67,10 +67,12 @@ export interface RunItem {
   url: string | null;
 }
 export interface Run {
-  id: string; url: string | null; startedBy: 'board' | 'elsewhere'; at: string; inOrder: boolean; dryRun: boolean;
+  /** `target`: a key in `targets`. Missing: the source does not say (demo). */
+  id: string; target?: string; url: string | null; startedBy: 'board' | 'elsewhere'; at: string; inOrder: boolean; dryRun: boolean;
   status: 'running' | 'done' | 'failed' | 'refused' | 'unknown';
   /** Why the workflow refused, in its own words. Empty: the reason is only in GitHub, so link to `url`. */
   refusal: string[];
+  /** Empty while nobody knows which apps it has. */
   items: RunItem[];
 }
 /** Something the source could not find out. The board shows the text, which begins with the same words for the same `what`; the rules treat it as unknown. */
@@ -79,6 +81,8 @@ export interface Gap {
   /** `access`: what the App or the person cannot reach. Its text is a whole sentence, and it has no app. */
   what: 'version' | 'newest' | 'history' | 'result' | 'changes' | 'migrations' | 'blocks' | 'runs' | 'access';
   text: string;
+  /** GitHub did not answer, so nobody knows whether there is something. */
+  unread?: true;
 }
 export interface Abilities {
   /** Kinds of target this source can start. Everything else is shown with the manual step. */
@@ -134,7 +138,8 @@ export interface Source {
   getProblem(): Problem | null;
   subscribe(listener: () => void): () => void;
   refresh(): void;
-  release(request: ReleaseRequest): Promise<Started>;
+  /** `seen`: what was on the screen when the person approved. What changed since then is refused. */
+  release(request: ReleaseRequest, seen: Snapshot): Promise<Started>;
   /** Which board this is, in words: "harbor-shop/infra, branch trial/x". The title is only what its file claims. Missing: there is only one (demo). */
   board?: string;
   /** Null: nobody is signed in. After 8 hours it still says who was, because the old data stays. Missing: there is no sign-in (demo). */

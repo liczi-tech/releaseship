@@ -227,6 +227,7 @@ export async function readBoard({ config, github, now, dryRun, cache }: { config
       if (now?.version == null || (spot.results.get(now.oid)?.state ?? 'unknown') !== 'unknown') continue;
       gap(spot.app, spot.env, 'result', read.has(now.oid) ? `none was found${now.edge ? ' in what was read' : ''}. Argo CD has to report it to GitHub.`
         : problem || `it went there before the last ${commits.length} commits of ${repo}, so nobody looked it up.`, `${short(now.version)} on ${envName(spot.env)}`);
+      if (problem && !read.has(now.oid)) gaps.at(-1)!.unread = true;
     }
     if (commits.length && mine.some((s) => s.changes.slice(1).some((c) => !read.has(c.oid)))) {
       gap(null, null, 'result', `only the last ${commits.length} commits of ${repo}, branch ${branch}, were read.`, 'older deployments');
@@ -396,22 +397,25 @@ export async function readBoard({ config, github, now, dryRun, cache }: { config
   };
 }
 
-const NEEDS = ['contents', 'statuses', 'checks', 'actions'];
+const NEEDS = { contents: 'read', statuses: 'read', checks: 'read', actions: 'write' };
 interface Installation { account: { login: string } | null; suspended_at: string | null; permissions: Record<string, string> }
 
+/** `start`: whether the App may start workflows there. True when GitHub does not say, because then it decides at the start. */
+export interface Access { gaps: Gap[]; start: boolean }
 /** What the App cannot reach at the owner of the board. A question that fails adds nothing: what cannot be read has a gap of its own. */
-export async function readAccess(owner: string, github: GitHub): Promise<Gap[]> {
-  const say = (text: string): Gap[] => [{ app: null, env: null, what: 'access', text }];
+export async function readAccess(owner: string, github: GitHub): Promise<Access> {
+  const say = (text: string, start = false): Access => ({ gaps: [{ app: null, env: null, what: 'access', text }], start });
+  const nothing: Access = { gaps: [], start: true };
   try {
     const found = await github.rest('GET', ['user', 'installations'], { per_page: '100' });
     const installations: Installation[] = found.installations;
     const mine = installations.find((i) => i.account?.login.toLowerCase() === owner.toLowerCase());
     if (!mine) {
-      return found.total_count > installations.length ? [] // it may be among those that were not listed
+      return found.total_count > installations.length ? nothing // it may be among those that were not listed
         : say(`GitHub shows nothing private of ${owner}. Either the App is not installed there, or you have no access, or your organization uses single sign-on: open https://github.com/orgs/${owner}/sso, then sign out and in again.`);
     }
     if (mine.suspended_at) return say(`The App is paused for ${owner}. An owner can switch it on again.`);
-    const missing = NEEDS.filter((name) => !mine.permissions[name]).map((name) => `${name}: read`);
-    return missing.length ? say(`The App lacks a permission for ${owner}: ${missing.join(', ')}. An owner can grant it in the settings of the App.`) : [];
-  } catch { return []; }
+    const missing = Object.entries(NEEDS).filter(([name, need]) => !mine.permissions[name] || (need === 'write' && mine.permissions[name] === 'read')).map(([name, need]) => `${name}: ${need}`);
+    return missing.length ? say(`The App lacks a permission for ${owner}: ${missing.join(', ')}. An owner can grant it in the settings of the App.`, !missing.includes('actions: write')) : nothing;
+  } catch { return nothing; }
 }

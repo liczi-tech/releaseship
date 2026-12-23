@@ -535,7 +535,8 @@ test('asking: a sign-in that ends in the middle of a read is no gap', async () =
 test('access: what the App cannot reach is said once, in a sentence that names a way out', async () => {
   const { github } = checkoutOnly();
   github.tokens.set('ghu_1', { person: github.people.mona!, until: Infinity });
-  const access = (owner = 'Harbor-Shop') => readAccess(owner, createGitHub({ token: 'ghu_1', fetch: github.fetch }));
+  const asked = (owner = 'Harbor-Shop') => readAccess(owner, createGitHub({ token: 'ghu_1', fetch: github.fetch }));
+  const access = async (owner?: string) => (await asked(owner)).gaps;
   const [full] = github.installations as any[];
   assert.deepEqual(await access(), []);
   const [none, ...more] = await access('evil');
@@ -544,7 +545,12 @@ test('access: what the App cannot reach is said once, in a sentence that names a
   github.installations = [{ ...full, suspended_at: '2026-12-01T00:00:00Z' }];
   assert.match((await access())[0]!.text, /is paused for Harbor-Shop/);
   github.installations = [{ ...full, permissions: { contents: 'read', metadata: 'read' } }];
-  assert.match((await access())[0]!.text, /lacks a permission for Harbor-Shop: statuses: read, checks: read, actions: read\./);
+  assert.match((await access())[0]!.text, /lacks a permission for Harbor-Shop: statuses: read, checks: read, actions: write\./);
+  assert.equal((await asked()).start, false);
+  github.installations = [{ ...full, permissions: { ...full.permissions, actions: 'read' } }];
+  assert.deepEqual([(await asked()).start, (await access())[0]!.text], [false, 'The App lacks a permission for Harbor-Shop: actions: write. An owner can grant it in the settings of the App.']);
+  github.installations = [{ ...full, permissions: { ...full.permissions, checks: undefined } }];
+  assert.deepEqual([(await asked()).start, (await access()).length], [true, 1], 'without the reasons of a refusal, but it can start');
   github.instead = () => Response.json({ total_count: 101, installations: [] });
   assert.deepEqual(await access(), [], 'it may be among those that were not listed');
   for (const strange of [() => new Response('', { status: 500 }), () => Response.json({}), () => Response.json({ total_count: 1, installations: [{ account: null }] })]) {

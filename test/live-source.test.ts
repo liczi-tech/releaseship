@@ -1,45 +1,9 @@
 // The live source: it reads GitHub (test/fake-github.ts) through the real client and the real sign-in.
-import test, { type TestContext } from 'node:test';
+import test from 'node:test';
 import assert from 'node:assert/strict';
-import { Refused } from '../src/contract.ts';
-import { boardFrom } from '../src/live/board-file.ts';
-import { createLiveSource } from '../src/live/source.ts';
-import { harborShop, INFRA } from './fixtures/harbor-shop.ts';
-import { world } from './tab.ts';
+import { INFRA } from './fixtures/harbor-shop.ts';
+import { FILE, HOUR, page, settled } from './live-page.ts';
 
-const FILE = '.github/releaseship.json';
-const HOUR = 3_600_000;
-const settled = async () => { for (let i = 0; i < 400; i++) await new Promise((done) => setImmediate(done)); };
-
-/** Harbor Shop with its file, one tab, and a page that is visible. Nobody is signed in yet. */
-function page(t: TestContext, address = `/?board=${INFRA}`) {
-  t.mock.timers.enable({ apis: ['setTimeout'] });
-  const doc = Object.assign(new EventTarget(), { hidden: false });
-  Object.assign(globalThis, { document: doc });
-  t.after(() => { delete (globalThis as { document?: unknown }).document; });
-  const shop = harborShop();
-  shop.infra.commit({ files: { [FILE]: JSON.stringify(shop.config) } });
-  const { github, clock, tab } = world(shop.github);
-  const here = tab(address);
-  const w = {
-    ...shop, clock, tab: here, drawn: 0,
-    /** How often the file of the board was read. */
-    reads: () => github.seen.filter((x) => x.endsWith('BoardFile')).length,
-    source: undefined as unknown as ReturnType<typeof createLiveSource>,
-    /** A page load. Somebody looks at it at once. */
-    load: async () => {
-      const trouble = await here.open();
-      w.source = createLiveSource({ login: here.signIn, trouble, board: boardFrom(here.location.search), fetch: here.fetch, now: () => clock.now });
-      const close = w.source.subscribe(() => { w.drawn++; });
-      await settled();
-      return close;
-    },
-    signedIn: async (login = 'mona') => { assert.equal(await here.arrive(login), null); return w.load(); },
-    show: (visible: boolean) => { doc.hidden = !visible; doc.dispatchEvent(new Event('visibilitychange')); return settled(); },
-    pass: async (ms: number) => { clock.now += ms; t.mock.timers.tick(ms); await settled(); },
-  };
-  return w;
-}
 const code = (w: ReturnType<typeof page>) => w.source.getProblem()?.code;
 
 test('live source: signed out it asks nothing and says what this is', async (t) => {
@@ -304,10 +268,4 @@ test('live source: a refused sign-in says nothing to somebody who is still signe
   assert.equal(await w.tab.open('/?code=his&state=his'), 'start-again');
   await w.load();
   assert.deepEqual([w.source.getViewer!()?.login, w.source.getProblem()!.text], ['mona', 'Which board do you want to open? Name the repository that has its file.']);
-});
-
-test('live source: nothing can be released yet', async (t) => {
-  const w = page(t);
-  await w.signedIn();
-  await assert.rejects(w.source.release({ items: [], inOrder: false, block: null }), (e) => e instanceof Refused && e.problem.code === 'not-built');
 });

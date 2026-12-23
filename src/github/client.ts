@@ -9,6 +9,11 @@ export interface GitHub {
   graphql(query: string, variables: Record<string, unknown>): Promise<{ data: any; errors: GraphqlError[] }>;
   /** The address comes in parts, so that a name cannot lead to another repository. */
   rest(method: string, segments: string[], query?: Record<string, string>, body?: unknown): Promise<any>;
+  /**
+   * Sends a start, once and never again, and does not follow it to another address. Null: GitHub did not answer, so it may have
+   * arrived. Rejects when it did not. Any other answer comes back with its status.
+   */
+  start(segments: string[], body: unknown): Promise<{ status: number; content: any } | null>;
   /** After a sign-out: what still waits for its turn is not sent any more. */
   close(): void;
 }
@@ -45,13 +50,14 @@ export function createGitHub({ token, fetch, now = Date.now }: { token: string; 
     return limit.error;
   }
   let checking: Promise<boolean> | null = null;
-  const send = (method: string, path: string, body?: unknown) => fetch(API + path, {
+  const send = (method: string, path: string, body?: unknown, redirect: RequestRedirect = 'follow') => fetch(API + path, {
     method,
     headers: { Authorization: `Bearer ${token}`, Accept: 'application/vnd.github+json', 'X-GitHub-Api-Version': '2026-03-10' },
     body: body === undefined ? null : JSON.stringify(body),
     cache: 'no-store', // GitHub allows a browser to use an answer again for a minute, and to write it to the disk
     credentials: 'omit',
     signal: AbortSignal.timeout(20_000),
+    redirect,
   });
   /** GitHub also says 401 when the App lacks a permission. So ask for what every sign-in may see. */
   const isOver = () => checking ??= send('GET', '/user').then((answer) => (over ||= answer.status === 401), () => false).finally(() => { checking = null; });
@@ -71,6 +77,16 @@ export function createGitHub({ token, fetch, now = Date.now }: { token: string; 
   return {
     close: () => { over = true; },
     rest: async (method, segments, query, body) => (await ask(method, addressOf(segments, query), body)).content,
+    async start(segments, body) {
+      const path = addressOf(segments);
+      if (over) throw signedOut();
+      if (limit && now() < limit.until) throw limit.error;
+      const answer = await send('POST', path, body, 'manual').catch(() => null);
+      if (!answer || answer.status >= 500) return null;
+      if (answer.status === 401 && await isOver()) throw signedOut();
+      if (isLimit(answer)) throw limited(answer.headers);
+      return { status: answer.status, content: await answer.text().then(readJson).catch(() => null) };
+    },
     async graphql(query, variables) {
       const { content, headers } = await ask('POST', '/graphql', { query, variables });
       const errors: GraphqlError[] = content?.errors ?? [];

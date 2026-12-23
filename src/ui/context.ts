@@ -6,7 +6,7 @@ import type { PlanItem } from '../model.ts';
 export type Page = 'dashboard' | 'deployments';
 export type Environment = BoardConfig['environments'][number];
 /** The question before a rollback or another sync. `from` is what Git asked for when the person looked. */
-export interface Question { app: App; from: Version; to: Version; /** Opens on the choice of the version. */ pick: boolean }
+export interface Question { app: App; from: Version; to: Version; /** Opens on the choice of the version. */ pick: boolean; /** The board when it was asked. */ seen: Snapshot }
 
 export interface BoardView {
   snapshot: Snapshot;

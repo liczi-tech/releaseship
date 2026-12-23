@@ -1,6 +1,6 @@
 // Pure rules of the board: no DOM, no network, no clock. Covered by test/model.test.ts, rules.test.ts and config.test.ts.
 // Every app has a release cycle of its own: its versions, its deployments and its rollbacks touch no other app.
-import type { Abilities, App, AppId, BoardConfig, Deployment, EnvId, Gap, Mode, Place, Release, Run, Snapshot, Target, Version } from './contract.ts';
+import type { Abilities, App, AppId, BoardConfig, Deployment, EnvId, Gap, Mode, Place, Problem, ProblemCode, Release, ReleaseRequest, Run, RunItem, Snapshot, Target, Version } from './contract.ts';
 
 /** What the rules need to know. A `Snapshot` has it, and so has the data of the demo. */
 export interface Facts {
@@ -204,6 +204,100 @@ export function releaseAction(config: BoardConfig, app: App, state: Facts, versi
     }
   }
   return { action: 'deploy' };
+}
+
+/** What a refused start says: the code, and the sentence after the app and its version. */
+export const WHY_NOT: Record<Why, { code: ProblemCode; text: string }> = {
+  unknown: { code: 'unknown-version', text: 'is not a version the board knows. Pick another one.' },
+  'never-ran': { code: 'never-ran', text: 'never ran on production, so there is nothing to go back to. Pick a version that did.' },
+  blocked: { code: 'blocked', text: 'is blocked. Unblock it first, or pick another version.' },
+  current: { code: 'current', text: 'is what Git already asks for. There is nothing to do.' },
+  'not-tested': { code: 'not-tested', text: 'was not on test yet. Wait until it is healthy there.' },
+  unhealthy: { code: 'unhealthy', text: 'is not healthy on test. Fix it there, or pick another version.' },
+  unconfirmed: { code: 'unconfirmed', text: 'has no result on test yet. Wait for it.' },
+  'by-hand': { code: 'not-releasable', text: 'goes to production another way.' },
+};
+
+const SHORT = /^(?:sha-)?[0-9a-f]{7,40}$/;
+const IMAGE_TAG = /^[A-Za-z0-9_][A-Za-z0-9._-]{0,127}$/;
+/** One line without control characters, and not only spaces. */
+const REASON = /^(?=.*\S)[^\p{Cc}\p{Cs}\u2028\u2029]{1,200}$/u;
+const bare = (version: Version) => version.replace(/^sha-/, '');
+/** The known version that a commit means, also one that is cut to 7 characters or more. Null: none, or more than one. */
+export function fullVersion(releases: Versioned[] | undefined, text: string): Version | null {
+  const found = SHORT.test(text) ? (releases ?? []).filter(({ version }) => (COMMIT.test(version) || /^sha-/.test(version) && SHORT.test(version)) && bare(version).startsWith(bare(text))) : [];
+  return found.length === 1 ? found[0]!.version : null;
+}
+
+export type Pin = Extract<Target, { type: 'pin' }>;
+/** What may go out, with full versions. `from` is still what the person saw. */
+export interface Approved { target: string; items: { app: AppId; from: Version; to: Version; mode: Mode }[] }
+/** Whether two targets are the same workflow on the same branch. */
+export const samePlace = (a: Target | undefined, b: Target | undefined) => a?.type === 'pin' && b?.type === 'pin'
+  && a.repo.toLowerCase() === b.repo.toLowerCase() && a.workflow === b.workflow && (a.branch ?? 'main') === (b.branch ?? 'main');
+export const isPin = (target: Target | undefined): target is Pin => target?.type === 'pin';
+/** An app in a run that has not ended is still on its way, also when nobody can tell how far it is. */
+export const isOnItsWay = (item: Pick<RunItem, 'state'>) => ['waiting', 'running', 'unknown'].includes(item.state);
+
+/** Checks 2 to 4 of a start, before anything is asked. They protect against mistakes; what must hold is checked by the workflow (decision 7). */
+export function checkRequest(config: BoardConfig, { items, block }: ReleaseRequest): Problem | null {
+  if (items.length < 1 || items.length > 50) return { code: 'bad-request', text: 'A list has 1 to 50 apps.' };
+  if (block !== null && items.length > 1) return { code: 'bad-request', text: 'Only the rollback of one app can block a version.' };
+  if (block !== null && !REASON.test(block)) return { code: 'bad-request', text: 'The reason for a block is one line of 1 to 200 characters.' };
+  const apps = items.map((i) => config.apps.find((a) => a.id === i.app));
+  const unknown = apps.indexOf(undefined);
+  if (unknown >= 0) return { code: 'unknown-app', text: `This board has no app "${items[unknown]!.app}".`, app: items[unknown]!.app };
+  const known = apps as App[];
+  const twice = known.find((a, i) => known.indexOf(a) !== i);
+  if (twice) return { code: 'twice', text: `The list has ${twice.name} twice. Keep one of them.`, app: twice.id };
+  const wrong = items.findIndex(({ from, to }) => !SHORT.test(to) || !IMAGE_TAG.test(from));
+  if (wrong >= 0) return { code: 'bad-version', text: `The version of ${known[wrong]!.name} is not one the workflow can read. It has to be a commit.`, app: known[wrong]!.id };
+  const targets = known.map((a) => (a.target ? config.targets[a.target] : undefined));
+  const byHand = targets.findIndex((t) => !isPin(t));
+  if (byHand >= 0) return { code: 'not-releasable', text: `${known[byHand]!.name} ${WHY_NOT['by-hand'].text}`, app: known[byHand]!.id };
+  const other = known.findIndex((a) => a.target !== known[0]!.target);
+  if (other >= 0) return { code: 'several-targets', text: `${known[other]!.name} and ${known[0]!.name} go out with different workflows. Start them apart.`, app: known[other]!.id };
+  return null;
+}
+
+/**
+ * Checks 5 to 10, on a read that began after the click. `seen` is the file of the board on the person's screen: a source
+ * gives the same object for the same text, so any other one is another file.
+ */
+export function checkFresh({ items, block }: ReleaseRequest, seen: BoardConfig, fresh: Snapshot): Approved | Problem {
+  const { config } = fresh;
+  const last = lastEnv(config);
+  if (!fresh.can.targets.includes('pin')) return { code: 'not-allowed', text: 'The App may not start workflows there. It needs "Actions: write", which an owner can grant in the settings of the App.', app: items[0]!.app };
+  if (config !== seen) return { code: 'moved', text: 'The file of the board changed since you looked, for example what is released and how. Look at the board again before you release.', app: items[0]!.app };
+  const all = items.map((item) => ({ ...item, app: config.apps.find((a) => a.id === item.app)!, here: fresh.apps[item.app]?.[last] }));
+  const no = (app: App, code: ProblemCode, text: string): Problem => ({ code, text, app: app.id });
+  for (const { app, from, here } of all) {
+    if (!here) return no(app, 'moved', fresh.gaps.find((g) => g.app === app.id && g.env === last && g.what === 'version')?.text ?? `The version of ${app.name} cannot be read.`);
+    const asked = wanted(here);
+    if (asked !== from) return no(app, 'moved', `Git now asks for ${app.name} ${asked === null ? 'nothing' : versionLabel(fresh, app.id, asked)}. Look at the board again before you release.`);
+    if (fresh.gaps.some((g) => g.app === app.id && g.env === last && g.unread)) return no(app, 'github-down', `GitHub did not give the results of ${app.name}. Nothing was started. Try again in a minute.`);
+  }
+  const found: Approved['items'] = [];
+  for (const { app, from, to } of all) {
+    const version = fullVersion(fresh.releases[app.id], to);
+    if (version === null) return no(app, 'unknown-version', `${app.name} ${versionLabel(fresh, app.id, to)} ${WHY_NOT.unknown.text}`);
+    found.push({ app: app.id, from, to: version, mode: 'deploy' });
+  }
+  for (const [i, { app }] of all.entries()) {
+    const { action, why = 'unknown' } = releaseAction(config, app, fresh, found[i]!.to);
+    if (!action) return no(app, WHY_NOT[why].code, `${app.name} ${versionLabel(fresh, app.id, found[i]!.to)} ${WHY_NOT[why].text}`);
+    found[i]!.mode = action;
+  }
+  if (block !== null && found[0]!.mode !== 'rollback') return no(all[0]!.app, 'bad-request', 'Only a rollback can block the version that production leaves.');
+  const target = all[0]!.app.target!;
+  for (const [i, { app }] of all.entries()) {
+    if (found[i]!.mode === 'rollback') continue; // in an incident nothing may stand in its way (decision 22)
+    if (fresh.gaps.some((g) => g.what === 'runs')) return no(app, 'busy', `The runs of the workflow cannot be read, so nobody knows whether ${app.name} is deploying. Until then only a rollback can start.`);
+    const active = fresh.runs.filter((r) => r.status === 'running');
+    if (active.some((r) => r.items.some((item) => item.app === app.id && isOnItsWay(item)))) return no(app, 'busy', `${app.name} is still deploying. Wait until it is done.`);
+    if (active.some((r) => r.items.length === 0 && samePlace(config.targets[r.target ?? ''], config.targets[target]))) return no(app, 'busy', 'Somebody started a release a moment ago. Wait until its list is known.');
+  }
+  return { target, items: found };
 }
 
 /** What the dashboard says about one app: the newest release it could get, and what stands in the way. */
