@@ -1,4 +1,4 @@
-// Pure rules of the board: no DOM, no network. Everything here is covered by test/model.test.ts.
+// Pure rules of the board: no DOM, no network, no clock. Covered by test/model.test.ts, rules.test.ts and config.test.ts.
 // Every app has a release cycle of its own: its versions, its deployments and its rollbacks touch no other app.
 import type { Abilities, App, AppId, BoardConfig, Deployment, EnvId, Gap, Mode, Place, Release, Run, Target, Version } from './contract.ts';
 import type { DemoDeployment, DemoState } from './demo/data.ts';

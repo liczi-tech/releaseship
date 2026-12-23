@@ -1,12 +1,14 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import type { App, BoardConfig, RunItem } from '../src/contract.ts';
+import type { App, BoardConfig, RunItem, Snapshot } from '../src/contract.ts';
 import { config, state, type DemoState } from '../src/demo/data.ts';
 import { appStatus, earlierVersions, finishDeployment, githubSteps, planList, releaseAction, returnedItems, splitByTarget, versionLabel, type Facts } from '../src/model.ts';
 
 // Checkout: 2.8.1 on test, 2.6.0 on production, and 2.4.0 was there before it.
 const app = (id: string): App => config.apps.find((a) => a.id === id)!;
 const facts = (change: (s: Facts) => void): Facts => { const s: Facts = structuredClone(state); change(s); return s; };
+/** Compiles only while what a source reports has everything the rules need. */
+export const fits = (snapshot: Snapshot): Facts => snapshot;
 const onTest = (place: Facts['apps'][string][string]) => facts((s) => { s.apps.checkout!.test = place; });
 const act = (version: string, s: Facts, a = app('checkout')) => releaseAction(config, a, s, version);
 const status = (s: Facts, a = app('checkout')) => appStatus(config, a, s);
