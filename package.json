@@ -10,7 +10,7 @@
   },
   "scripts": {
     "dev": "vite --host 127.0.0.1 --port 8791 --open /demo.html",
-    "start": "vite build && node server/main.ts",
+    "start": "vite build && node scripts/preview.ts",
     "test": "node --test 'test/*.test.ts'",
     "bundle": "node scripts/bundle.mjs",
     "test:browser": "npm run build && npm run bundle && playwright test",

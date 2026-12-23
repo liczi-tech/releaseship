@@ -6,6 +6,7 @@ import type { AddressInfo } from 'node:net';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { serveFolder } from '../scripts/static.ts';
+import { readdir, readFile } from 'node:fs/promises';
 
 /** A folder with a neighbour that must stay out of reach. `fetch` tidies "..", so the requests are made by hand. */
 async function served(t: TestContext) {
@@ -47,4 +48,30 @@ test('the static server stays in its folder and survives a broken address', asyn
     assert.deepEqual([status, body], [404, 'Not found'], path);
   }
   assert.equal((await get('/')).status, 200);
+});
+
+test('attack: a hostile page frames or opens us, or a script gets in: the headers of the page are exactly these', async () => {
+  const read = (path: string) => readFile(new URL(`../${path}`, import.meta.url), 'utf8');
+  assert.equal(await read('public/_headers'), `/*
+  Content-Security-Policy: default-src 'none'; script-src 'self'; style-src 'self'; font-src 'self'; img-src 'self'; connect-src 'self' https://api.github.com; base-uri 'none'; form-action 'none'; frame-ancestors 'none'; require-trusted-types-for 'script'; trusted-types 'none'
+  Cross-Origin-Opener-Policy: same-origin
+  Cache-Control: public, max-age=0, must-revalidate, no-transform
+  Referrer-Policy: no-referrer
+  Strict-Transport-Security: max-age=31536000
+  X-Content-Type-Options: nosniff
+`);
+  assert.deepEqual(JSON.parse(await read('public/_routes.json')), { version: 1, include: ['/api/*'], exclude: [] }, 'the function never sees the address of the page');
+});
+
+test('what runs at Cloudflare or in the page uses nothing of Node and writes no log', async () => {
+  const root = new URL('../', import.meta.url);
+  assert.deepEqual(await readdir(new URL('server/', root)), ['exchange.ts']);
+  let seen = 0;
+  for (const folder of ['server/', 'functions/', 'src/github/', 'src/live/']) {
+    for (const name of (await readdir(new URL(folder, root), { recursive: true })).filter((n) => n.endsWith('.ts'))) {
+      assert.doesNotMatch(await readFile(new URL(folder + encodeURI(name), root), 'utf8'), /node:|process\.|Buffer|console\./, folder + name);
+      seen++;
+    }
+  }
+  assert.equal(seen, 7);
 });
