@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import type { App, BoardConfig, Target, VersionFile } from '../src/contract.ts';
 import { config } from '../src/demo/data.ts';
-import { validateConfig } from '../src/model.ts';
+import { validateConfig, validateFoundConfig } from '../src/model.ts';
 
 type Pin = Extract<Target, { type: 'pin' }>;
 type Tag = Extract<Target, { type: 'tag' }>;
@@ -98,7 +98,7 @@ test('attack: a configuration that leaves its repository is refused, by the boar
       for (const { pattern } of places) assert.equal(new RegExp(pattern, 'u').test(value), valid, `schema: ${JSON.stringify(value)}`);
     }
   };
-  const repos = [['../..', 'a/..', '../b', './b', 'a/.', '%2e%2e/b', 'a/%2e%2e', 'a/b/c', 'a/b?c', 'a/b#c', 'a/b\n'], ['a/b', 'harbor-shop/.github', 'a/..b', 'a/b.c_d-e']] as const;
+  const repos = [['../..', 'a/..', '../b', './b', 'a/.', '%2e%2e/b', 'a/%2e%2e', '__proto__/b', '-a/b', 'a/b/c', 'a/b?c', 'a/b#c', 'a/b\n'], ['a/b', 'harbor-shop/.github', 'a/..b', 'a/b.c_d-e']] as const;
   check([pin.repo, tag.repo, app.properties.repo, source.properties.repo], (repo) => errors((_, checkout) => { checkout.repo = repo; }), [...repos[0]], [...repos[1]]);
   check([], (repo) => errors((_, checkout) => { checkout.versions.test!.repo = repo; }), [...repos[0]], [...repos[1]]);
   check([], (repo) => errors((_, __, cluster) => { cluster.repo = repo; }), [...repos[0]], [...repos[1]]);
@@ -107,4 +107,36 @@ test('attack: a configuration that leaves its repository is refused, by the boar
   check([pin.branch, source.properties.branch], (branch) => errors((_, __, cluster) => { cluster.branch = branch; }).filter((e) => !e.includes('writes to branch')),
     ['a..b', '..', 'main:secret', 'a b', 'a\tb', 'a\nb', 'a\u0000b', 'a\u007fb', ''], ['main', 'release/2.x', 'trial']);
   check([], (branch) => errors((_, checkout) => { checkout.versions.test!.branch = branch; }), ['a..b', 'main:secret', 'a b'], ['release/2.x']);
+});
+
+test('attack: a link to a hostile board, whose file names workflows and repositories of somebody else', () => {
+  const found = (change: (c: BoardConfig, checkout: App, cluster: Pin) => void, repo = 'harbor-shop/infra') => {
+    const c = structuredClone(config);
+    // The demo also releases by tag from other repositories, which a found file may not.
+    c.targets = { cluster: c.targets.cluster! };
+    for (const a of c.apps) if (a.target !== 'cluster') a.target = null;
+    change(c, c.apps.find((a) => a.id === 'checkout')!, c.targets.cluster as Pin);
+    return validateFoundConfig(c, repo);
+  };
+  assert.deepEqual(found(() => {}), []);
+  assert.deepEqual(found(() => {}, 'Harbor-Shop/Infra'), [], 'the same one to GitHub');
+  assert.ok(found(() => {}, 'evil/shop').includes('target "cluster": repo must be evil/shop, the repository of this file.'));
+  assert.ok(found(() => {}, 'evil/shop').some((e) => /^The repository harbor-shop\/\S+ does not belong to evil/.test(e)));
+  assert.deepEqual(found((_, __, cluster) => { cluster.repo = 'harbor-shop/other'; }), ['target "cluster": repo must be harbor-shop/infra, the repository of this file.'], 'also of the same owner');
+  assert.deepEqual(found((c) => { c.targets.unused = { type: 'tag', repo: 'evil/shop', prefix: 'v' }; }), ['target "unused": repo must be harbor-shop/infra, the repository of this file.']);
+  assert.deepEqual(found((_, checkout) => { checkout.repo = 'evil/shop'; }), ['The repository evil/shop does not belong to harbor-shop, the owner of this file.']);
+  assert.deepEqual(found((_, checkout) => { checkout.versions.test!.repo = 'harbor-shop.evil/infra'; }), ['The repository harbor-shop.evil/infra does not belong to harbor-shop, the owner of this file.']);
+  assert.deepEqual(found((c) => { c.apps = Array.from({ length: 51 }, (_, i) => ({ ...c.apps[0]!, id: `a${i}` })); }), ['apps has 51 entries. At most 50 are allowed.']);
+  assert.deepEqual(found((c) => { c.apps = Array.from({ length: 50 }, (_, i) => ({ ...c.apps[0]!, id: `a${i}` })); }), []);
+  assert.deepEqual(found((c) => { while (c.environments.length < 6) c.environments.unshift({ id: `e${c.environments.length}`, name: 'E' }); }), ['environments has 6 entries. At most 5 are allowed.']);
+});
+
+test('a found file cannot break the page: names are text, and anything else is an error', () => {
+  const c = structuredClone(config) as any;
+  c.apps[0].name = { toString: 'x' };
+  c.environments[0].name = ['Test'];
+  assert.deepEqual(validateFoundConfig(c, 'harbor-shop/infra').filter((e) => e.includes('name.')), ['environments[0] has no name.', 'apps[0] has no name.']);
+  for (const wrong of [null, 7, 'text', [], {}, { apps: 7, targets: [], environments: 'x' }, { apps: [null], targets: { a: null }, environments: [null] }, { version: 1, title: 'x', apps: [{ versions: { a: null } }], targets: {}, environments: {} }]) {
+    assert.ok(validateFoundConfig(wrong, 'a/b').length > 0, JSON.stringify(wrong));
+  }
 });

@@ -77,7 +77,7 @@
             },
             "repo": {
               "type": "string",
-              "pattern": "^(?!\\.{1,2}/)[\\w.-]+/(?!\\.{1,2}$)[\\w.-]+$",
+              "pattern": "^[A-Za-z0-9][\\w.-]*/(?!\\.{1,2}$)[\\w.-]+$",
               "description": "owner/name on GitHub"
             },
             "workflow": {
@@ -113,7 +113,7 @@
             },
             "repo": {
               "type": "string",
-              "pattern": "^(?!\\.{1,2}/)[\\w.-]+/(?!\\.{1,2}$)[\\w.-]+$",
+              "pattern": "^[A-Za-z0-9][\\w.-]*/(?!\\.{1,2}$)[\\w.-]+$",
               "description": "owner/name on GitHub"
             },
             "prefix": {
@@ -136,7 +136,7 @@
       "properties": {
         "repo": {
           "type": "string",
-          "pattern": "^(?!\\.{1,2}/)[\\w.-]+/(?!\\.{1,2}$)[\\w.-]+$",
+          "pattern": "^[A-Za-z0-9][\\w.-]*/(?!\\.{1,2}$)[\\w.-]+$",
           "description": "owner/name on GitHub"
         },
         "file": {
@@ -183,7 +183,7 @@
         },
         "repo": {
           "type": "string",
-          "pattern": "^(?!\\.{1,2}/)[\\w.-]+/(?!\\.{1,2}$)[\\w.-]+$",
+          "pattern": "^[A-Za-z0-9][\\w.-]*/(?!\\.{1,2}$)[\\w.-]+$",
           "description": "Where the code lives, for the list of changes"
         },
         "paths": {

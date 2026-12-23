@@ -26,11 +26,12 @@ const isList = (v: unknown) => Array.isArray(v) && v.length > 0 && v.every(isTex
 const APP_ID = /^[A-Za-z0-9][A-Za-z0-9._-]*$/;
 const COMMIT = /^[0-9a-f]{40}$/;
 // These become parts of addresses at GitHub. `fetch` resolves "..", so a name with it could call another repository.
-const REPO = /^(?!\.{1,2}\/)[\w.-]+\/(?!\.{1,2}$)[\w.-]+$/;
+const REPO = /^[A-Za-z0-9][\w.-]*\/(?!\.{1,2}$)[\w.-]+$/;
 const WORKFLOW = /^[A-Za-z0-9._-]+\.ya?ml$/;
 const BRANCH = /^(?!.*\.\.)[^:\s\x00-\x1f\x7f]+$/;
 
-const isBranch = (v: unknown) => typeof v === 'string' && BRANCH.test(v);
+export const isRepo = (v: unknown): v is string => typeof v === 'string' && REPO.test(v);
+export const isBranch = (v: unknown): v is string => typeof v === 'string' && BRANCH.test(v);
 
 /** Every problem in a configuration, as readable sentences. An empty list means it is valid. */
 export function validateConfig(config: unknown): string[] {
@@ -93,6 +94,28 @@ export function validateConfig(config: unknown): string[] {
       errors.push(`${name} goes straight to "${last}". Say so on purpose with "gate": "none".`);
     }
   });
+  return errors;
+}
+
+const MOST = { apps: 50, environments: 5 };
+/**
+ * The same for a file that was found in a repository. Anybody can send somebody a link to a board, so its file is not
+ * trusted: it starts only workflows of its own repository, and reads only repositories of the same owner.
+ */
+export function validateFoundConfig(config: unknown, repo: string): string[] {
+  if (!isObject(config)) return validateConfig(config);
+  const entries = (v: unknown): any[] => (Array.isArray(v) ? v : isObject(v) ? Object.values(v) : []);
+  const [environments, targets, apps] = [entries(config.environments), Object.entries<any>(isObject(config.targets) ? config.targets : {}), entries(config.apps)];
+  if (apps.length > MOST.apps) return [`apps has ${apps.length} entries. At most ${MOST.apps} are allowed.`];
+  if (environments.length > MOST.environments) return [`environments has ${environments.length} entries. At most ${MOST.environments} are allowed.`];
+  const errors = validateConfig(config);
+  const lower = (v: unknown) => String(v).toLowerCase(); // GitHub does not tell Harbor-Shop from harbor-shop
+  const owner = (v: unknown) => lower(v).split('/')[0];
+  for (const [id, target] of targets) if (lower(target?.repo) !== lower(repo)) errors.push(`target "${id}": repo must be ${repo}, the repository of this file.`);
+  const foreign = apps.flatMap((app) => [app?.repo, ...entries(app?.versions).map((v) => v?.repo)]).filter((other) => owner(other) !== owner(repo));
+  for (const other of new Set(foreign)) errors.push(`The repository ${String(other)} does not belong to ${repo.split('/')[0]}, the owner of this file.`);
+  for (const [i, env] of environments.entries()) if (!isText(env?.name)) errors.push(`environments[${i}] has no name.`);
+  for (const [i, app] of apps.entries()) if (!isText(app?.name)) errors.push(`apps[${i}] has no name.`);
   return errors;
 }
 
