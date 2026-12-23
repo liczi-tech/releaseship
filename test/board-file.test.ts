@@ -41,12 +41,17 @@ test('attack: a link to a hostile board, whose address leaves its place', () => 
   }
 });
 
-test('attack: a branch that is a commit, a pull request or an expression', () => {
+const refusesBranches = (branches: string[]) => {
+  for (const branch of branches) assert.equal(code(`?${new URLSearchParams({ board: INFRA, branch })}`), 'no-board', JSON.stringify(branch));
+};
+test('attack: a branch that is none, a commit or a pull request', () => {
   const oid = '9f31c2e'.padEnd(40, '0');
-  for (const branch of [oid, oid.toUpperCase(), 'a'.repeat(64), 'refs/pull/7/head', 'refs/heads/main', 'HEAD', 'HEAD~1', 'main^', 'main^{/secret}', 'main@{1}', '@{u}', '@',
-    'a..b', '..', 'x:y', 'main:secret', ':', 'a b', ' ', 'a\u00a0b', 'a\tb', 'a\nb', 'a\u0000b', 'a\u007fb', 'a\u202eb', 'a\u200bb', 'your\u2800account', 'a\u3164b', '', '/a', 'a/', 'a//b', '.a', 'a/.b', 'a.', 'a.lock', 'a?', 'a*', 'a[b', 'a\\b', 'a'.repeat(256)]) {
-    assert.equal(code(`?${new URLSearchParams({ board: INFRA, branch })}`), 'no-board', JSON.stringify(branch));
-  }
+  refusesBranches([oid, oid.toUpperCase(), 'a'.repeat(64), 'refs/pull/7/head', 'refs/heads/main', 'HEAD', '@']);
+});
+
+test('attack: a branch name with more in it, such as ":" or ".."', () => {
+  refusesBranches(['HEAD~1', 'main^', 'main^{/secret}', 'main@{1}', '@{u}',
+    'a..b', '..', 'x:y', 'main:secret', ':', 'a b', ' ', 'a\u00a0b', 'a\tb', 'a\nb', 'a\u0000b', 'a\u007fb', 'a\u202eb', 'a\u200bb', 'your\u2800account', 'a\u3164b', '', '/a', 'a/', 'a//b', '.a', 'a/.b', 'a.', 'a.lock', 'a?', 'a*', 'a[b', 'a\\b', 'a'.repeat(256)]);
 });
 
 test('the file is read from the default branch, or from the branch in the address', async () => {
@@ -60,7 +65,7 @@ test('the file is read from the default branch, or from the branch in the addres
   assert.equal((await w.read()).title, 'The trial');
 });
 
-test('attack: a branch never finds the file of a stranger, not even when the check of the address is gone', async () => {
+test('attack: a branch that is none never finds the file of a stranger, not even without the check of the address', async () => {
   const w = shop();
   w.infra.pulls[7] = w.put({ ...w.config, title: 'Of a stranger' }, { branch: 'fork', parents: [w.infra.branches.main!] });
   delete w.infra.branches.fork;

@@ -1,13 +1,23 @@
 # Configuration
 
-One JSON file, **`.github/releaseship.json` on the default branch of the repository with the release workflow**. One
-file is one board, and its address is `https://<address>/?board=owner/name`. The page reads it from there from
-[task 06](tasks/06-static-page.md) on; until then the local server gets a file with `--config`.
+One JSON file, **`.github/releaseship.json` in the repository with the release workflow**. One file is one board, and
+its address is `https://<address>/?board=owner/name`. The board of Liczi Tech is at `https://releaseship.dev/`.
 
-Because anybody can send a link to a board, the file has two limits:
+The page reads the file from the default branch. To try a board before anything is merged, name another branch:
+`/?board=owner/name&branch=trial/release-demo`. It has to be a branch of this repository, because GitHub also finds
+the commits of forks and pull requests there, which strangers can write. A commit, a pull request or an expression
+such as `HEAD~1` is refused. The page always shows which repository it reads, and the branch when the address names
+one. The branches **inside** the file are not changed by this: say there where versions are read and where the workflow
+runs.
+
+Because anybody can send a link to a board, the file has limits:
 
 - a `target` can only name a workflow in the same repository;
-- all other repositories belong to the same owner.
+- all other repositories belong to the same owner;
+- at most 64 kB, 50 apps, 5 environments, 20 `paths` and `migrations` per app, and 200 in the file;
+- the `id` of every app has only letters, digits, `.`, `_` and `-`, and starts with a letter or a digit.
+
+If the file breaks a rule, the page lists the mistakes and reads nothing else.
 
 Everybody who can read the repository can read the file. Do not put secrets into it.
 
@@ -34,7 +44,7 @@ Add `"$schema"` and your editor checks it while you type:
 | `blocked` | optional: path of the file with blocked versions, in the same repository | |
 | `prefix` | | tag prefix, for example `v` |
 
-`repo` is `owner/name`, and neither half is `.` or `..`. `workflow` is only the name of a file that ends with `.yml` or
+`repo` is `owner/name`. The owner starts with a letter or a digit, and the name is not `.` or `..`. `workflow` is only the name of a file that ends with `.yml` or
 `.yaml`: letters, digits, `.`, `_` and `-`, no folder. A `branch` has no `..`, `:`, space or control character. These
 names become addresses at GitHub, and must not lead out of the repository. The same holds for `repo` and `branch` of an
 app.
@@ -60,7 +70,7 @@ If the board cannot read the file or an entry in it, it says so instead of showi
 
 | Field | Meaning |
 | --- | --- |
-| `id`, `name` | the key, which is also the name the workflow knows, and the label. With a `pin` target the key may only have letters, digits, `.`, `_` and `-`, and starts with a letter or a digit |
+| `id`, `name` | the key, which is also the name the workflow knows, and the label. It may only have letters, digits, `.`, `_` and `-`, and starts with a letter or a digit |
 | `group` | heading on the dashboard |
 | `repo` | where the code lives, for the list of changes. For an app without code of its own, name the repository with its version files |
 | `paths` | folders or files of this app; in a monorepo, only commits that touch them are in its changelog. Include shared code |

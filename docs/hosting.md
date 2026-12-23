@@ -1,8 +1,8 @@
 # Host the page
 
 The board is a static page with one small function, on [Cloudflare Pages](https://developers.cloudflare.com/pages/).
-Liczi Tech runs one for everybody. You can run the same build with an App of your own, if you do not want to trust
-ours. The steps are the same. It works from task 06 on.
+Liczi Tech will run one for everybody at `https://releaseship.dev/`. You can run the same build with an App of your
+own, if you do not want to trust ours. The steps are the same.
 
 Cloudflare [recommends Workers](https://developers.cloudflare.com/pages/) for new projects. We stay with Pages by
 the owner's decision (28); the function uses nothing that exists only there.
