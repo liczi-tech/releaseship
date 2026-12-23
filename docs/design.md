@@ -55,8 +55,20 @@ Every app has its own versions and its own deployments. We first planned one rel
 steps, and dropped it: services of a monorepo ship when they are ready, not together.
 
 The list on the board only collects choices, one version per app. Approving it starts one deployment per
-app, side by side, without an order. An app that fails does not stop or undo the others. If two apps have to
-go out in a fixed order, approve them one after the other.
+app, side by side. An app that fails does not stop or undo the others.
+
+### In an order
+
+Sometimes a topic or a backend has to be there before the app that uses it. Dragging an app in the list
+switches it to "In this order": an app starts when the one before it is healthy. After a failure the rest
+does not start and goes back to the list; what already went out stays. The order belongs to one approval and
+is not saved as a rule.
+
+The demo keeps the order in the page. The real board must not, because closing the tab would stop the rest.
+The plan, not tried yet: the approval starts **one** workflow run with the ordered list. For each app the run
+writes the version, waits for the result that Argo CD reports to GitHub, and only then takes the next one. So
+an order needs those results, and production that syncs by itself; with a manual sync the run would wait for
+a person at every app.
 
 The list lives in the page. It is not shared with other people, and the demo loses it on reload.
 Every version is checked again on approval; one that is no longer allowed drops out.

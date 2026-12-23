@@ -145,3 +145,12 @@ export function planList(config, state, list) {
     return [{ app, from, to, releases: releasesBetween(state.releases[id], from, to) }];
   });
 }
+
+/** Moves one app in the list to just before another one, or to the end when `before` is null. */
+export function moveBefore(list, id, before) {
+  if (!list.has(id) || id === before) return list;
+  const rows = [...list].filter(([x]) => x !== id);
+  const at = rows.findIndex(([x]) => x === before);
+  rows.splice(at < 0 ? rows.length : at, 0, [id, list.get(id)]);
+  return new Map(rows);
+}

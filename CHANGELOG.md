@@ -7,6 +7,7 @@ Format: [Keep a Changelog](https://keepachangelog.com/).
 - Clickable demo on invented data: dashboard, a page per app, deployments, failure.
 - A matrix of apps by environments, and a list of apps that is approved in one go.
 - Every app has its own release cycle: approved apps deploy side by side, and one failure does not stop the others.
+- Optional order: drag apps in the list, and each waits for the one before it.
 - Sync status next to health.
 - Light and dark theme.
 - Rollback of one app to a version that ran on production, with a block on the bad release.

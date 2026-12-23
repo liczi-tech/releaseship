@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { appStatus, deployMode, earlierVersions, finishDeployment, GATES, headline, planList, releaseAction, releasesBetween, TARGET_TYPES, validateConfig } from '../public/app/model.js';
+import { appStatus, deployMode, earlierVersions, finishDeployment, GATES, headline, moveBefore, planList, releaseAction, releasesBetween, TARGET_TYPES, validateConfig } from '../public/app/model.js';
 import { config, state } from '../public/app/demo.js';
 
 const app = (id) => config.apps.find((a) => a.id === id);
@@ -142,4 +142,15 @@ test('the headline is the migration, else the newest release that is more than a
   assert.equal(headline(releasesBetween(state.releases.checkout, '2.6.0', '2.8.1')).version, '2.7.0');
   assert.equal(headline(releasesBetween(state.releases.catalog, '1.13.0', '1.14.1')).version, '1.14.0');
   assert.equal(headline([]), null);
+});
+
+test('the plan follows the order of the list, and moving an app keeps the versions', () => {
+  const list = new Map([['catalog', '1.14.1'], ['checkout', '2.8.1'], ['website', '2.8.0']]);
+  const ids = (l) => planList(config, state, l).map((i) => i.app.id);
+  assert.deepEqual(ids(moveBefore(list, 'website', 'catalog')), ['website', 'catalog', 'checkout']);
+  assert.deepEqual(ids(moveBefore(list, 'catalog', null)), ['checkout', 'website', 'catalog']);
+  assert.deepEqual(ids(moveBefore(list, 'catalog', 'website')), ['checkout', 'catalog', 'website']);
+  assert.equal(moveBefore(list, 'catalog', null).get('catalog'), '1.14.1');
+  assert.equal(moveBefore(list, 'search', 'catalog'), list);
+  assert.deepEqual(ids(list), ['catalog', 'checkout', 'website']);
 });

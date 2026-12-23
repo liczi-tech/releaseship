@@ -174,6 +174,17 @@ tbody tr { border-top: 1px solid var(--line); }
 .move strong { color: var(--text); }
 .remove { display: grid; place-items: center; width: 32px; height: 32px; margin: -4px -8px 0 0; padding: 0; border: 0; border-radius: 8px; background: none; color: var(--quiet); }
 .remove:hover { background: var(--hover); color: var(--text); }
+.grip { display: flex; align-items: center; gap: 6px; min-width: 28px; height: 32px; margin: -4px 0 0 -8px; padding: 0 8px; border: 0; border-radius: 8px; background: none; color: var(--quiet); cursor: grab; touch-action: none; user-select: none; }
+.grip:hover { background: var(--hover); color: var(--text); }
+.dots { width: 10px; height: 16px; flex: none; fill: currentColor; }
+.place { min-width: 10px; font-size: 14px; font-weight: 600; color: var(--text); }
+.list-body li .remove + .remove { margin-left: -4px; }
+.list-body .tag { margin-left: 0; }
+.sorting { user-select: none; }
+.list-body .dragged { position: relative; z-index: 1; margin-inline: -10px; padding-inline: 10px; border-radius: 8px; background: var(--card); box-shadow: 0 0 0 1px var(--link), 0 8px 22px var(--shade); }
+.dragged .grip { cursor: grabbing; }
+.themes.two { grid-template-columns: 1fr 1fr; }
+.themes.two button { min-height: 36px; }
 .list-foot { display: grid; gap: 10px; padding: 16px 18px 18px; border-top: 1px solid var(--line); }
 .list-foot .btn { min-height: 46px; }
 
@@ -234,6 +245,7 @@ dialog h2 { font-size: 21px; }
 @media (prefers-reduced-motion: no-preference) {
   .btn, .news, nav a, .remove { transition: background-color .15s, border-color .15s, color .15s; }
   .chevron { transition: transform .15s; }
+  .sorting li:not(.dragged) { transition: transform .15s; }
   .mark.run { animation: pulse 1.2s ease-in-out infinite; }
   #toast { transition: opacity .2s, visibility .2s; }
   .wire i { animation: fly 1.3s cubic-bezier(.45, 0, .55, 1) infinite; }
@@ -317,6 +329,7 @@ dialog h2 { font-size: 21px; }
   .log .btn { margin-left: 36px; }
   .btn { min-height: 44px; }
   .remove { width: 44px; height: 44px; }
+  .grip { min-width: 44px; height: 44px; justify-content: center; }
   .buttons .btn { flex: 1; }
   #toast { left: 12px; right: 12px; bottom: 84px; transform: none; }
 }

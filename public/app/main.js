@@ -1,4 +1,4 @@
-import { appStatus, deployMode, earlierVersions, finishDeployment, headline, planList, releaseAction, releasesBetween } from './model.js';
+import { appStatus, deployMode, earlierVersions, finishDeployment, headline, moveBefore, planList, releaseAction, releasesBetween } from './model.js';
 import { config, state as demo } from './demo.js';
 
 const PHASES = ['Writing the version', 'Argo CD is syncing', 'Checking health'];
@@ -9,7 +9,7 @@ const appById = (id) => config.apps.find((a) => a.id === id);
 
 const state = structuredClone(demo);
 /** `list` is what waits for approval (app to version); `batch` is what was approved and how it went. */
-const view = { page: 'dashboard', app: null, openedBy: null, find: '', about: '', open: new Set(), list: new Map(), batch: [], sheet: false, running: new Map(), arrived: null, failNext: false, say: '' };
+const view = { page: 'dashboard', app: null, openedBy: null, find: '', about: '', open: new Set(), list: new Map(), inOrder: false, batch: [], returned: 0, sheet: false, running: new Map(), arrived: null, failNext: false, say: '' };
 
 // ---- small DOM helpers: text always goes in as text, never as HTML
 function fill(el, props, kids) {
@@ -52,12 +52,14 @@ const releasesOf = (app) => state.releases[app.id];
 const onProd = (app) => state.apps[app.id]?.[last.id];
 const inGit = (app) => onProd(app).wanted ?? onProd(app).version;
 const running = (app) => view.running.get(app.id);
+const queued = (app) => view.batch.some((b) => b.app === app && b.status === 'waiting');
+const busy = (app) => Boolean(running(app)) || queued(app);
 /** Three segments, one per phase. */
 const progress = (run) => h('span', { class: `progress${run.mode === 'rollback' ? ' back' : ''}`, 'aria-hidden': 'true' }, PHASES.map((_, i) => h('span', { class: i < run.phase ? 'done' : i === run.phase ? 'now' : '' })));
 const runCell = (run) => cell(mark(run.mode === 'rollback' ? 'back' : 'run', 'run'), run.to, [PHASES[run.phase], progress(run)]);
 
 // ---- the list of what should go to production
-const plan = () => planList(config, state, view.list).filter(({ app }) => !running(app));
+const plan = () => planList(config, state, view.list).filter(({ app }) => !busy(app));
 function choose(app, version) {
   if (version === null) view.list.delete(app.id); else view.list.set(app.id, version);
   view.say = version === null ? `${app.name} removed from the list` : `${app.name} ${version} added to the list`;
@@ -66,45 +68,140 @@ function choose(app, version) {
 /** Adds a version to the list, or takes it out again. */
 const pickButton = (app, version, key, primary = false) => {
   const on = view.list.get(app.id) === version;
-  return h('button', { class: `btn ${on ? 'on' : primary ? 'primary' : 'line'}`, 'data-key': key, 'aria-pressed': String(on), disabled: Boolean(running(app)), 'aria-label': `${on ? 'Remove from the list:' : 'Add to the list:'} ${app.name} ${version}`, onclick: () => choose(app, on ? null : version) }, on ? 'In the list' : primary ? `Add ${version} to the list` : 'Add to the list');
+  return h('button', { class: `btn ${on ? 'on' : primary ? 'primary' : 'line'}`, 'data-key': key, 'aria-pressed': String(on), disabled: busy(app), 'aria-label': `${on ? 'Remove from the list:' : 'Add to the list:'} ${app.name} ${version}`, onclick: () => choose(app, on ? null : version) }, on ? 'In the list' : primary ? `Add ${version} to the list` : 'Add to the list');
 };
-const backButton = (app, version, key, pick = false) => h('button', { class: 'btn quiet', 'data-key': key, disabled: Boolean(running(app)), 'aria-label': `Roll back ${app.name}${pick ? '' : ` to ${version}`}`, onclick: () => ask(app, version, pick) }, 'Roll back…');
+const backButton = (app, version, key, pick = false) => h('button', { class: 'btn quiet', 'data-key': key, disabled: busy(app), 'aria-label': `Roll back ${app.name}${pick ? '' : ` to ${version}`}`, onclick: () => ask(app, version, pick) }, 'Roll back…');
 
-function listItem({ app, from, to, releases }) {
-  return h('li', null, h('div', { class: 'grow' }, appLink(app, `list-${app.id}`), h('div', { class: 'sub' }, move(from, to)),
-    h('div', { class: 'sub' }, plural(releases.length, 'release'), releases.some((r) => r.migration) ? migration() : null)),
-  h('button', { class: 'remove', 'data-key': `remove-${app.id}`, 'aria-label': `Remove ${app.name}`, onclick: () => choose(app, null) }, icon('cross', 'M4 4l8 8M12 4l-8 8')));
+// ---- the order: drag the grip, use the arrow keys on it, or press the button that moves an app up
+let drag = null;
+
+function moveItem(app, before) {
+  const next = moveBefore(view.list, app.id, before);
+  if ([...next.keys()].join() !== [...view.list.keys()].join()) {
+    view.list = next;
+    view.inOrder = true;
+    const ids = plan().map((i) => i.app.id);
+    view.say = `${app.name} is now ${ids.indexOf(app.id) + 1} of ${ids.length}. Apps deploy in this order.`;
+  }
+  render();
+  document.querySelector(`[data-key="grip-${CSS.escape(app.id)}"]`)?.focus({ preventScroll: true });
+}
+function moveBy(app, step) {
+  const ids = plan().map((i) => i.app.id);
+  const to = ids.indexOf(app.id) + step;
+  if (to < 0 || to >= ids.length) return;
+  moveItem(app, step < 0 ? ids[to] : ids[to + 1] ?? null);
+}
+
+/** Pointer events, not HTML drag and drop, because that one does not work on touch screens. */
+function startDrag(e, app) {
+  if (e.button !== 0 || drag) return;
+  const grip = e.currentTarget;
+  const row = grip.closest('li');
+  const scroller = row.closest('.list-body');
+  const rows = [...row.parentElement.children];
+  const boxes = rows.map((el) => el.getBoundingClientRect());
+  const from = rows.indexOf(row);
+  const [startY, startScroll] = [e.clientY, scroller.scrollTop];
+  let to = from;
+  const onMove = (ev) => {
+    const edge = scroller.getBoundingClientRect();
+    if (ev.clientY < edge.top + 30) scroller.scrollTop -= 10; else if (ev.clientY > edge.bottom - 30) scroller.scrollTop += 10;
+    const shift = Math.max(boxes[0].top - boxes[from].top, Math.min(boxes.at(-1).bottom - boxes[from].bottom, ev.clientY - startY + scroller.scrollTop - startScroll));
+    const middle = (i) => boxes[i].top + boxes[i].height / 2;
+    const [top, bottom] = [boxes[from].top + shift, boxes[from].bottom + shift];
+    to = from;
+    while (to > 0 && top < middle(to - 1)) to -= 1;
+    while (to === from || to > from) { if (to + 1 < rows.length && bottom > middle(to + 1)) to += 1; else break; }
+    rows.forEach((el, i) => {
+      const y = i === from ? shift : i >= to && i < from ? boxes[from].height : i > from && i <= to ? -boxes[from].height : 0;
+      el.style.transform = y ? `translateY(${y}px)` : '';
+    });
+  };
+  const end = (keep) => {
+    removeEventListener('keydown', onKey, true);
+    grip.removeEventListener('pointermove', onMove);
+    drag = null;
+    const others = rows.filter((el) => el !== row).map((el) => el.dataset.app);
+    if (keep && to !== from) moveItem(app, others[to] ?? null); else render();
+  };
+  const onKey = (ev) => { if (ev.key === 'Escape') { ev.preventDefault(); end(false); } };
+  drag = { row };
+  row.classList.add('dragged');
+  row.parentElement.classList.add('sorting');
+  grip.setPointerCapture(e.pointerId);
+  grip.addEventListener('pointermove', onMove);
+  grip.addEventListener('pointerup', () => { if (drag?.row === row) end(true); }, { once: true });
+  grip.addEventListener('pointercancel', () => { if (drag?.row === row) end(false); }, { once: true });
+  addEventListener('keydown', onKey, true);
+}
+
+function listItem({ app, from, to, releases }, i, all) {
+  const many = all.length > 1;
+  return h('li', { 'data-app': app.id },
+    many ? h('button', { class: 'grip', 'data-key': `grip-${app.id}`, 'aria-label': `Move ${app.name}, ${i + 1} of ${all.length}. Drag, or use the up and down arrow keys.`,
+      onpointerdown: (e) => startDrag(e, app), onkeydown: (e) => { const step = { ArrowUp: -1, ArrowDown: 1 }[e.key]; if (step && !drag) { e.preventDefault(); moveBy(app, step); } } },
+    s('svg', { class: 'dots', viewBox: '0 0 10 16', 'aria-hidden': 'true' }, [3, 8, 13].flatMap((y) => [2.5, 7.5].map((x) => s('circle', { cx: x, cy: y, r: 1.3 })))),
+    view.inOrder ? h('span', { class: 'place' }, String(i + 1)) : null) : null,
+    h('div', { class: 'grow' }, appLink(app, `list-${app.id}`), h('div', { class: 'sub' }, move(from, to)),
+      h('div', { class: 'sub' }, plural(releases.length, 'release'), ' ', releases.some((r) => r.migration) ? migration() : null)),
+    many && i > 0 ? h('button', { class: 'remove', 'data-key': `up-${app.id}`, 'aria-label': `Move ${app.name} up`, title: 'Move up', onclick: () => moveBy(app, -1) }, icon('up', 'M8 13V3.5M4 7l4-4 4 4')) : null,
+    h('button', { class: 'remove', 'data-key': `remove-${app.id}`, 'aria-label': `Remove ${app.name}`, title: 'Remove', onclick: () => choose(app, null) }, icon('cross', 'M4 4l8 8M12 4l-8 8')));
 }
 
 function batchItem({ app, from, to, status }) {
   const run = running(app);
   const failed = status === 'failed';
-  return h('li', null, mark(status === 'running' ? 'run' : failed ? 'bad' : 'ok'),
+  const text = { waiting: 'Waits for its turn', failed: `Failed. ${from} still runs.`, done: `Runs on ${last.name}` }[status];
+  return h('li', null, mark({ running: 'run', waiting: 'none', failed: 'bad', done: 'ok' }[status]),
     h('div', { class: 'grow' }, appLink(app, `batch-${app.id}`), h('div', { class: 'sub' }, move(from, to)),
-      status === 'running' && run ? h('div', { class: 'sub' }, PHASES[run.phase], progress(run)) : h('div', { class: `sub ${failed ? 'alarm' : ''}` }, failed ? `Failed. ${from} still runs.` : `Runs on ${last.name}`)),
+      status === 'running' && run ? h('div', { class: 'sub' }, PHASES[run.phase], progress(run)) : h('div', { class: `sub ${failed ? 'alarm' : ''}` }, text)),
     failed && onProd(app).wanted === to && !run ? h('button', { class: 'btn quiet', 'data-key': `fix-${app.id}`, onclick: () => ask(app, onProd(app).version) }, 'Put back…') : null);
 }
 
 function listPanel() {
   const items = plan();
-  const busy = view.batch.some((b) => b.status === 'running');
+  const going = view.batch.some((b) => b.status === 'running' || b.status === 'waiting');
+  const order = (yes, key, text) => h('button', { 'data-key': key, 'aria-pressed': String(view.inOrder === yes), onclick: () => { view.inOrder = yes; render(); } }, text);
   return h('aside', { class: `list card${view.sheet ? ' open' : ''}${items.length || view.batch.length ? '' : ' empty'}`, 'aria-labelledby': 'list-title' },
     h('div', { class: 'list-head' }, h('h2', { id: 'list-title' }, 'To deploy', count(items.length)),
       h('button', { class: 'btn line review', 'data-key': 'review', 'aria-expanded': String(view.sheet), onclick: () => { view.sheet = !view.sheet; render(); } }, view.sheet ? 'Close' : items.length ? 'Review' : 'Show')),
     h('div', { class: 'list-body' },
-      view.batch.length ? h('section', null, h('div', { class: 'list-sub' }, h('h3', null, busy ? 'Deploying' : 'Finished'),
-        busy ? null : h('button', { class: 'link', 'data-key': 'clear', onclick: () => { view.batch = []; view.sheet = false; render(); } }, 'Clear')), h('ul', null, view.batch.map(batchItem))) : null,
-      items.length ? h('ul', null, items.map(listItem)) : view.batch.length ? null : h('p', { class: 'sub' }, `Nothing chosen yet. Add apps here, then approve them together. Nothing goes to ${last.name} before that.`)),
-    items.length ? h('div', { class: 'list-foot' }, h('button', { class: 'btn primary', 'data-key': 'approve', onclick: approve }, `Approve and deploy ${plural(items.length, 'app')}`),
-      h('p', { class: 'sub' }, 'Each app deploys on its own. If one fails, the others carry on.')) : null);
+      view.batch.length ? h('section', null, h('div', { class: 'list-sub' }, h('h3', null, going ? 'Deploying' : 'Finished'),
+        going ? null : h('button', { class: 'link', 'data-key': 'clear', onclick: () => { view.batch = []; view.returned = 0; view.sheet = false; render(); } }, 'Clear')), h('ul', null, view.batch.map(batchItem)),
+      view.returned ? h('p', { class: 'advice warn' }, `${plural(view.returned, 'app')} after it did not start and ${view.returned === 1 ? 'is' : 'are'} back in the list.`) : null) : null,
+      items.length ? h(view.inOrder ? 'ol' : 'ul', { class: 'chosen' }, items.map(listItem)) : view.batch.length ? null : h('p', { class: 'sub' }, `Nothing chosen yet. Add apps here, then approve them together. Nothing goes to ${last.name} before that.`)),
+    items.length ? h('div', { class: 'list-foot' },
+      items.length > 1 ? h('div', { class: 'themes two', role: 'group', 'aria-label': 'How to deploy' }, order(false, 'order-off', 'All at once'), order(true, 'order-on', 'In this order')) : null,
+      h('button', { class: 'btn primary', 'data-key': 'approve', onclick: approve }, `Approve and deploy ${plural(items.length, 'app')}`),
+      items.length > 1 ? h('p', { class: 'sub' }, view.inOrder ? 'Each app starts when the one above it is healthy. If one fails, the rest does not start.' : 'All start together. If one fails, the others carry on. Drag to set an order.') : null) : null);
 }
 
 function approve() {
   const items = plan();
   const ids = new Set(items.map(({ app }) => app.id));
-  view.batch = [...items.map((i) => ({ ...i, status: 'running' })), ...view.batch.filter((b) => b.status === 'running' && !ids.has(b.app.id))];
+  const queue = view.inOrder && items.length > 1 ? {} : null;
+  view.batch = [...items.map((i) => ({ ...i, status: queue ? 'waiting' : 'running', queue })), ...view.batch.filter((b) => (b.status === 'running' || b.status === 'waiting') && !ids.has(b.app.id))];
+  view.returned = 0;
   view.list.clear();
-  for (const { app, to } of items) start(app, to, 'deploy', null);
+  if (queue) startNext(queue);
+  else for (const { app, to } of items) start(app, to, 'deploy', null);
+}
+
+/** Checked again right before its turn: the world may have changed while it waited. */
+function startNext(queue) {
+  const next = view.batch.find((b) => b.queue === queue && b.status === 'waiting');
+  if (!next) return;
+  if (running(next.app) || releaseAction(config, next.app, state, next.to).action !== 'deploy') { stopQueue(queue); return; }
+  next.status = 'running';
+  start(next.app, next.to, 'deploy', null);
+}
+
+function stopQueue(queue) {
+  const rest = view.batch.filter((b) => b.queue === queue && b.status === 'waiting');
+  view.batch = view.batch.filter((b) => !rest.includes(b));
+  view.list = new Map([...rest.map((b) => [b.app.id, b.to]), ...view.list]);
+  view.returned = rest.length;
 }
 
 // ---- dashboard: what runs where, one row per app
@@ -128,6 +225,7 @@ function envCell(app, env, st) {
   const here = state.apps[app.id][env.id];
   const run = env === last ? running(app) : null;
   if (run) return runCell(run);
+  if (env === last && queued(app)) return cell(mark('none'), here.version, 'Waits for its turn');
   if (here.wanted) return cell(mark('bad'), here.version, `${here.wanted} failed`, 'alarm');
   if (here.health !== 'healthy') return cell(mark('bad'), here.version, 'Not healthy', 'alarm');
   if (here.sync === 'out') return cell(mark('drift'), here.version, 'Out of sync', 'caution');
@@ -146,7 +244,7 @@ function appRow({ app, st }) {
       h('span', { class: 'grow' }, h('span', { class: 'top' }, plural(waiting.length, 'release')), h('span', { class: `sub ${ready ? '' : 'alarm'}` }, ready ? headline(waiting).title : WHY[st.kind](st, app))), chevron());
   return [
     h('tr', { class: on ? 'picked' : '' },
-      h('td', { class: 'pick' }, ready && !running(app) ? tick(`pick-${app.id}`, `Add ${app.name} ${st.to} to the list`, on, false, (yes) => choose(app, yes ? st.to : null)) : null),
+      h('td', { class: 'pick' }, ready && !busy(app) ? tick(`pick-${app.id}`, `Add ${app.name} ${st.to} to the list`, on, false, (yes) => choose(app, yes ? st.to : null)) : null),
       h('th', { scope: 'row' }, appLink(app, `app-${app.id}`), st.direct ? h('span', { class: 'sub' }, 'No test environment') : null),
       config.environments.map((env) => h('td', { 'data-label': env.name }, envCell(app, env, st))),
       h('td', { class: 'what' }, news)),
@@ -167,7 +265,7 @@ function dashboard() {
   const group = ({ id, name, has }) => {
     const mine = shown.filter(({ st }) => has(st));
     if (mine.length === 0) return null;
-    const free = id === 'ready' ? mine.filter(({ app }) => !running(app)) : [];
+    const free = id === 'ready' ? mine.filter(({ app }) => !busy(app)) : [];
     const on = free.filter(({ app }) => view.list.has(app.id)).length;
     return h('tbody', null, h('tr', { class: 'group' },
       h('td', { class: 'pick' }, free.length ? tick('pick-all', 'Add everything that is ready to the list', on === free.length, on > 0, (yes) => { for (const { app, st } of free) if (yes) view.list.set(app.id, view.list.get(app.id) ?? st.to); else view.list.delete(app.id); render(); }) : null),
@@ -262,7 +360,7 @@ function appPage(app) {
     h('div', { class: 'title' }, h('div', null,
       h('a', { class: 'back', href: view.page === 'deployments' ? '#/deployments' : '#/', 'data-key': 'back' }, view.page === 'deployments' ? 'Deployments' : 'Dashboard'),
       h('h1', { id: 'page-title', tabindex: '-1' }, app.name), h('p', { class: 'sub' }, app.paths ? `${app.repo}: ${app.paths.join(', ')}` : app.repo)),
-    st.kind === 'ready' && !running(app) ? pickButton(app, st.to, 'add', true) : null),
+    st.kind === 'ready' && !busy(app) ? pickButton(app, st.to, 'add', true) : null),
     here?.wanted && !running(app) ? notice('', `${here.wanted} did not start on ${last.name}`, `${here.version} still runs, but Git asks for ${here.wanted}. Put ${here.version} back, or fix it and deploy a new release.`,
       h('button', { class: 'btn danger', 'data-key': 'put-back', onclick: () => ask(app, here.version) }, `Back to ${here.version}…`)) : null,
     st.kind === 'drift' && !running(app) ? notice('soft', `${last.name} differs from Git`, `Git says ${here.version}, but Argo CD found something else in the cluster. Syncing again puts back what Git says.`,
@@ -355,6 +453,11 @@ function start(app, to, mode, block) {
       view.say = fail ? `${app.name} ${to} failed` : `${app.name} ${to} runs on ${last.name}`;
       if (!mine) toast(view.say, fail);
       view.arrived = fail ? null : app.id;
+      if (mine?.queue) {
+        const result = view.say;
+        if (fail) stopQueue(mine.queue); else startNext(mine.queue);
+        if (view.say !== result) view.say = `${result}. ${view.say}`;
+      }
     }
     render();
     view.arrived = null;
@@ -383,6 +486,7 @@ function navigation() {
 }
 
 function render() {
+  if (drag) return; // the page is drawn again as soon as the dragged app is dropped
   const focused = document.activeElement;
   const key = focused?.getAttribute?.('data-key');
   const caret = key === 'find' ? focused.selectionStart : null;

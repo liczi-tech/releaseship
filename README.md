@@ -25,6 +25,8 @@ Argo CD shows clusters; neither shows releases.
 - **Dashboard:** one row per app, one column per environment, and what waits for production.
 - **A list to approve:** tick the apps that should go out, check their changes, then approve them together.
 - **Every app has its own release cycle.** Approved apps deploy side by side; if one fails, the others carry on.
+- **An order when it matters:** drag the apps in the list, and each one waits until the one before it is
+  healthy. If one fails, the rest does not start.
 - **One page per app:** the way from build to production, then a row per release, whether it is on test, and whether it reached production.
 - **Before you approve,** every waiting release can be read in the table, the skipped ones too.
 - **Rollback** to any version that ran on production. It names the database migrations that stay, and
@@ -59,7 +61,7 @@ sequenceDiagram
     participant G as GitHub
     participant A as Argo CD
     P->>B: Approve the list
-    loop every app in the list, side by side
+    loop every app in the list, side by side or in order
     B->>B: check the version again
     B->>G: start the promote workflow, as you
     G->>G: write 2.8.1 into Checkout's production file
