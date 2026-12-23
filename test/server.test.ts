@@ -9,7 +9,7 @@ import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import type { Snapshot } from '../src/contract.ts';
 import { createApi } from '../server/api.ts';
-import { createGitHub } from '../server/github.ts';
+import { createGitHub } from '../src/github/client.ts';
 import { startServer } from '../server/local.ts';
 import { harborShop } from './fixtures/harbor-shop.ts';
 
@@ -166,7 +166,7 @@ test('an answer that makes no sense is a problem in our words, and the server go
 });
 
 test('the files that the hosted version reuses import nothing from Node, and do not send anybody to gh', async () => {
-  for (const file of ['server/api.ts', 'server/github.ts', 'server/read.ts', 'src/live/source.ts']) {
+  for (const file of ['server/api.ts', 'src/github/client.ts', 'src/github/read.ts', 'src/live/source.ts']) {
     assert.doesNotMatch(await readFile(join(ROOT, file), 'utf8'), /node:|process\.|Buffer|\bgh\b/, file);
   }
 });
@@ -175,7 +175,7 @@ test('the files that the hosted version reuses import nothing from Node, and do 
 const TOKEN = 'ghp_test_must_not_leak';
 async function installed(t: TestContext, { gh = `echo ${TOKEN}` as string | null, built = true } = {}) {
   const top = await folder(t);
-  await Promise.all(['server', 'src', 'test/fake-github.ts', 'test/fixtures', 'package.json'].map((x) => cp(join(ROOT, x), join(top, x), { recursive: true })));
+  await Promise.all(['server', 'scripts', 'src', 'test/fake-github.ts', 'test/fixtures', 'package.json'].map((x) => cp(join(ROOT, x), join(top, x), { recursive: true })));
   await symlink(join(ROOT, 'node_modules'), join(top, 'node_modules'));
   if (built) await page(top);
   await mkdir(join(top, 'bin'));

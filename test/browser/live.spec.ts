@@ -2,7 +2,7 @@
 import type { AddressInfo } from 'node:net';
 import { fileURLToPath } from 'node:url';
 import { expect, test as base, type Page } from '@playwright/test';
-import { createGitHub } from '../../server/github.ts';
+import { createGitHub } from '../../src/github/client.ts';
 import { startServer } from '../../server/local.ts';
 import { file, harborShop, kustomization } from '../fixtures/harbor-shop.ts';
 

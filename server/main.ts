@@ -5,7 +5,7 @@ import { fileURLToPath } from 'node:url';
 import { parseArgs, promisify } from 'node:util';
 import type { BoardConfig } from '../src/contract.ts';
 import { validateConfig } from '../src/model.ts';
-import { createGitHub } from './github.ts';
+import { createGitHub } from '../src/github/client.ts';
 import { startServer } from './local.ts';
 
 function stop(text: string): never {

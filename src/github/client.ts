@@ -1,5 +1,5 @@
 // The only way out to GitHub. Every failure leaves here in our own words: never a request, a header or GitHub's raw answer.
-import { Refused, type ProblemCode } from '../src/contract.ts';
+import { Refused, type ProblemCode } from '../contract.ts';
 
 const API = 'https://api.github.com';
 

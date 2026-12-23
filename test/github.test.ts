@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { createGitHub } from '../server/github.ts';
+import { createGitHub } from '../src/github/client.ts';
 import { Refused, type Problem } from '../src/contract.ts';
 
 const TOKEN = 'ghp_test_must_not_leak';

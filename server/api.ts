@@ -1,7 +1,7 @@
 // The board's API: a request in, an answer out. It runs in the local server and later in the hosted version.
 import { Refused, type BoardConfig, type Problem, type Snapshot } from '../src/contract.ts';
-import type { GitHub } from './github.ts';
-import { readBoard, type Cache } from './read.ts';
+import type { GitHub } from '../src/github/client.ts';
+import { readBoard, type Cache } from '../src/github/read.ts';
 
 const KEEP = 60_000;
 /** A person who asks for fresh data, and an error, wait this long. */

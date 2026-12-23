@@ -1,8 +1,8 @@
 // Turns GitHub's answers into what the board shows. What it cannot find out becomes a gap, never a good guess.
 import { parse } from 'yaml';
-import { Refused, type App, type BoardConfig, type Change, type Deployment, type EnvId, type Gap, type Place, type Release, type Snapshot, type VersionFile } from '../src/contract.ts';
-import { deployMode, isObject } from '../src/model.ts';
-import type { GitHub, GraphqlError } from './github.ts';
+import { Refused, type App, type BoardConfig, type Change, type Deployment, type EnvId, type Gap, type Place, type Release, type Snapshot, type VersionFile } from '../contract.ts';
+import { deployMode, isObject } from '../model.ts';
+import type { GitHub, GraphqlError } from './client.ts';
 
 const COMMIT = /^(?:sha-)?([0-9a-f]{40})$/;
 const PERSON = 'author { name user { login } }';

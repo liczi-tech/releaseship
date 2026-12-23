@@ -4,7 +4,7 @@ import { createServer, type Server, type ServerResponse } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import type { ProblemCode } from '../src/contract.ts';
 import { createApi, type ApiOptions } from './api.ts';
-import { openFolder } from './static.ts';
+import { openFolder } from '../scripts/static.ts';
 
 export async function startServer({ folder, port, ...options }: Omit<ApiOptions, 'origin'> & { folder: string; port: number }): Promise<Server> {
   const { headers, find } = await openFolder(folder);

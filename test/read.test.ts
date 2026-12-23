@@ -2,8 +2,8 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import type { BoardConfig, Snapshot } from '../src/contract.ts';
 import { appStatus, earlierVersions, releaseAction } from '../src/model.ts';
-import { createGitHub } from '../server/github.ts';
-import { readBoard, versionOf } from '../server/read.ts';
+import { createGitHub } from '../src/github/client.ts';
+import { readBoard, versionOf } from '../src/github/read.ts';
 import { TOO_LONG, type FakeGitHub } from './fake-github.ts';
 import { board, checkoutOnly, file, harborShop, image, INFRA, kustomization, service, SHOP, versions } from './fixtures/harbor-shop.ts';
 

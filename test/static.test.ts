@@ -5,7 +5,7 @@ import { createServer, request, type IncomingHttpHeaders } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { serveFolder } from '../server/static.ts';
+import { serveFolder } from '../scripts/static.ts';
 
 /** A folder with a neighbour that must stay out of reach. `fetch` tidies "..", so the requests are made by hand. */
 async function served(t: TestContext) {
