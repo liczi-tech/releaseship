@@ -1,0 +1,151 @@
+{
+ "dry run, accepted": {
+  "run": {
+   "id": 1001,
+   "name": "Show checkout@2222222222222222222222222222222222222222",
+   "display_title": "Show checkout@2222222222222222222222222222222222222222",
+   "event": "workflow_dispatch",
+   "status": "completed",
+   "conclusion": "success",
+   "head_branch": "trial",
+   "head_sha": "3333333333333333333333333333333333333333",
+   "run_number": 1,
+   "run_attempt": 1,
+   "created_at": "2026-12-23T23:05:03Z",
+   "updated_at": "2026-12-23T23:05:35Z",
+   "run_started_at": "2026-12-23T23:05:03Z",
+   "html_url": "https://github.com/harbor-shop/infra/actions/runs/1001",
+   "path": ".github/workflows/promote.yml",
+   "workflow_id": 1
+  },
+  "jobs": [
+   {
+    "id": 5001,
+    "name": "plan",
+    "status": "completed",
+    "conclusion": "success",
+    "started_at": "2026-12-23T23:05:17Z",
+    "completed_at": "2026-12-23T23:05:34Z",
+    "html_url": "https://github.com/harbor-shop/infra/actions/runs/1001/job/5001",
+    "check_run_url": "https://api.github.com/repos/harbor-shop/infra/check-runs/5001",
+    "run_attempt": 1,
+    "head_sha": "3333333333333333333333333333333333333333",
+    "steps": [
+     {
+      "name": "Set up job",
+      "status": "completed",
+      "conclusion": "success",
+      "number": 1
+     },
+     {
+      "name": "plan",
+      "status": "completed",
+      "conclusion": "success",
+      "number": 6
+     },
+     {
+      "name": "Complete job",
+      "status": "completed",
+      "conclusion": "success",
+      "number": 13
+     }
+    ]
+   },
+   {
+    "id": 5002,
+    "name": "matrix.release.app",
+    "status": "completed",
+    "conclusion": "skipped",
+    "started_at": "2026-12-23T23:05:35Z",
+    "completed_at": "2026-12-23T23:05:35Z",
+    "html_url": "https://github.com/harbor-shop/infra/actions/runs/1001/job/5002",
+    "check_run_url": "https://api.github.com/repos/harbor-shop/infra/check-runs/5002",
+    "run_attempt": 1,
+    "head_sha": "3333333333333333333333333333333333333333",
+    "steps": []
+   }
+  ],
+  "annotations of plan": []
+ },
+ "dry run, refused by the plan": {
+  "run": {
+   "id": 1002,
+   "name": "Show checkout@2222222222222222222222222222222222222222",
+   "display_title": "Show checkout@2222222222222222222222222222222222222222",
+   "event": "workflow_dispatch",
+   "status": "completed",
+   "conclusion": "failure",
+   "head_branch": "trial",
+   "head_sha": "3333333333333333333333333333333333333333",
+   "run_number": 2,
+   "run_attempt": 1,
+   "created_at": "2026-12-23T23:05:48Z",
+   "updated_at": "2026-12-23T23:06:13Z",
+   "run_started_at": "2026-12-23T23:05:48Z",
+   "html_url": "https://github.com/harbor-shop/infra/actions/runs/1002",
+   "path": ".github/workflows/promote.yml",
+   "workflow_id": 1
+  },
+  "jobs": [
+   {
+    "id": 5011,
+    "name": "plan",
+    "status": "completed",
+    "conclusion": "failure",
+    "started_at": "2026-12-23T23:06:01Z",
+    "completed_at": "2026-12-23T23:06:13Z",
+    "html_url": "https://github.com/harbor-shop/infra/actions/runs/1002/job/5011",
+    "check_run_url": "https://api.github.com/repos/harbor-shop/infra/check-runs/5011",
+    "run_attempt": 1,
+    "head_sha": "3333333333333333333333333333333333333333",
+    "steps": [
+     {
+      "name": "Set up job",
+      "status": "completed",
+      "conclusion": "success",
+      "number": 1
+     },
+     {
+      "name": "plan",
+      "status": "completed",
+      "conclusion": "failure",
+      "number": 6
+     },
+     {
+      "name": "Complete job",
+      "status": "completed",
+      "conclusion": "success",
+      "number": 13
+     }
+    ]
+   },
+   {
+    "id": 5012,
+    "name": "matrix.release.app",
+    "status": "completed",
+    "conclusion": "skipped",
+    "started_at": "2026-12-23T23:06:13Z",
+    "completed_at": "2026-12-23T23:06:13Z",
+    "html_url": "https://github.com/harbor-shop/infra/actions/runs/1002/job/5012",
+    "check_run_url": "https://api.github.com/repos/harbor-shop/infra/check-runs/5012",
+    "run_attempt": 1,
+    "head_sha": "3333333333333333333333333333333333333333",
+    "steps": []
+   }
+  ],
+  "annotations of plan": [
+   {
+    "annotation_level": "failure",
+    "title": "",
+    "message": "Process completed with exit code 1.",
+    "path": ".github"
+   },
+   {
+    "annotation_level": "failure",
+    "title": "",
+    "message": "Refused: checkout changed on prod since you looked: you saw 2222222222222222222222222222222222222222, prod now runs sha-1111111111111111111111111111111111111111. Look again",
+    "path": ".github"
+   }
+  ]
+ }
+}
