@@ -249,6 +249,7 @@ dialog h2 { font-size: 21px; }
 .change-box strong { font-size: 20px; line-height: 40px; }
 .change-box select { min-width: 110px; font-size: 17px; font-weight: 600; }
 .advice { padding: 10px 14px; border-radius: 8px; background: var(--head); font-size: 14px; }
+.advice .btn { margin-top: 8px; }
 .advice.warn { background: var(--warn-soft); color: var(--warn-text); font-weight: 500; }
 .block { display: grid; gap: 8px; }
 .block label { display: flex; align-items: center; gap: 10px; }

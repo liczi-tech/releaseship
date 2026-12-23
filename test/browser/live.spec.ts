@@ -75,6 +75,10 @@ test('what GitHub does not show is named, and never looks healthy', async ({ pag
     for (const env of ['Test', 'Production'] as const) await expect(mark(page, name, env, 'Version not readable')).toBeVisible();
     await expect(row(page, name).getByRole('img', { name: 'Healthy' })).toHaveCount(0);
   }
+  await row(page, 'Search').getByRole('link', { name: 'Search', exact: true }).click();
+  await expect(main(page)).toContainText('No version found');
+  await expect(page.getByRole('table')).toHaveCount(0); // it would be empty
+  await page.goBack();
   await row(page, 'Mailer').getByRole('link', { name: 'Mailer', exact: true }).click();
   await expect(main(page)).toContainText('No result for 1.10 on Production: none was found. Argo CD has to report it to GitHub.');
   await expect(main(page)).toContainText('Changes unknown for 0.4.0, 1.10: the image tag names no commit.');

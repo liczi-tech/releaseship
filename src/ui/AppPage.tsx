@@ -191,6 +191,7 @@ export function AppPage({ app, from, arrived }: { app: App; from: Page; arrived:
   const tested = first.id !== last.id && first.id in app.versions;
   const ships = last.id in app.versions;
   const earlier = ships ? earlierVersions(config, app, snapshot) : [];
+  const releases = snapshot.releases[app.id] ?? [];
   const here = snapshot.apps[app.id]?.[last.id];
   const running = here && here.health !== 'syncing' && here.health !== 'unknown' ? here.version : null;
   // Gaps about a version or the newest build are told where that version would stand.
@@ -205,10 +206,10 @@ export function AppPage({ app, from, arrived }: { app: App; from: Page; arrived:
       <Notices app={app} st={st} />
       {gaps.length ? <ul className="advice">{gaps.map((g) => <li key={g.what + g.env + g.text}>{g.text}</li>)}</ul> : null}
       <Flow app={app} st={st} arrived={arrived} />
-      <div className="card">
+      {releases.length ? <div className="card">
         <table className="versions">
           <thead><tr><th scope="col"><span className="top">Release</span></th>{tested ? <th scope="col"><span className="top">{first.name}</span></th> : null}<th scope="col"><span className="top">{last.name}</span></th></tr></thead>
-          <tbody>{(snapshot.releases[app.id] ?? []).map((r, i) => (
+          <tbody>{releases.map((r, i) => (
             <tr key={r.version} className={list.get(app.id) === r.version ? 'picked' : running === r.version ? 'now' : ''}>
               <th scope="row"><span className="top"><Ver app={app.id} v={r.version} /></span><span className="change"><What r={r} /></span>
                 <span className="sub">{r.commit ? <code title={r.commit}>{r.commit.slice(0, 7)}</code> : null} {r.by}</span></th>
@@ -217,7 +218,7 @@ export function AppPage({ app, from, arrived }: { app: App; from: Page; arrived:
             </tr>))}
           </tbody>
         </table>
-      </div>
+      </div> : null}
     </>
   );
 }
