@@ -1,6 +1,6 @@
 // Pure rules of the board: no DOM, no network. Everything here is covered by test/model.test.ts.
 // Every app has a release cycle of its own: its versions, its deployments and its rollbacks touch no other app.
-import type { App, AppId, BoardConfig, Deployment, EnvId, Mode, Place, Release, Target, Version } from './contract.ts';
+import type { Abilities, App, AppId, BoardConfig, Deployment, EnvId, Mode, Place, Release, Target, Version } from './contract.ts';
 import type { DemoDeployment, DemoState } from './demo/data.ts';
 
 /** What the rules need to know. A `Snapshot` has it, and so has the state of the demo. */
@@ -9,8 +9,10 @@ export interface Facts {
   apps: Record<AppId, Record<EnvId, Pick<Place, 'version' | 'wanted' | 'health' | 'sync'>>>;
   deployments: Pick<Deployment, 'app' | 'from' | 'to' | 'status'>[];
   blocked: Record<string, string>;
+  /** Missing: every kind of target can be started. */
+  can?: Pick<Abilities, 'targets'>;
 }
-export type Why = 'unknown' | 'never-ran' | 'blocked' | 'current' | 'not-tested' | 'unhealthy' | 'unconfirmed';
+export type Why = 'unknown' | 'never-ran' | 'blocked' | 'current' | 'not-tested' | 'unhealthy' | 'unconfirmed' | 'by-hand';
 export interface Verdict { action: Mode | null; why?: Why; /** Nobody recorded whether this version ran. */ unsure?: true }
 export interface Status { kind: 'not-shipped' | 'failed' | 'drift' | 'same' | 'ready' | Why; to?: Version; waiting?: number; direct?: boolean }
 
@@ -104,12 +106,20 @@ function ranThere(state: Facts, appId: AppId, version: Version): 'yes' | 'no' | 
   return results.every((r) => r === 'failed') ? 'no' : 'unsure';
 }
 
+/** Whether the board can start a release of this app at all. */
+function startable(config: BoardConfig, app: App, state: Facts): boolean {
+  const target = app.target ? config.targets[app.target] : undefined;
+  return target !== undefined && (state.can?.targets.includes(target.type) ?? true);
+}
+
 /** What can be done with one release on production, and if nothing, why. */
 export function releaseAction(config: BoardConfig, app: App, state: Facts, version: Version): Verdict {
   const here = state.apps[app.id]?.[lastEnv(config)];
   if (!here) return { action: null, why: 'unknown' };
   const mode = deployMode(state.releases[app.id], wanted(here), version);
   if (mode === null) return { action: null, why: 'unknown' };
+  const able = startable(config, app, state);
+  if (!able && mode !== 'redeploy') return { action: null, why: 'by-hand' };
   if (here.wanted && version === here.version) return { action: mode }; // back to what still runs is always allowed
   if (mode === 'rollback') {
     const ran = ranThere(state, app.id, version);
@@ -117,7 +127,7 @@ export function releaseAction(config: BoardConfig, app: App, state: Facts, versi
     return ran === 'unsure' ? { action: mode, unsure: true } : { action: mode };
   }
   if (state.blocked[`${app.id}@${version}`]) return { action: null, why: 'blocked' };
-  if (mode === 'redeploy') return { action: here.wanted || here.sync === 'out' ? mode : null, why: 'current' };
+  if (mode === 'redeploy') return { action: able && (here.wanted || here.sync === 'out') ? mode : null, why: 'current' };
   const gate = gateEnv(config, app);
   const there = gate && state.apps[app.id]?.[gate];
   if (gate && app.gate !== 'none') {

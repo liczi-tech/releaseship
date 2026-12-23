@@ -84,3 +84,35 @@ test('what was recorded about a version decides whether it ran on production', (
   assert.deepEqual(recorded(), { action: 'rollback' }); // nothing recorded, but it was left
   assert.deepEqual(act('2.5.0', facts((s) => { s.deployments.unshift({ app: 'catalog', from: '2.5.0', to: '2.5.0', status: 'done' }); })), no);
 });
+
+test('by hand: nothing is offered for an app without a target, or with one the source cannot start', () => {
+  const byHand = { action: null, why: 'by-hand' };
+  const shown: App = { ...app('checkout'), target: null };
+  const can = (...targets: ('pin' | 'tag')[]) => facts((s) => { s.can = { targets }; });
+  for (const [s, a] of [[facts(() => {}), shown], [can(), app('checkout')], [can('tag'), app('checkout')]] as const) {
+    assert.deepEqual(act('2.8.1', s, a), byHand);
+    assert.deepEqual(act('2.4.0', s, a), byHand);
+    assert.deepEqual(act('2.5.0', s, a), byHand); // never ran there, which does not matter
+    assert.deepEqual(status(s, a), { kind: 'by-hand', to: '2.8.1', waiting: 4, direct: false });
+    assert.deepEqual(earlierVersions(config, a, s), []);
+  }
+  assert.deepEqual(act('2.8.1', can('pin')), { action: 'deploy' });
+  assert.deepEqual(act('2.8.0', can('pin', 'tag'), app('website')), { action: 'deploy' });
+  assert.deepEqual(act('2.8.0', can('pin'), app('website')), byHand);
+});
+
+test('by hand: comes before blocks and the gate, but after "unknown" and "up to date"', () => {
+  const shown: App = { ...app('checkout'), target: null };
+  assert.equal(act('2.8.1', facts((s) => { s.blocked['checkout@2.8.1'] = 'Refunds fail'; }), shown).why, 'by-hand');
+  assert.equal(act('2.8.1', onTest({ version: '2.8.1', health: 'degraded' }), shown).why, 'by-hand');
+  assert.equal(act('9.9.9', facts(() => {}), shown).why, 'unknown');
+  assert.equal(status(facts((s) => { s.apps.checkout!.prod!.version = '2.8.1'; }), shown).kind, 'same');
+});
+
+test('by hand: after a failure neither the way back nor another try is offered', () => {
+  const s = facts((x) => { Object.assign(x.apps.checkout!.prod!, { wanted: '2.8.1' }); });
+  const shown: App = { ...app('checkout'), target: null };
+  assert.deepEqual(act('2.6.0', s, shown), { action: null, why: 'by-hand' });
+  assert.deepEqual(act('2.8.1', s, shown), { action: null, why: 'current' });
+  assert.deepEqual(status(s, shown), { kind: 'failed', to: '2.8.1' });
+});
