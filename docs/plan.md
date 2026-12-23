@@ -25,7 +25,7 @@ Later the same code also runs as one hosted board: anybody signs in with GitHub 
 | M2 | See | open the board on your real applications, read only | 02, 03, A |
 | M3 | Release | approve a list, roll back and block, first as a trial run | 06, 04, 05, E, B |
 | M4 | Trust | use it for production | C, D |
-| M5 | Hosted | sign in on one public address and see your own projects | 07, D, F, G |
+| M5 | Hosted | sign in on one public address and see your own projects | 07, 08, D, F, G |
 
 ## Tasks
 
@@ -40,6 +40,7 @@ Status is one of: ready, waiting, in progress, in review, done.
 | 05 | [Live end to end, and the documents](tasks/05-live-end-to-end.md) | 02, 04 | waiting | agent |
 | 06 | [Sign in with GitHub](tasks/06-sign-in.md), built before 04 | 02, 03 | waiting | agent |
 | 07 | [One hosted board for everybody](tasks/07-hosted.md), three pull requests | C | waiting | agent |
+| 08 | The release workflow and the Argo CD settings as a template for customers | C | waiting | agent |
 | A | Write the real configuration, outside the repository. Open the board and compare five apps with GitHub | 02, 03 | waiting | owner |
 | E | Sign in with the App `releaseship-dev` ([how](github-app.md#the-app-people-sign-in-with)), and compare the same five apps again. An owner of their organization installs it first | 06, A | waiting | owner |
 | B | Trial run: `npm start -- --config <file> --dry-run`, approve two apps in an order, read the run in GitHub | 05, E | waiting | owner |
@@ -52,7 +53,7 @@ Status is one of: ready, waiting, in progress, in review, done.
 06 needs both, because it changes the server and the page. It comes before 04, so that releases are tested with the
 token that stays. Its number is higher only because it was planned later.
 
-**Open:** whether the workflow and the Argo CD settings are published as a template ([decision 32](decisions.md#open)).
+08 has no brief yet. It is written after C, from what the trial showed ([decision 32](decisions.md)).
 
 ```mermaid
 flowchart LR
@@ -68,6 +69,7 @@ flowchart LR
   A --> E
   T05 --> B[B Trial run]
   E --> B --> C[C Real clusters] --> D[D Production]
+  C --> T08[08 Template] --> G
   C --> T07[07 Hosted] --> F[F Security test] --> G[G Open to strangers]
   D --> G
 ```

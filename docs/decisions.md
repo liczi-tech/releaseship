@@ -111,9 +111,7 @@ Accepted by the owner on 23 December 2026.
     organizations that do not own it. Its secret lies on a developer's computer, so it never becomes the App of the
     hosted board. *Rejected:* one App for both, whose secret would have been in too many places on the day it opens.
 
-## Open
-
-32. **Is the release workflow published as a template, with the Argo CD settings?** The owner has not decided.
-    *Recommended:* yes, as a task of its own after step C and before the hosted board opens, with every real name
-    removed. Without it each customer builds the hardest part alone, and most will probably stop there. The price is
-    one more thing to keep working for strangers.
+32. **The release workflow and the Argo CD settings are published as a template** (08), after step C and before the
+    hosted board opens, with every real name removed. Without it each customer builds the hardest part alone, and
+    most will probably stop there. The price is one more thing to keep working for strangers. *Rejected:* only
+    describing them in [requirements.md](requirements.md).

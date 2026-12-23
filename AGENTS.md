@@ -28,7 +28,7 @@ Node 22.18 or newer. `npm ci` once, and `npx playwright install chromium` once f
 | `npm run test:browser` | builds, then clicks through the board in Chromium with the strict headers |
 | `npm run bundle` | the demo as one file: `dist/releaseship-demo.html` |
 | `npm run check` | everything above except `dev`. Run it before you say a task is done |
-| `npm start -- --config <file>` | the live board on 127.0.0.1 (from task 03 on) |
+| `npm start -- --config <file>` | the live board on 127.0.0.1 (from task 03 on). From task 06 on it needs an App, or `--login gh` |
 
 ## Rules
 
@@ -37,7 +37,10 @@ Node 22.18 or newer. `npm ci` once, and `npx playwright install chromium` once f
   shown or treated as healthy, unchanged or free of migrations.
 - **Rules live in `src/model.ts`**: no DOM, no network, no clock. The page and the server use the same functions.
 - **The page talks only to a `Source`.** No `fetch` and no demo data in `src/ui/`.
-- **The token stays in the server process.** Not in a response, log, file, error text or test output.
+- **The token and the App's client secret stay in the server process.** Not in a response, log, error text or test
+  output. The token is in no file either.
+- **A cache belongs to one session and one board** (from task 06 on). Never keep an answer of GitHub by repository or
+  commit alone.
 - **Never send a start twice.** A request that starts a workflow is not repeated automatically, whatever failed.
 - **Server files that the hosted version will reuse import nothing from `node:`.** A test checks the list.
 - **Text goes into the page as text.** No `dangerouslySetInnerHTML`, no `innerHTML`. The security headers in
@@ -57,6 +60,7 @@ workflow. Starting a real workflow, even as a dry run, is the owner's step.
 
 - Names of clients, their applications, repositories, hosts or people. Examples use "Harbor Shop".
 - A real configuration. It lives outside the repository, and the server gets its path.
+- The App file with the client secret. It lives in `~/.config/releaseship/`.
 - Tokens, keys, `.env` files, recorded GitHub answers that were not rewritten, screenshots of a real board.
 - `dist/`, `node_modules/`, test reports.
 

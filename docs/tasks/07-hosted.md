@@ -200,8 +200,7 @@ The page "Set up" of a repository. Three steps, and **each one is useful without
 - `GET /api/setup?repo=owner/name`. It only reads, and only in the list from H1.
 - There is no `--dry-run` here (decision 23). Step 3 links to the workflow in GitHub, where a person starts the
   trial run by hand with `dry_run`.
-- Whether step 3 can offer a finished workflow and Argo CD settings to copy is open
-  ([decision 32](../decisions.md#open)).
+- Step 3 offers the finished workflow and Argo CD settings of task 08 to copy ([decision 32](../decisions.md)).
 
 ### Who is behind it
 
@@ -335,8 +334,8 @@ before it goes out.
 ## Before it opens
 
 The owner's step G: the test is passed; a lawyer has seen what the operator takes on; the trial on real clusters has
-run for some weeks without a wrong "healthy"; decision 32 is made; this repository
-is public, because the sign-in page links to it and `SECURITY.md` takes reports there. Then the owner takes Cloudflare
+run for some weeks without a wrong "healthy"; the template of task 08 is published; this
+repository is public, because the sign-in page links to it and `SECURITY.md` takes reports there. Then the owner takes Cloudflare
 Access away.
 
 ## Not in this task
