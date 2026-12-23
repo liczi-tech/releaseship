@@ -109,6 +109,21 @@ test('result: a commit that does not contain the version yet does not count, alt
   assert.equal(place(await read(w))!.health, 'healthy');
 });
 
+test('result: a merge brings an older version back, and the success of the one in between does not count for it', async () => {
+  // main says 1 all the time. The trial branch ran 2, then took over what main says. Git leaves 2 out of the history of the file.
+  const w = checkoutOnly();
+  w.set('test', '1');
+  const main = w.infra.commit({ message: 'Something else', files: { 'README.md': '' } });
+  const trial = w.set('test', '2', { branch: 'trial', parents: [main] });
+  w.result(trial, 'test', 'SUCCESS');
+  const merge = w.infra.commit({ branch: 'trial', message: 'Take what main has', parents: [w.infra.commit({ message: 'More' }), trial] });
+  const at = { github: w.github, config: board([service('checkout', { versions: versions('checkout', { branch: 'trial' }) })], { branch: 'trial' }) };
+  const s = await read(at);
+  assert.deepEqual([place(s)!.version, place(s)!.health, gaps(s, 'result').length], ['1', 'unknown', 1]);
+  w.result(merge, 'test', 'SUCCESS');
+  assert.equal(place(await read(at))!.health, 'healthy');
+});
+
 test('result: pages are read until the current version, at most five, and what was not reached is a gap', async () => {
   const w = checkoutOnly();
   w.result(w.set('test', '1'), 'test', 'SUCCESS');
@@ -253,6 +268,27 @@ test('changes: a range that is not ahead cannot be told', async () => {
   assert.match(gaps(s, 'changes').join(), new RegExp(`${main.slice(0, 7)}.*not built on the release before`));
 });
 
+test('changes: a commit that a later merge hides from the history of its folder is still in its release', async () => {
+  // The same migration is written on main and on a branch. After the merge, Git follows only the branch for this folder.
+  const w = checkoutOnly();
+  const base = w.build();
+  const sql = { 'services/checkout/db/2.sql': 'new table' };
+  const onMain = w.shop.commit({ message: 'New table', files: sql });
+  const twin = w.shop.commit({ branch: 'side', parents: [base], message: 'New table', files: sql });
+  const merge = w.shop.commit({ message: 'Merge', parents: [twin, onMain] });
+  for (const v of [base, onMain, merge]) w.set('test', v);
+  const s = await read(w);
+  assert.deepEqual(list(s), [merge, onMain, base]);
+  assert.deepEqual([s.releases.checkout![1]!.migration, s.releases.checkout![1]!.changes?.map((c) => c.commit)], [true, [onMain]]);
+});
+
+test('migration: a release from before the folder existed has none', async () => {
+  const w = checkoutOnly({ migrations: ['services/checkout/later'] });
+  for (const v of [w.build(), w.build(), w.build('New table', 'services/checkout/later/1.sql')]) w.set('test', v);
+  const s = await read(w);
+  assert.deepEqual([s.releases.checkout!.map((r) => r.migration), gaps(s, 'migrations')], [[true, false, null], []]);
+});
+
 test('changes: a range of more than 100 commits cannot be told, but a migration in what was read is one', async () => {
   const w = checkoutOnly();
   w.set('test', w.build());
@@ -266,14 +302,16 @@ test('changes: a range of more than 100 commits cannot be told, but a migration 
   assert.match(gaps(s, 'changes').join(), /more than 100 commits/);
 });
 
-test('changes: when the history of a path is longer than what was read, an old release is unknown and not empty', async () => {
+test('changes: an old branch that is merged late can lie behind what was read of a path, and is then unknown and not empty', async () => {
   const w = checkoutOnly();
-  const old = [w.build(), w.build('New table', 'services/checkout/db/2.sql')];
-  for (let i = 0; i < 100; i++) w.build(`${i}`, 'services/checkout/db/3.sql');
-  for (const v of [...old, w.shop.branches.main!]) w.set('test', v);
+  const side = w.shop.commit({ branch: 'side', parents: [w.build()], message: 'New table', files: { 'services/checkout/db/9.sql': '' } });
+  for (let i = 0; i < 100; i++) w.build('Work', 'services/checkout/db/3.sql');
+  const before = w.shop.branches.main!;
+  const merge = w.shop.commit({ message: 'Merge', parents: [before, side], files: { 'services/checkout/db/9.sql': '' } });
+  for (const v of [before, merge]) w.set('test', v);
   const s = await read(w);
-  assert.deepEqual(s.releases.checkout!.map((r) => [r.changes?.length, r.migration]), [[100, true], [undefined, null], [undefined, null]]);
-  assert.match(gaps(s, 'changes').join(), /history/);
+  assert.deepEqual([s.releases.checkout![0]!.version, s.releases.checkout![0]!.changes, s.releases.checkout![0]!.title], [merge, null, 'Merge']);
+  assert.match(gaps(s, 'changes').join(), /not read that far/);
 });
 
 test('migration: without folders, and with a folder that no commit touches, nobody can tell', async () => {

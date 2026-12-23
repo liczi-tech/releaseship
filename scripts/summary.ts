@@ -16,7 +16,7 @@ for (const app of board.config.apps) {
     if (!place || !version) return `${id} ?`;
     return `${id} ${versionLabel(board, app.id, version)} ${place.wanted ? 'failed' : place.health === 'unknown' ? 'no result' : place.health}`;
   });
-  const gaps = board.gaps.filter((g) => g.app === app.id).map((g) => g.text);
+  const gaps = [...new Set(board.gaps.filter((g) => g.app === app.id).map((g) => g.text))];
   console.log([app.id.padEnd(wide), ...places, ...(gaps.length ? [`| ${gaps.join(' ')}`] : [])].join('  '));
 }
 for (const gap of board.gaps.filter((g) => g.app === null)) console.log(`| ${gap.text}`);

@@ -28,7 +28,7 @@ export function checkoutOnly(more?: Partial<App>) {
   return {
     github, infra, shop, config: board([service('checkout', more)]),
     /** A commit in the code that touches Checkout. */
-    build: (message = 'Work', path = 'services/checkout/a.ts') => shop.commit({ message, files: { [path]: message } }),
+    build: (message = 'Work', path = 'services/checkout/a.ts') => shop.commit({ message, files: { [path]: String(shop.commits.size) } }),
     /** Writes a version into Git. 40 hex characters get the prefix of an image tag. */
     set: (env: string, version: string, commit = {}) => infra.commit({ files: { [file(env, 'checkout')]: kustomization({ checkout: /^[0-9a-f]{40}$/.test(version) ? `sha-${version}` : version }) }, ...commit }),
     result: (oid: string, env: string, state: string, at?: string) => infra.status(oid, `argocd/${env}/checkout`, state, at),

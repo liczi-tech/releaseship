@@ -6,7 +6,7 @@ export interface FakeCommit {
   oid: string; at: string; message: string; by: string; login: string | null; parents: string[];
   /** The whole tree after this commit. */
   files: Record<string, string>;
-  changed: string[]; statuses: { context: string; state: string; createdAt: string }[];
+  statuses: { context: string; state: string; createdAt: string }[];
 }
 interface NewCommit { message?: string; by?: string; login?: string | null; at?: string; files?: Record<string, string | null>; branch?: string; parents?: string[] }
 
@@ -23,7 +23,7 @@ export class FakeRepo {
     const tree = { ...this.commits.get(parents[0]!)?.files };
     for (const [path, text] of Object.entries(files)) { if (text === null) delete tree[path]; else tree[path] = text; }
     const oid = createHash('sha1').update(JSON.stringify([this.commits.size, message, parents, files])).digest('hex');
-    this.commits.set(oid, { oid, at: iso(this.#clock), message, by, login, parents, files: tree, changed: Object.keys(files), statuses: [] });
+    this.commits.set(oid, { oid, at: iso(this.#clock), message, by, login, parents, files: tree, statuses: [] });
     return this.branches[branch] = oid;
   }
   /** Reported five minutes after the commit, unless it says when. */
@@ -31,15 +31,25 @@ export class FakeRepo {
     const commit = this.commits.get(oid)!;
     commit.statuses.push({ context, state, createdAt: createdAt ?? iso(Date.parse(commit.at) + 300_000) });
   }
-  /** A commit and everything before it, newest first. */
-  log(oid: string): FakeCommit[] {
-    const seen = new Map<string, FakeCommit>();
+  /**
+   * A commit and everything before it, newest first. With a path only what changed it, and as Git does it: where a parent
+   * has the same content, only that parent is followed. So a commit can be missing although it is in the history.
+   */
+  log(oid: string, path?: string): FakeCommit[] {
+    const content = (c: FakeCommit | undefined) => JSON.stringify(Object.entries(c?.files ?? {}).filter(([file]) => inside(path!, file)).sort());
+    const seen = new Set<string>();
+    const found: FakeCommit[] = [];
     const todo = [oid];
     for (let next; (next = todo.pop());) {
       const commit = this.commits.get(next);
-      if (commit && !seen.has(next)) { seen.set(next, commit); todo.push(...commit.parents); }
+      if (!commit || seen.has(next)) continue;
+      seen.add(next);
+      const same = path === undefined ? undefined : commit.parents.find((parent) => content(this.commits.get(parent)) === content(commit));
+      if (same) { todo.push(same); continue; }
+      todo.push(...commit.parents);
+      if (path === undefined || commit.parents.length || content(commit) !== '[]') found.push(commit);
     }
-    return [...seen.values()].sort((a, b) => b.at.localeCompare(a.at));
+    return found.sort((a, b) => b.at.localeCompare(a.at));
   }
 }
 const iso = (time: number) => new Date(time).toISOString().replace('.000Z', 'Z');
@@ -131,7 +141,7 @@ function commitNode(repo: FakeRepo, c: FakeCommit): Node {
     },
     history: ({ first, after, path }: { first: number; after?: string; path?: string }) => {
       if (first > 100) throw new Error('GraphQL: at most 100');
-      const all = repo.log(c.oid).filter((x) => !path || x.changed.some((f) => inside(path, f)));
+      const all = repo.log(c.oid, path);
       const from = after ? Number(after) : 0;
       return { __typename: 'History', nodes: all.slice(from, from + first).map((x) => commitNode(repo, x)), pageInfo: { __typename: 'PageInfo', hasNextPage: all.length > from + first, endCursor: String(from + first) } };
     },

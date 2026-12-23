@@ -20,11 +20,11 @@ type Result = 'healthy' | 'failed' | 'syncing' | 'unknown';
 /** A commit that gave an app another version in one environment. */
 interface VersionChange { /** null: the file cannot be read there. */ version: string | null; from: string | null; oid: Oid; at: string; by: string | null; /** The oldest commit read, so it may have been so before. */ edge: boolean }
 /** One app in one environment, and what is known about it. */
-interface Spot { app: App; env: EnvId; source: VersionFile; /** Newest first. */ changes: VersionChange[]; results: Map<Oid, { state: Result; at: string }> }
+interface Spot { app: App; env: EnvId; source: VersionFile; /** Newest first. */ changes: VersionChange[]; results: Map<Oid, { state: Result; at: string; /** The commit it was reported for. */ on: Oid }> }
 interface CodeCommit { oid: Oid; title: string; by: string; at: string }
 interface Range { ahead: boolean; whole: boolean; /** Newest first. */ commits: CodeCommit[] }
 /** The commits that touch a path, back from one commit. */
-interface Touches { path: string; oids: Set<Oid>; oldest: string; complete: boolean }
+interface Touches { oids: Set<Oid>; oldest: string; complete: boolean }
 
 const who = (author: Author | null) => author?.user?.login ?? author?.name ?? '';
 const short = (version: string) => (COMMIT.test(version) ? version.slice(0, 7) : version);
@@ -47,7 +47,7 @@ export function versionOf(text: string | null | undefined, image: string): strin
   return typeof tag === 'string' && tag !== '' ? COMMIT.exec(tag)?.[1] ?? tag : null;
 }
 
-const textAt = (commit: FileCommit | undefined) => (commit?.file?.object?.isTruncated ? null : commit?.file?.object?.text);
+const textAt = (commit: Pick<FileCommit, 'file'> | null | undefined) => (commit?.file?.object?.isTruncated ? null : commit?.file?.object?.text);
 
 /** The commits that changed the version of an image. One that only touches other lines is left out. */
 function versionChanges({ nodes, pageInfo }: FileHistory, image: string): VersionChange[] {
@@ -74,7 +74,7 @@ function resultsOf(changes: VersionChange[], context: string, commits: BranchCom
     const found = status?.contexts.find((c) => c.context === context);
     const change = found && known.find((c) => after(c.oid).has(oid));
     if (!change || (results.get(change.oid)?.at ?? '') >= found.createdAt) continue;
-    results.set(change.oid, { state: RESULTS[found.state] ?? 'unknown', at: found.createdAt });
+    results.set(change.oid, { state: RESULTS[found.state] ?? 'unknown', at: found.createdAt, on: oid });
   }
   return results;
 }
@@ -127,6 +127,21 @@ export async function readBoard({ config, github, now, dryRun, cache }: { config
     if (!cache.has(id)) { const answer = load(); cache.set(id, answer); answer.catch(() => cache.delete(id)); }
     return cache.get(id) as Promise<T>;
   }
+  const notShown = (repo: string) => `GitHub does not show ${repo} to your account, or it does not exist.`;
+  /** Asks a repository for many small things that never change, several in a request, and for each only once. */
+  function each<I, T>(kind: string, repo: string, items: I[], size: number, field: (item: I) => string, read: (value: any, item: I) => T): Promise<(T | Refused)[]> {
+    const key = (item: I) => [kind, repo, item];
+    for (const some of chunks(items.filter((item) => !cache.has(JSON.stringify(key(item)))), size)) {
+      const answer = query(`query ${kind}($owner: String!, $name: String!) { repository(owner: $owner, name: $name) {\n${some.map((item, i) => `x${i}: ${field(item)}`).join('\n')} } }`, inRepo(repo));
+      for (const [i, item] of some.entries()) once(key(item), async () => {
+        const { data: { repository }, errors } = await answer;
+        if (!repository) throw new Refused({ code: 'github-refused', text: notShown(repo) });
+        if (spoils(errors, `x${i}`)) throw new Refused({ code: 'github-down', text: `GitHub gave only a part of the answer for ${repo}.` });
+        return read(repository[`x${i}`], item);
+      });
+    }
+    return Promise.all(items.map((item) => orRefused(cache.get(JSON.stringify(key(item))) as Promise<T>)));
+  }
 
   // ---- versions and results: everything on a branch is read as it was at one commit
   const spots: Spot[] = config.apps.flatMap((app) => config.environments.filter((e) => Object.hasOwn(app.versions, e.id)).map((e) => ({ app, env: e.id, source: app.versions[e.id]!, changes: [], results: new Map() })));
@@ -151,7 +166,7 @@ export async function readBoard({ config, github, now, dryRun, cache }: { config
       const { data: { repository }, errors } = answer;
       const commit = tip ? repository?.object : repository?.ref?.target;
       if (!commit) {
-        lost(here, !repository ? `GitHub does not show ${repo} to your account, or it does not exist.` : spoils(errors, '') ? `GitHub did not answer for ${repo}.` : `There is no branch ${branch} in ${repo}.`);
+        lost(here, !repository ? notShown(repo) : spoils(errors, '') ? `GitHub did not answer for ${repo}.` : `There is no branch ${branch} in ${repo}.`);
         return null;
       }
       for (const [i, [file, users]] of group.entries()) {
@@ -187,8 +202,18 @@ export async function readBoard({ config, github, now, dryRun, cache }: { config
       cursor = history.pageInfo.endCursor;
     }
     const after = descendants(commits);
+    for (const spot of mine) spot.results = resultsOf(spot.changes, `argocd/${spot.env}/${spot.app.id}`, commits, after, read);
+    // Where branches were merged, Git can leave a change out of the history of a file. So look what the file said at the commit with the result.
+    const doubtful = commits.some((c) => c.parents.nodes.length > 1) ? mine.flatMap((spot) => spot.changes.flatMap(({ oid, version }) => {
+      const on = spot.results.get(oid)?.on ?? oid;
+      return on === oid ? [] : [{ spot, oid, version, look: { on, file: spot.source.file } }];
+    })) : [];
+    const texts = await each('Files', repo, doubtful.map((d) => d.look), FILES, ({ on, file }) => `object(oid: ${JSON.stringify(on)}) { ... on Commit { file(path: ${JSON.stringify(file)}) { object { ... on Blob { text isTruncated } } } } }`, textAt);
+    for (const [i, { spot, oid, version }] of doubtful.entries()) {
+      const text = texts[i];
+      if (text instanceof Refused || versionOf(text, spot.source.image) !== version) spot.results.delete(oid);
+    }
     for (const spot of mine) {
-      spot.results = resultsOf(spot.changes, `argocd/${spot.env}/${spot.app.id}`, commits, after, read);
       const [now] = spot.changes;
       if (now?.version == null || (spot.results.get(now.oid)?.state ?? 'unknown') !== 'unknown') continue;
       gap(spot.app, spot.env, 'result', read.has(now.oid) ? `No result for ${short(now.version)} on ${envName(spot.env)} was reported to GitHub.`
@@ -223,28 +248,16 @@ export async function readBoard({ config, github, now, dryRun, cache }: { config
   if (!answered && refusals[0]) throw refusals[0];
 
   // ---- the code behind the versions
-  const known = new Map<string, CodeCommit>(); // by repository and commit
+  const known = new Map<string, CodeCommit | Refused>(); // by repository and commit
   const codeKey = (repo: string, oid: Oid) => `${repo}@${oid}`;
-  const codeProblem = new Map<string, string>(); // by repository
   const wanted = Map.groupBy(spots.flatMap((s) => s.changes.flatMap((c) => (c.version && COMMIT.test(c.version) ? [{ repo: s.app.repo, oid: c.version }] : []))), (c) => c.repo);
   await Promise.all([...wanted].map(async ([repo, uses]) => {
-    const missing: Oid[] = [];
-    for (const oid of new Set(uses.map((u) => u.oid))) {
-      const commit = await cache.get(codeKey(repo, oid));
-      if (commit) known.set(codeKey(repo, oid), commit as CodeCommit); else missing.push(oid);
-    }
-    await Promise.all(chunks(missing, 50).map(async (oids) => {
-      const answer = await orRefused(query(`query Code($owner: String!, $name: String!) { repository(owner: $owner, name: $name) {
-        ${oids.map((oid, i) => `c${i}: object(oid: ${JSON.stringify(oid)}) { ... on Commit { oid committedDate messageHeadline ${PERSON} } }`).join('\n')} } }`, inRepo(repo)));
-      if (answer instanceof Refused) return void codeProblem.set(repo, answer.problem.text);
-      if (!answer.data.repository) return void codeProblem.set(repo, `GitHub does not show ${repo} to your account, or it does not exist.`);
-      for (const c of Object.values<any>(answer.data.repository)) {
-        if (!c?.oid) continue;
-        const commit: CodeCommit = { oid: c.oid, title: c.messageHeadline, by: who(c.author), at: c.committedDate };
-        known.set(codeKey(repo, c.oid), commit);
-        cache.set(codeKey(repo, c.oid), Promise.resolve(commit));
-      }
-    }));
+    const oids = [...new Set(uses.map((u) => u.oid))];
+    const commits = await each('Code', repo, oids, 50, (oid) => `object(oid: ${JSON.stringify(oid)}) { ... on Commit { oid committedDate messageHeadline ${PERSON} } }`, (c): CodeCommit => {
+      if (!c?.oid) throw new Refused({ code: 'github-refused', text: `The commit is not in ${repo}.` });
+      return { oid: c.oid, title: c.messageHeadline, by: who(c.author), at: c.committedDate };
+    });
+    for (const [i, oid] of oids.entries()) known.set(codeKey(repo, oid), commits[i]!);
   }));
 
   /** What the newer commit adds to the older one. */
@@ -253,26 +266,12 @@ export async function readBoard({ config, github, now, dryRun, cache }: { config
     const commits: CodeCommit[] = found.commits.map((c: any) => ({ oid: c.sha, title: c.commit.message.split('\n')[0], by: c.author?.login ?? c.commit.author?.name ?? '', at: c.commit.committer.date }));
     return { ahead: found.status === 'ahead', whole: found.total_commits === commits.length, commits: commits.reverse() };
   });
-  const touchesOf = (repo: string, start: Oid, paths: string[]) => Promise.all(chunks(paths, FILES).map((some) => once([repo, start, some], async (): Promise<Touches[]> => {
-    const { data, errors } = await query(`query Paths($owner: String!, $name: String!, $start: GitObjectID!) { repository(owner: $owner, name: $name) { object(oid: $start) { ... on Commit {
-      ${some.map((path, i) => `p${i}: history(first: 100, path: ${JSON.stringify(path.replace(/\/+$/, ''))}) { pageInfo { hasNextPage } nodes { oid committedDate } }`).join('\n')} } } } }`, { ...inRepo(repo), start });
-    const commit = data.repository?.object;
-    if (!commit || errors.length) throw new Refused({ code: 'github-down', text: `GitHub did not give the history of ${some.join(', ')}.` });
-    return some.map((path, i) => {
-      const { nodes, pageInfo } = commit[`p${i}`];
-      return { path, oids: new Set(nodes.map((n: { oid: Oid }) => n.oid)), oldest: nodes.at(-1)?.committedDate ?? '', complete: !pageInfo.hasNextPage };
-    });
-  }))).then((lists) => lists.flat());
-  /** Whether a commit touches one of the paths. Null when their history does not reach back to it, or when a path has none at all. */
-  const touched = (paths: Touches[], commit: CodeCommit): boolean | null =>
-    paths.some((p) => p.oids.has(commit.oid)) ? true : paths.every((p) => p.oids.size > 0 && (p.complete || commit.at > p.oldest)) ? false : null;
-
   async function readReleases(app: App, before: Spot | undefined, prod: Spot | undefined): Promise<Release[]> {
     const first = spots.find((s) => s.app === app)!;
     const seen = [before, prod].flatMap((s) => s?.changes ?? []);
     /** The oldest change to this version. */
     const began = (changes: VersionChange[], version: string) => changes.filter((c) => c.version === version).sort(newestFirst).at(-1);
-    const code = (version: string) => known.get(codeKey(app.repo, version));
+    const code = (version: string) => { const commit = known.get(codeKey(app.repo, version)); return commit instanceof Refused ? undefined : commit; };
     const order = [...new Set(seen.flatMap((c) => c.version ?? []))].map((version) => ({ version, at: began(seen, version)!.at })).sort(newestFirst); // on test first, when both began at once
     if (order.every(({ version }) => code(version))) order.sort((a, b) => newestFirst(code(a.version)!, code(b.version)!));
 
@@ -282,7 +281,8 @@ export async function readBoard({ config, github, now, dryRun, cache }: { config
     const ranges = await Promise.all(order.map(async ({ version }, i): Promise<Range | null> => {
       const older = order[i + 1]?.version;
       if (!COMMIT.test(version)) return because(version, 'The image tag names no commit.');
-      if (!code(version)) return because(version, codeProblem.get(app.repo) ?? `The commit is not in ${app.repo}.`);
+      const own = known.get(codeKey(app.repo, version));
+      if (own instanceof Refused) return because(version, own.problem.text);
       if (!older) return null; // the oldest release that is known has nothing to be compared with
       if (!code(older)) return because(version, 'The commit of the release before is not known.');
       const range = await orRefused(rangeOf(app.repo, older, version));
@@ -292,11 +292,24 @@ export async function readBoard({ config, github, now, dryRun, cache }: { config
       return range;
     }));
 
-    let start = '';
-    /** A path's history from the newest release holds only what that release is built on, so a side branch needs its own. */
-    const starts = order.map(({ version }, i) => (start = i > 0 && ranges[i - 1] ? start : version));
-    const { paths, migrations } = app;
-    const all = [...paths ?? [], ...migrations ?? []];
+    // The history of each path, from each release. From the newest release alone, a later merge can hide a commit that an older one has.
+    const { paths = [], migrations = [] } = app;
+    const all = [...paths, ...migrations];
+    const asked = order.flatMap(({ version }, i) => (ranges[i] ? all.map((path) => ({ start: version, path })) : []));
+    const histories = await each('Paths', app.repo, asked, FILES, ({ start, path }) => `object(oid: ${JSON.stringify(start)}) { ... on Commit { history(first: 100, path: ${JSON.stringify(path.replace(/\/+$/, ''))}) { pageInfo { hasNextPage } nodes { oid committedDate } } } }`, (commit): Touches => {
+      const { nodes, pageInfo } = commit.history;
+      return { oids: new Set(nodes.map((n: { oid: Oid }) => n.oid)), oldest: nodes.at(-1)?.committedDate ?? '', complete: !pageInfo.hasNextPage };
+    });
+    /** A path that no commit touches is more likely a typing mistake than a folder without changes. */
+    const mistaken = new Set(all.filter((path) => { const mine = histories.filter((_, i) => asked[i]!.path === path); return mine.length > 0 && mine.every((h) => !(h instanceof Refused) && h.oids.size === 0); }));
+    for (const path of mistaken) gap(app, null, paths.includes(path) ? 'changes' : 'migrations', `No commit touches ${path} in ${app.repo}. Check it in the configuration.`);
+    /** Whether a commit of a release touches one of the paths. Null when nobody can tell. */
+    const touched = (version: string, some: string[], commit: CodeCommit): boolean | null => {
+      const mine = some.map((path) => ({ path, history: histories[asked.findIndex((a) => a.start === version && a.path === path)]! }));
+      if (mine.some(({ history }) => !(history instanceof Refused) && history.oids.has(commit.oid))) return true;
+      return mine.every(({ path, history }) => !(history instanceof Refused) && !mistaken.has(path) && (history.complete || commit.at > history.oldest)) ? false : null;
+    };
+
     const releases = await Promise.all(order.map(async ({ version }, i): Promise<Release> => {
       const commit = code(version);
       const range = ranges[i];
@@ -306,22 +319,19 @@ export async function readBoard({ config, github, now, dryRun, cache }: { config
         migration: null, tested: lastResult(before, version), changes: null,
       };
       if (!range) return release;
-      const touches = all.length ? await orRefused(touchesOf(app.repo, starts[i]!, all)) : [];
-      if (touches instanceof Refused) { because(version, touches.problem.text); return release; }
-      const [own, folders] = [touches.slice(0, paths?.length ?? 0), touches.slice(paths?.length ?? 0)];
-      const hasMigration = (c: CodeCommit) => (folders.length ? touched(folders, c) : null);
+      const refused = histories.find((h, n) => asked[n]!.start === version && h instanceof Refused);
+      const hasMigration = (c: CodeCommit) => (migrations.length ? touched(version, migrations, c) : null);
       const found = range.commits.map(hasMigration);
       release.migration = found.includes(true) ? true : range.whole && !found.includes(null) ? false : null;
-      const mine = range.commits.map((c) => (own.length ? touched(own, c) : true));
-      const empty = touches.find((t) => t.oids.size === 0);
-      if (empty && starts[i] === order[0]!.version) gap(app, null, own.includes(empty) ? 'changes' : 'migrations', `No commit touches ${empty.path} in ${app.repo}. Check it in the configuration.`);
-      else if (mine.includes(null) || found.includes(null) && folders.length) because(version, 'The history of its paths was not read that far.');
+      const mine = range.commits.map((c) => (paths.length ? touched(version, paths, c) : true));
+      if (refused instanceof Refused) because(version, refused.problem.text);
+      else if (!mistaken.size && (mine.includes(null) || (migrations.length && found.includes(null)))) because(version, 'The history of its paths was not read that far.');
       if (!range.whole || mine.includes(null)) return release;
       const changes: Change[] = range.commits.filter((_, n) => mine[n]).map((c) => ({ commit: c.oid, title: c.title, by: c.by, migration: hasMigration(c) }));
       return { ...release, changes, title: changes[0]?.title ?? release.title, by: changes[0]?.by ?? release.by };
     }));
     for (const [reason, labels] of reasons) gap(app, null, 'changes', `The changes of ${labels.join(', ')} are not known. ${reason}`);
-    if (!migrations && order.length) gap(app, null, 'migrations', 'Migrations are not checked, because the configuration names no folders for them.');
+    if (!app.migrations && order.length) gap(app, null, 'migrations', 'Migrations are not checked, because the configuration names no folders for them.');
     if (prod && !before) gap(app, null, 'newest', 'New builds are not visible, because this app has no environment before production.');
     return releases;
   }
