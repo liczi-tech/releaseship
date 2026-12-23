@@ -28,7 +28,8 @@ export const config = {
 };
 
 const at = (version, ago, health = 'healthy') => ({ version, ago, health });
-const commit = (sha, ago, by, title, apps, version) => ({ sha, ago, by, title, apps, version });
+/** `test` is when the change reached the test environment: every merge goes there by itself. */
+const commit = (sha, ago, by, title, apps, version) => ({ sha, ago, by, title, apps, version, test: ago >= DAY ? ago : ago - (ago > HOUR ? HOUR : 5) });
 const ship = (app, from, to, status = 'done') => ({ app, kind: 'version', from, to, status });
 
 export const state = {

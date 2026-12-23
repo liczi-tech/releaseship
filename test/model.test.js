@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { advance, appHistory, appStatus, changesBetween, GATES, planRelease, rollbackItems, runItems, runStatus, TARGET_TYPES, validateConfig } from '../public/app/model.js';
+import { advance, appHistory, appStatus, canRollBack, candidates, changesBetween, GATES, headline, planRelease, rollbackItems, runItems, runStatus, TARGET_TYPES, validateConfig } from '../public/app/model.js';
 import { config, state } from '../public/app/demo.js';
 
 const app = (id) => config.apps.find((a) => a.id === id);
@@ -115,4 +115,23 @@ test('the demo tells one story: each app runs what its last release shipped, fro
     assert.equal(done[0].ago, state.apps[id].prod.ago, id);
     done.slice(1).forEach((e, i) => assert.equal(done[i].item.from, e.item.to, id));
   }
+});
+
+test('only healthy, newer versions and open configuration can be picked', () => {
+  assert.deepEqual(candidates(config, state).map((i) => i.key), ['cfg:214', 'cfg:221', 'ver:catalog', 'ver:checkout', 'ver:reports', 'ver:storefront', 'ver:website']);
+});
+
+test('the headline is the change most specific to the app, not one that touched them all', () => {
+  const { commits } = changesBetween(state.commits['harbor-shop/shop'], 'checkout', 'c08e5f7', '9f31c2e');
+  assert.equal(headline(commits).sha, 'd15b3c8');
+  assert.equal(headline([]), null);
+});
+
+test('a release can be rolled back once, and only while production still runs it', () => {
+  const release = state.history.find((r) => r.id === 42);
+  assert.equal(canRollBack(release, state, 'prod'), true);
+  assert.equal(canRollBack(state.history.find((r) => r.id === 39), state, 'prod'), false);
+  const undone = structuredClone(state);
+  for (const i of release.items) undone.apps[i.app].prod.version = i.from;
+  assert.equal(canRollBack(release, undone, 'prod'), false);
 });

@@ -156,3 +156,19 @@ export function appHistory(history, appId) {
     .filter((i) => i.app === appId && (i.status === 'done' || i.status === 'failed'))
     .map((item) => ({ item, release: release.id, rollbackOf: release.rollbackOf ?? null, by: release.by, ago: release.ago })));
 }
+
+/** Everything that could go into the next release: configuration first, then the apps whose version is ready. */
+export function candidates(config, state) {
+  const versions = config.apps.map((app) => ({ app, s: appStatus(config, app, state) })).filter(({ s }) => s.canAdd)
+    .map(({ app, s }) => ({ key: `ver:${app.id}`, app: app.id, kind: 'version', from: s.from, to: s.to, on: true }));
+  return [...state.config.map((c) => ({ ...c, kind: 'config', on: true })), ...versions];
+}
+
+/** The change that says most about one app: the one that touched the fewest apps, the newest of those. */
+export const headline = (commits) => [...commits].sort((a, b) => a.apps.length - b.apps.length)[0] ?? null;
+
+/** Only when production still runs what the release shipped: otherwise a rollback would undo later releases too, or run twice. */
+export function canRollBack(release, state, envId) {
+  const back = rollbackItems(release.items);
+  return back.length > 0 && !release.rollbackOf && back.every((i) => state.apps[i.app][envId].version === i.from);
+}

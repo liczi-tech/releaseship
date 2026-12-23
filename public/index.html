@@ -11,19 +11,17 @@
     <script type="module" src="app/main.js"></script>
   </head>
   <body>
-    <header>
-      <div class="bar">
-        <h1><svg viewBox="30 64 188 128" aria-hidden="true"><path fill="#8ab4ff" d="M45 72h30.4a8 8 0 0 1 6.9 4l27.7 48a8 8 0 0 1 0 8l-27.7 48a8 8 0 0 1-6.9 4H45a8 8 0 0 1-6.9-12l23.1-40a8 8 0 0 0 0-8L38.1 84A8 8 0 0 1 45 72Z"/><path fill="#ffffff" d="M103 72h70.4a8 8 0 0 1 6.9 4l27.7 48a8 8 0 0 1 0 8l-27.7 48a8 8 0 0 1-6.9 4H103a8 8 0 0 1-6.9-12l23.1-40a8 8 0 0 0 0-8L96.1 84a8 8 0 0 1 6.9-12Z"/></svg>releaseship</h1>
-        <span id="project"></span>
-        <nav id="tabs" aria-label="Views"></nav>
+    <a class="skip" href="#main">Skip to the content</a>
+    <header class="side">
+      <h1><svg viewBox="30 64 188 128" aria-hidden="true"><path fill="#8ab4ff" d="M45 72h30.4a8 8 0 0 1 6.9 4l27.7 48a8 8 0 0 1 0 8l-27.7 48a8 8 0 0 1-6.9 4H45a8 8 0 0 1-6.9-12l23.1-40a8 8 0 0 0 0-8L38.1 84A8 8 0 0 1 45 72Z"/><path fill="#ffffff" d="M103 72h70.4a8 8 0 0 1 6.9 4l27.7 48a8 8 0 0 1 0 8l-27.7 48a8 8 0 0 1-6.9 4H103a8 8 0 0 1-6.9-12l23.1-40a8 8 0 0 0 0-8L96.1 84a8 8 0 0 1 6.9-12Z"/></svg>releaseship</h1>
+      <nav id="nav" aria-label="Views"></nav>
+      <div class="demo">
+        <p><strong>Demo.</strong> Invented shop, nothing is deployed.</p>
+        <label><input type="checkbox" id="fail"> Make Checkout fail</label>
       </div>
+      <p class="maker"><img src="liczi.svg" alt="" width="20" height="20"> Made by <a href="https://liczi.tech">Liczi Tech</a></p>
     </header>
-    <div class="demo"><div class="bar">
-      <p><strong>Demo.</strong> Invented shop, nothing is deployed.</p>
-      <label><input type="checkbox" id="fail"> Make Checkout fail</label>
-    </div></div>
-    <main id="main"></main>
+    <main id="main" tabindex="-1"></main>
     <p id="live" class="sr" role="status"></p>
-    <footer class="bar"><img src="liczi.svg" alt="" width="24" height="24"> Made by <a href="https://liczi.tech">Liczi Tech</a></footer>
   </body>
 </html>
