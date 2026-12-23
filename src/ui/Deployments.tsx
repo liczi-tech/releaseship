@@ -1,0 +1,59 @@
+// Every app in one list, each line on its own: what went to production, and who sent it.
+import type { App, AppId, Deployment } from '../contract.ts';
+import { wayBack } from './AppPage.tsx';
+import { useBoard } from './context.ts';
+import { Mark, type MarkKind } from './marks.tsx';
+import { ago, AppLink, BackButton, Cell, Progress, RunMark, sentence, Ver } from './parts.tsx';
+
+const VERB = { deploy: 'Deployed', rollback: 'Rolled back', redeploy: 'Synced again' };
+
+function look(d: Deployment): { kind: MarkKind; text: string } {
+  if (d.status === 'failed') return { kind: 'bad', text: 'Failed' };
+  if (d.status === 'running') return { kind: 'run', text: 'Deploying' };
+  if (d.status === 'unknown') return { kind: 'none', text: 'No result reported' };
+  return { kind: d.mode === 'rollback' ? 'back' : 'ok', text: d.mode ? VERB[d.mode] : 'Deployed' };
+}
+
+function Line({ d, app }: { d: Deployment; app: App }) {
+  const board = useBoard();
+  const { snapshot, last, busy, mayGoBack, label } = board;
+  const here = snapshot.apps[app.id]?.[last.id];
+  const live = d.status === 'done' && here?.version === d.to && !here.wanted && here.health !== 'syncing' && here.health !== 'unknown' && snapshot.deployments.find((x) => x.app === d.app) === d;
+  const back = live && (!busy(app) || mayGoBack(app)) ? wayBack(board, app) : undefined;
+  const { kind, text } = look(d);
+  return (
+    <li>
+      <Cell tone={kind === 'bad' ? 'alarm' : ''} mark={<Mark kind={kind} tone={kind === 'ok' && !live ? 'before' : kind} name={text} />}
+        top={<><AppLink app={app} at={`log-${d.id}`} /> <Ver app={app.id} v={d.to} />{live ? <span className="tag live">Running now</span> : null}</>}
+        sub={<>{text}{d.from === null ? '' : `, was ${label(app.id, d.from)}`}. {sentence([d.by, ago(d.at)])}</>} />
+      {back ? <BackButton app={app} version={back} /> : null}
+    </li>
+  );
+}
+
+export function Deployments({ about, setAbout }: { about: AppId; setAbout: (app: AppId) => void }) {
+  const { config, snapshot, last, current } = useBoard();
+  const apps = config.apps.filter((a) => last.id in a.versions);
+  const shown = apps.filter((a) => !about || a.id === about);
+  const written = (app: AppId) => snapshot.deployments.some((d) => d.app === app && d.status === 'running');
+  return (
+    <>
+      <div className="title"><div><h1 id="page-title" tabIndex={-1}>Deployments</h1><p className="sub">What went to {last.name}, and who sent it</p></div>
+        <select aria-label="App" value={about} onChange={(e) => setAbout(e.target.value)}>
+          <option value="">All apps</option>{apps.map((a) => <option key={a.id} value={a.id}>{a.name}</option>)}
+        </select>
+      </div>
+      <ol className="card log">
+        {shown.map((app) => {
+          const now = current(app);
+          return now && now.item.state !== 'waiting' && !written(app.id)
+            ? <li key={app.id}><Cell mark={<RunMark item={now.item} />} top={<>{app.name} {now.item.to === null ? null : <Ver app={app.id} v={now.item.to} />}</>} sub={<Progress {...now} />} /></li> : null;
+        })}
+        {snapshot.deployments.map((d) => {
+          const app = shown.find((a) => a.id === d.app);
+          return app ? <Line key={d.id} d={d} app={app} /> : null;
+        })}
+      </ol>
+    </>
+  );
+}

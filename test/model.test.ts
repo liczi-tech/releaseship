@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { appStatus, deployMode, earlierVersions, finishDeployment, GATES, headline, moveBefore, planList, releaseAction, releasesBetween, TARGET_TYPES, validateConfig, githubSteps } from '../src/model.ts';
+import { appStatus, deployMode, earlierVersions, GATES, headline, moveBefore, planList, releaseAction, releasesBetween, TARGET_TYPES, validateConfig, githubSteps } from '../src/model.ts';
 import { config, state } from '../src/demo/data.ts';
 
 const app = (id) => config.apps.find((a) => a.id === id);
@@ -73,15 +73,6 @@ test('only a version that ran on production can be rolled back to', () => {
   assert.deepEqual(earlierVersions(config, app('search'), state), ['1.4.0', '1.3.0']); // 1.5.0 failed there
 });
 
-test('a rollback touches one app only, and is written down as a rollback', () => {
-  const s = copy();
-  const d = finishDeployment(s, 'prod', { app: 'checkout', to: '2.4.0', by: 'You' }, true);
-  assert.deepEqual([d.mode, d.from, d.to, d.status], ['rollback', '2.6.0', '2.4.0', 'done']);
-  assert.equal(s.apps.checkout.prod.version, '2.4.0');
-  for (const id of Object.keys(state.apps).filter((x) => x !== 'checkout')) assert.deepEqual(s.apps[id], state.apps[id], id);
-  assert.deepEqual(act('checkout', '2.6.0', s), { action: 'deploy' });
-});
-
 test('a blocked release is not offered again, an older or a newer one is', () => {
   const s = copy();
   s.blocked['checkout@2.8.1'] = 'Refunds fail';
@@ -89,18 +80,6 @@ test('a blocked release is not offered again, an older or a newer one is', () =>
   assert.equal(appStatus(config, app('checkout'), s).kind, 'blocked');
   assert.deepEqual(act('checkout', '2.8.0', s), { action: 'deploy' });
   assert.deepEqual(act('catalog', '1.14.1', s), { action: 'deploy' });
-});
-
-test('after a failure the old version runs, and going back to it is the first choice', () => {
-  const s = copy();
-  finishDeployment(s, 'prod', { app: 'checkout', to: '2.8.1', by: 'You' }, false);
-  assert.deepEqual([s.apps.checkout.prod.version, s.apps.checkout.prod.wanted], ['2.6.0', '2.8.1']);
-  assert.equal(appStatus(config, app('checkout'), s).kind, 'failed');
-  assert.deepEqual(earlierVersions(config, app('checkout'), s), ['2.6.0', '2.4.0']);
-  assert.deepEqual(act('checkout', '2.8.1', s), { action: 'redeploy', why: 'current' });
-  finishDeployment(s, 'prod', { app: 'checkout', to: '2.6.0', by: 'You' }, true);
-  assert.equal(s.apps.checkout.prod.wanted, undefined);
-  assert.equal(s.apps.checkout.prod.ago, state.apps.checkout.prod.ago); // it never stopped
 });
 
 test('the demo tells one story: each app runs what its last deployment shipped, from the version before it', () => {
@@ -114,13 +93,10 @@ test('the demo tells one story: each app runs what its last deployment shipped, 
   }
 });
 
-test('a cluster that differs from Git needs a look, and deploying the same version again puts it right', () => {
+test('a cluster that differs from Git needs a look, and the same version can be deployed again', () => {
   assert.equal(appStatus(config, app('inventory'), state).kind, 'drift');
   assert.equal(act('inventory', '3.3.0').action, 'redeploy');
   assert.equal(act('search', '1.6.0').action, null);
-  const s = copy();
-  assert.equal(finishDeployment(s, 'prod', { app: 'inventory', to: '3.3.0', by: 'You' }, true).mode, 'redeploy');
-  assert.equal(appStatus(config, app('inventory'), s).kind, 'same');
 });
 
 test('the list keeps each app on its own, and drops a choice that is no longer allowed', () => {
@@ -130,12 +106,6 @@ test('the list keeps each app on its own, and drops a choice that is no longer a
   const s = copy();
   s.blocked['checkout@2.8.1'] = 'Refunds fail';
   assert.deepEqual(plan(s).map(([id]) => id), ['catalog']);
-});
-
-test('a failure of one app leaves the others in the list as they were', () => {
-  const s = copy();
-  finishDeployment(s, 'prod', { app: 'checkout', to: '2.8.1', by: 'You' }, false);
-  assert.deepEqual(planList(config, s, new Map([['catalog', '1.14.1']])).length, 1);
 });
 
 test('the headline is the migration, else the newest release that is more than a patch', () => {

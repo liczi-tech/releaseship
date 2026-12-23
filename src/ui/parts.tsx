@@ -1,0 +1,119 @@
+// Parts that several pages share.
+import type { ReactNode } from 'react';
+import type { App, AppId, Place, Release, Run, RunItem, Version } from '../contract.ts';
+import { githubSteps, type PlanItem } from '../model.ts';
+import { useBoard } from './context.ts';
+import { Arrow, Mark, type MarkKind } from './marks.tsx';
+
+const PHASES = ['Writing the version', 'Argo CD is syncing', 'Checking health'];
+
+export const plural = (n: number, word: string) => `${n} ${word}${n === 1 ? '' : 's'}`;
+/** Null when the time is not known, so it can be left out of a sentence. */
+export function ago(at: string | null): string | null {
+  if (at === null) return null;
+  const min = Math.floor((Date.now() - Date.parse(at)) / 60_000);
+  if (min < 1) return 'just now';
+  if (min < 60) return `${min} min ago`;
+  if (min < 24 * 60) return `${plural(Math.floor(min / 60), 'hour')} ago`;
+  return `${plural(Math.floor(min / 1440), 'day')} ago`;
+}
+export const sentence = (parts: (string | null | undefined | false)[]) => parts.filter(Boolean).join(', ');
+
+export const Cell = ({ mark, top, sub, tone = '' }: { mark: ReactNode; top: ReactNode; sub?: ReactNode; tone?: string }) => (
+  <div className={`cell ${tone}`}>{mark}<div className="grow"><div className="top">{top}</div>{sub ? <div className="sub">{sub}</div> : null}</div></div>
+);
+export const Nothing = ({ children }: { children: ReactNode }) => <span className="sub">{children}</span>;
+export const Count = ({ n }: { n: number }) => <span className="n">{n}</span>;
+export const WithAction = ({ what, children }: { what: ReactNode; children: ReactNode }) => <div className="with-action">{what}{children}</div>;
+export const Migration = () => <span className="tag warn">Database migration</span>;
+/** Opens beside the board, because leaving the board would lose the list. */
+export const Outside = ({ href, children, ...rest }: { href: string | null | undefined; children: ReactNode; className?: string; 'aria-label'?: string }) =>
+  (href ? <a href={href} target="_blank" rel="noreferrer" {...rest}>{children}</a> : <>{children}</>);
+
+/** `data-key` tells the page which link was used, so Back can return the focus to it. */
+export const AppLink = ({ app, at }: { app: App; at: string }) => <a className="app-link" href={`#/apps/${encodeURIComponent(app.id)}`} data-key={at}>{app.name}</a>;
+
+/** A version as people read it. The full one is in the title. */
+export function Ver({ app, v }: { app: AppId; v: Version }) {
+  const label = useBoard().label(app, v);
+  return label === v ? <>{v}</> : <span title={v}>{label}</span>;
+}
+export const Move = ({ app, from, to }: { app: AppId; from: Version | null; to: Version | null }) => (
+  <span className="move">{from === null ? 'Not known' : <Ver app={app} v={from} />}<Arrow /><strong>{to === null ? 'not known' : <Ver app={app} v={to} />}</strong></span>
+);
+
+/** The mark and the words for one app on one environment. Only a reported result may look healthy. */
+export function healthOf(here: Place | undefined): { kind: MarkKind; name: string; tone: string } {
+  if (!here) return { kind: 'none', name: 'Version not readable', tone: '' };
+  if (here.wanted) return { kind: 'bad', name: 'Failed', tone: 'alarm' };
+  if (here.health === 'degraded') return { kind: 'bad', name: 'Not healthy', tone: 'alarm' };
+  if (here.health === 'syncing') return { kind: 'run', name: 'Deploying', tone: '' };
+  if (here.health !== 'healthy') return { kind: 'none', name: 'No result reported', tone: '' };
+  return here.sync === 'out' ? { kind: 'drift', name: 'Out of sync', tone: 'caution' } : { kind: 'ok', name: 'Healthy', tone: '' };
+}
+
+/** What a failure left behind. */
+export const AfterFailure = ({ app, here }: { app: AppId; here: Place }) => (
+  <><Ver app={app} v={here.wanted!} /> failed. {here.version === null ? 'What runs now is not known.' : <><Ver app={app} v={here.version} /> still runs.</>}</>
+);
+
+/** Three segments, one per phase. A source that does not know the phase gets a link instead. */
+export const Progress = ({ run, item }: { run: Run; item: RunItem }) => (item.phase === null
+  ? <Outside href={item.url ?? run.url}>Running in GitHub</Outside>
+  : <>{PHASES[item.phase]}<span className={`progress${item.mode === 'rollback' ? ' back' : ''}`} aria-hidden="true">
+    {PHASES.map((p, i) => <span key={p} className={i < item.phase! ? 'done' : i === item.phase ? 'now' : ''} />)}
+  </span></>);
+export const RunMark = ({ item }: { item: RunItem }) => (item.mode === 'rollback' ? <Mark kind="back" tone="run" name="Rolling back" /> : <Mark kind="run" name="Deploying" />);
+export const RunCell = ({ run, item }: { run: Run; item: RunItem }) => (
+  <Cell mark={<RunMark item={item} />} top={item.to === null ? 'Version not known' : <Ver app={item.app} v={item.to} />} sub={<Progress run={run} item={item} />} />
+);
+
+/** What a release brings. Changes that cannot be told are never shown as none. */
+export function What({ r }: { r: Release }) {
+  const { changes } = r;
+  return (
+    <>
+      {r.title}{r.migration ? <Migration /> : null}
+      {changes === null ? <span className="sub changes">Changes unknown</span> : null}
+      {changes?.length === 0 ? <span className="sub changes">No changes</span> : null}
+      {changes && changes.length > 0 && (changes.length > 1 || changes[0]!.title !== r.title) ? (
+        <details className="sub changes"><summary>{plural(changes.length, 'change')}</summary>
+          <ul>{changes.map((c) => <li key={c.commit}>{c.title} <code title={c.commit}>{c.commit.slice(0, 7)}</code> {c.by}{c.migration ? <Migration /> : null}</li>)}</ul>
+        </details>
+      ) : null}
+    </>
+  );
+}
+export const uncheckedMigrations = (releases: Release[]) => releases.some((r) => r.migration === null);
+export const NOT_CHECKED = 'Migrations are not checked for this app';
+
+/** Adds a version to the list, or takes it out again. */
+export function PickButton({ app, version, primary = false }: { app: App; version: Version; primary?: boolean }) {
+  const { list, busy, choose, label } = useBoard();
+  const on = list.get(app.id) === version;
+  const text = label(app.id, version);
+  return (
+    <button className={`btn ${on ? 'on' : primary ? 'primary' : 'line'}`} aria-pressed={on} disabled={busy(app)} onClick={() => choose(app, on ? null : version)}
+      aria-label={`${on ? 'Remove from the list:' : 'Add to the list:'} ${app.name} ${text}`}>{on ? 'In the list' : primary ? `Add ${text} to the list` : 'Add to the list'}</button>
+  );
+}
+export function BackButton({ app, version, pick = false }: { app: App; version: Version; pick?: boolean }) {
+  const { mayGoBack, ask, label } = useBoard();
+  return <button className="btn quiet" disabled={!mayGoBack(app)} aria-label={`Roll back ${app.name}${pick ? '' : ` to ${label(app.id, version)}`}`} onClick={() => ask(app, version, pick)}>Roll back…</button>;
+}
+
+/** The same thing by hand. The board is only a second way in, so it can always show the first one. */
+export function ManualSteps({ items, inOrder = false }: { items: Pick<PlanItem, 'app' | 'to'>[]; inOrder?: boolean }) {
+  const steps = githubSteps(useBoard().config, items, inOrder);
+  return (
+    <>
+      {steps.map((step) => {
+        const [where, what] = 'tag' in step ? [`Push this tag to ${step.repo}`, step.tag]
+          : 'commit' in step ? [`Push a new tag that starts with ${step.prefix} to ${step.repo}, on this commit`, step.commit]
+            : [`${step.repo}, Actions, ${step.workflow}, Run workflow${step.branch === 'main' ? '' : ` on ${step.branch}`}`, step.several];
+        return <div key={where + what} className="by-hand"><div className="sub">{where}</div><code>{what}</code>{'inOrder' in step && step.inOrder ? <div className="sub">and tick “One after another”</div> : null}</div>;
+      })}
+      {inOrder && steps.length > 1 ? <p className="sub">These do not wait for each other. Start each one when the one before it is done.</p> : null}
+    </>
+  );
+}
