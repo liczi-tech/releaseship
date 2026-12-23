@@ -77,7 +77,7 @@ You sign in with GitHub and the board acts with your own permissions. Git and Gi
 state, so there is no database. CI never gets access to the cluster.
 **What your pipeline needs for this: [docs/requirements.md](docs/requirements.md).** The workflow half of the
 picture was built and tried on GitHub; the board does not start it yet.
-Details and open questions: [docs/design.md](docs/design.md).
+What is being built now: [docs/plan.md](docs/plan.md). Details and open questions: [docs/design.md](docs/design.md).
 
 ## Configuration
 

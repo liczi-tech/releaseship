@@ -24,7 +24,7 @@ Both come from GitHub, with no database:
 - **When a change reached test** comes from the same place: the commits that changed the version file of the
   test environment.
 - **Failed releases** never show up in the version file as such. They need the results that Argo CD
-  reports back (see the open questions).
+  reports back ([task 03](tasks/03-read-github.md)).
 
 We checked the first two by hand on a private repository that deploys from tags: they gave its
 production versions and the commits waiting on test. An image tag must name a commit or a Git tag;
@@ -105,7 +105,7 @@ and read badly. The matrix answers "what runs where" faster.
   proved itself, so it is not offered.
 - **It is the same write:** the older version goes into the file, so Git keeps saying what runs.
 - **After a failure** the old version usually still runs while Git asks for the new one. Going back means
-  correcting Git, and the board says so.
+  correcting Git. The live board cannot know which version still runs, and says so.
 - **Only a hanging sync blocks it.** With one plain Application per app on Argo CD 3.5.2, going back from a
   failed migration and from a pod that never gets ready works from GitHub alone. A migration that hangs does
   not: Argo CD runs one sync per app, so somebody has to terminate it there. (With an ApplicationSet and
@@ -117,18 +117,10 @@ and read badly. The matrix answers "what runs where" faster.
 
 ## Open questions
 
-- **How a release is marked as having a migration:** by a path such as `**/db/migration/**`, probably.
 - **Version numbers.** The board needs a Git tag per release for "2.8.1". Without one it shows the commit.
 - **Sync status on the board.** Results arrive as commit statuses. Drift does not yet, because Git alone cannot
   tell that a cluster differs from it.
-- **"Healthy on test" in the workflow.** The board refuses a version that is unhealthy on test. The workflow can
-  only do the same once test reports commit statuses too; until then the rule is missing when the board is down.
+- **"Healthy on test" in the workflow** needs test to report commit statuses too. Until it does, the rule is missing
+  when the board is down.
 
-## Decided
-
-- **A block is an entry in a file in Git**, written by the workflow together with the rollback. Unblocking is a
-  pull request.
-- **Results are commit statuses, not GitHub deployments.** They need a smaller permission and sit on the commit
-  that asked for the version.
-- **No React for now.** The page redraws only when something is clicked. Live results from GitHub will change
-  that, so we decide again with the read-only board. The rules in `model.js` stay either way.
+Decisions and their reasons: [decisions.md](decisions.md).
