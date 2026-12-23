@@ -124,6 +124,7 @@ test('no test environment: "up to date" only when the source can see new builds'
   assert.equal(status(newest('reports'), app('reports')).kind, 'newest-unknown');
   assert.equal(status(newest('checkout'), app('reports')).kind, 'same');
   assert.equal(status(facts((s) => { s.gaps = [{ app: 'reports', what: 'newest' }]; }), app('reports')).kind, 'ready');
+  assert.equal(status(facts((s) => { s.gaps = [{ app: 'search', what: 'newest' }]; }), app('search')).kind, 'same'); // test says what is new
 });
 
 test('a failure on production is named even when the version on test is not known', () => {
