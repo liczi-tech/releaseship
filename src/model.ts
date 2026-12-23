@@ -113,7 +113,7 @@ export function releaseAction(config: BoardConfig, app: App, state: Facts, versi
     const ahead = there ? deployMode(state.releases[app.id], wanted(there), version) : null;
     if (!there || ahead === null) return { action: null, why: 'unknown' };
     if (ahead === 'deploy') return { action: null, why: 'not-tested' };
-    if (there.version === version && there.health !== 'healthy') return { action: null, why: 'unhealthy' };
+    if (ahead === 'redeploy' && (there.wanted || there.health !== 'healthy')) return { action: null, why: 'unhealthy' };
   }
   return { action: 'deploy' };
 }

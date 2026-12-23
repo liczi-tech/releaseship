@@ -29,3 +29,14 @@ test('gate: an app with "gate": "none" does not look at test', () => {
   const free: App = { ...app('checkout'), gate: 'none' };
   assert.deepEqual(act('2.8.1', onTest({ version: null, health: 'unknown' }), free), { action: 'deploy' });
 });
+
+test('bug: test has { version: null, wanted: 2.8.1, health: unknown }, so 2.8.1 must not be released', () => {
+  const s = onTest({ version: null, wanted: '2.8.1', health: 'unknown' });
+  assert.deepEqual(act('2.8.1', s), { action: null, why: 'unhealthy' });
+  assert.deepEqual(status(s), { kind: 'unhealthy', to: '2.8.1', waiting: 4, direct: false });
+  assert.deepEqual(planList(config, s, new Map([['checkout', '2.8.1']])), []);
+});
+
+test('gate: a version that failed on test is refused, whatever still runs there is healthy', () => {
+  assert.deepEqual(act('2.8.1', onTest({ version: '2.8.0', wanted: '2.8.1', health: 'healthy' })), { action: null, why: 'unhealthy' });
+});
