@@ -11,7 +11,8 @@ demo.
 - **GitHub** keeps versions, releases and results.
 - **Argo CD** deploys. It pulls from Git, so neither the page nor CI needs cluster access.
 
-The first host will be Cloudflare Pages. The function should stay small enough to move elsewhere.
+It runs first on your own computer. The hosted board will be a Cloudflare Worker with the static page beside it
+([task 07](tasks/07-hosted.md)). The function stays small enough to move elsewhere.
 
 ## Versions and changelogs
 
@@ -38,16 +39,27 @@ People sign in with a GitHub App, and the board works with **their** token
 - The token can do only what both the person and the App may do. Someone without write access to the
   infrastructure repository cannot ship, and the board needs no user list of its own.
 - GitHub shows the person, not a bot, as the one who started the workflow.
-- The function needs the App's client secret, for the sign-in only. No App private key is deployed.
-- The token lives in an encrypted, `HttpOnly` cookie, so there is still no database. It expires after
-  8 hours; then the person signs in again. Refresh tokens are left out at first: each works once, so
-  two requests at the same time could sign the person out.
+- On a private repository without the App the token sees nothing. Public ones it can always read.
+- The browser goes to GitHub and comes back with a code. The server exchanges it, with PKCE, `state` and the App's
+  client secret. The board uses no private key.
+- After 8 hours the person signs in again. Refresh tokens are left out: they live for 6 months, and each works once,
+  so two requests at the same time could sign the person out.
 
-A page alone cannot do this: GitHub's token endpoint needs the client secret and does not answer
-browsers from other sites.
+| | With your own App | Hosted, later |
+| --- | --- | --- |
+| Token | in the memory of the server; a restart signs everybody out | sealed in the cookie, so there is no database |
+| Cookie | a random key, `HttpOnly` | the sealed session, `HttpOnly` and `Secure` |
+| Client secret | a file only you can read | the secret store of the host |
+| App | yours, usually private | one, public, of Liczi Tech. An owner chooses the repositories |
+| Configuration | a file you give to the server | `.github/releaseship.json` in the repository with the workflow |
 
-An access proxy such as Cloudflare Access can stand in front as a second lock. It does not replace
-this sign-in: it says who the visitor is, but gives no token that can start a workflow.
+A page alone cannot do this: GitHub's token endpoint needs the client secret and does not answer browsers from other
+sites.
+
+`--login gh` reads with the login of the GitHub CLI instead. It cannot start anything.
+
+An access proxy such as Cloudflare Access can stand in front as a second lock. It does not replace this sign-in: it
+says who the visitor is, but gives no token that can start a workflow.
 
 ## Approved together, deployed apart
 

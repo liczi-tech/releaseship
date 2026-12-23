@@ -119,7 +119,7 @@ if the app's version file did not change in between.
 | The workflow | an identity that may push to `main` past the branch rules, in an environment only `main` can use |
 | Argo CD | read access to the repository, and the App for statuses |
 | A person | write access to the repository, which is also what "Run workflow" asks for |
-| The board | the person's own token: read contents, statuses and Actions, start workflows |
+| The board | the person's own token: read contents, statuses, checks and Actions, start workflows |
 
 GitHub creates an environment that a workflow names, without any protection, if it does not exist. Create it
 first. Required reviewers on private repositories depend on your GitHub plan.
