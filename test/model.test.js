@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { appStatus, deployMode, earlierVersions, finishDeployment, GATES, headline, moveBefore, planList, releaseAction, releasesBetween, TARGET_TYPES, validateConfig } from '../public/app/model.js';
+import { appStatus, deployMode, earlierVersions, finishDeployment, GATES, headline, moveBefore, planList, releaseAction, releasesBetween, TARGET_TYPES, validateConfig, githubSteps } from '../public/app/model.js';
 import { config, state } from '../public/app/demo.js';
 
 const app = (id) => config.apps.find((a) => a.id === id);
@@ -153,4 +153,12 @@ test('the plan follows the order of the list, and moving an app keeps the versio
   assert.equal(moveBefore(list, 'catalog', null).get('catalog'), '1.14.1');
   assert.equal(moveBefore(list, 'search', 'catalog'), list);
   assert.deepEqual(ids(list), ['catalog', 'checkout', 'website']);
+});
+
+test('whatever the board approves can also be done in GitHub: one run per target, or one tag', () => {
+  const steps = (list, inOrder) => githubSteps(config, planList(config, state, new Map(list)), inOrder);
+  const promote = { repo: 'harbor-shop/infra', workflow: 'promote.yml' };
+  assert.deepEqual(steps([['catalog', '1.14.1'], ['checkout', '2.8.1']], true), [{ ...promote, several: 'catalog@1.14.1, checkout@2.8.1', inOrder: true }]);
+  assert.deepEqual(steps([['checkout', '2.8.1']], true), [{ ...promote, several: 'checkout@2.8.1', inOrder: false }]);
+  assert.deepEqual(steps([['checkout', '2.8.1'], ['website', '2.8.0']], false), [{ ...promote, several: 'checkout@2.8.1', inOrder: false }, { repo: 'harbor-shop/website', tag: 'v2.8.0' }]);
 });

@@ -31,6 +31,7 @@ Argo CD shows clusters; neither shows releases.
 - **Before you approve,** every waiting release can be read in the table, the skipped ones too.
 - **Rollback** to any version that ran on production. It names the database migrations that stay, and
   can block the bad release so nobody ships it again by accident.
+- **Only an overlay.** It starts a workflow you own. Under every list it shows how to do the same in GitHub.
 - **Light and dark theme,** following the system unless you choose.
 
 Two ways to ship are planned, because repositories differ:
@@ -61,19 +62,21 @@ sequenceDiagram
     participant G as GitHub
     participant A as Argo CD
     P->>B: Approve the list
-    loop every app in the list, side by side or in order
-    B->>B: check the version again
-    B->>G: start the promote workflow, as you
+    B->>G: start one workflow run with the list, as you
+    G->>G: check every version in the list
+    loop every app, side by side or in order
     G->>G: write 2.8.1 into Checkout's production file
     A->>G: read the file
     A->>A: sync Checkout, only Checkout
-    A-->>G: report the result as a GitHub deployment
-    B->>G: read the result
+    A-->>G: report the result as a commit status
     end
+    B->>G: read the results
 ```
 
 You sign in with GitHub and the board acts with your own permissions. Git and GitHub hold all the
 state, so there is no database. CI never gets access to the cluster.
+**What your pipeline needs for this: [docs/requirements.md](docs/requirements.md).** The workflow half of the
+picture was built and tried on GitHub; the board does not start it yet.
 Details and open questions: [docs/design.md](docs/design.md).
 
 ## Configuration

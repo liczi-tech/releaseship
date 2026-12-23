@@ -64,11 +64,11 @@ switches it to "In this order": an app starts when the one before it is healthy.
 does not start and goes back to the list; what already went out stays. The order belongs to one approval and
 is not saved as a rule.
 
-The demo keeps the order in the page. The real board must not, because closing the tab would stop the rest.
-The plan, not tried yet: the approval starts **one** workflow run with the ordered list. For each app the run
-writes the version, waits for the result that Argo CD reports to GitHub, and only then takes the next one. So
-an order needs those results, and production that syncs by itself; with a manual sync the run would wait for
-a person at every app.
+The demo keeps the order in the page. The real board must not, because closing the tab would stop the rest:
+the approval starts **one** workflow run with the ordered list. We built that workflow and tried it on GitHub.
+Each app is a job that writes the version and waits for the result Argo CD reports; the next job starts after
+it. So an order needs those results, production that syncs by itself, and one workflow for all apps in it.
+What that takes is in [requirements.md](requirements.md).
 
 The list lives in the page. It is not shared with other people, and the demo loses it on reload.
 Every version is checked again on approval; one that is no longer allowed drops out.
@@ -106,9 +106,10 @@ and read badly. The matrix answers "what runs where" faster.
 - **It is the same write:** the older version goes into the file, so Git keeps saying what runs.
 - **After a failure** the old version usually still runs while Git asks for the new one. Going back means
   correcting Git, and the board says so.
-- **A running sync has to be terminated first.** On a throwaway k3s cluster with Argo CD 3.5.2, going back
-  while a pod never became ready got stuck in 3 of 3 runs until the sync operation was terminated. That
-  was with an ApplicationSet and `RollingSync`; with one plain Application per app it is not tried yet.
+- **Only a hanging sync blocks it.** With one plain Application per app on Argo CD 3.5.2, going back from a
+  failed migration and from a pod that never gets ready works from GitHub alone. A migration that hangs does
+  not: Argo CD runs one sync per app, so somebody has to terminate it there. (With an ApplicationSet and
+  `RollingSync` the pod case got stuck too, in 3 of 3 runs.)
 - **What stays:** database migrations are not undone, and configuration is reverted in Git. The board
   names the migrations in between.
 - **Blocking a release** keeps a bad version from being shipped again, because after a rollback it is
@@ -116,9 +117,18 @@ and read badly. The matrix answers "what runs where" faster.
 
 ## Open questions
 
-- **Where a block is stored.** There is no database, so it has to be a file in Git. Not designed yet.
 - **How a release is marked as having a migration:** by a path such as `**/db/migration/**`, probably.
 - **Version numbers.** The board needs a Git tag per release for "2.8.1". Without one it shows the commit.
-- **Why going back gets stuck** is not explained, only worked around.
-- **Results on the board:** Argo CD Notifications can create GitHub deployments. Not tried yet. Sync status
-  needs the same channel, because Git alone cannot tell that a cluster differs from it.
+- **Sync status on the board.** Results arrive as commit statuses. Drift does not yet, because Git alone cannot
+  tell that a cluster differs from it.
+- **"Healthy on test" in the workflow.** The board refuses a version that is unhealthy on test. The workflow can
+  only do the same once test reports commit statuses too; until then the rule is missing when the board is down.
+
+## Decided
+
+- **A block is an entry in a file in Git**, written by the workflow together with the rollback. Unblocking is a
+  pull request.
+- **Results are commit statuses, not GitHub deployments.** They need a smaller permission and sit on the commit
+  that asked for the version.
+- **No React for now.** The page redraws only when something is clicked. Live results from GitHub will change
+  that, so we decide again with the read-only board. The rules in `model.js` stay either way.

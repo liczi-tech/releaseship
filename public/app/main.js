@@ -1,4 +1,4 @@
-import { appStatus, deployMode, earlierVersions, finishDeployment, headline, moveBefore, planList, releaseAction, releasesBetween } from './model.js';
+import { appStatus, deployMode, earlierVersions, finishDeployment, githubSteps, headline, moveBefore, planList, releaseAction, releasesBetween } from './model.js';
 import { config, state as demo } from './demo.js';
 
 const PHASES = ['Writing the version', 'Argo CD is syncing', 'Checking health'];
@@ -9,7 +9,7 @@ const appById = (id) => config.apps.find((a) => a.id === id);
 
 const state = structuredClone(demo);
 /** `list` is what waits for approval (app to version); `batch` is what was approved and how it went. */
-const view = { page: 'dashboard', app: null, openedBy: null, find: '', about: '', open: new Set(), list: new Map(), inOrder: false, batch: [], returned: 0, sheet: false, running: new Map(), arrived: null, failNext: false, say: '' };
+const view = { page: 'dashboard', app: null, openedBy: null, find: '', about: '', open: new Set(), list: new Map(), inOrder: false, byHand: false, batch: [], returned: 0, sheet: false, running: new Map(), arrived: null, failNext: false, say: '' };
 
 // ---- small DOM helpers: text always goes in as text, never as HTML
 function fill(el, props, kids) {
@@ -174,8 +174,16 @@ function listPanel() {
     items.length ? h('div', { class: 'list-foot' },
       items.length > 1 ? h('div', { class: 'themes two', role: 'group', 'aria-label': 'How to deploy' }, order(false, 'order-off', 'All at once'), order(true, 'order-on', 'In this order')) : null,
       h('button', { class: 'btn primary', 'data-key': 'approve', onclick: approve }, `Approve and deploy ${plural(items.length, 'app')}`),
-      items.length > 1 ? h('p', { class: 'sub' }, view.inOrder ? 'Each app starts when the one above it is healthy. If one fails, the rest does not start.' : 'All start together. If one fails, the others carry on. Drag to set an order.') : null) : null);
+      items.length > 1 ? h('p', { class: 'sub' }, view.inOrder ? 'Each app starts when the one above it is healthy. If one fails, the rest does not start.' : 'All start together. If one fails, the others carry on. Drag to set an order.') : null,
+      byHand(items)) : null);
 }
+
+/** The board is only a second way in, so it always shows the first one. */
+const byHand = (items, steps = githubSteps(config, items, view.inOrder)) => h('details', { open: view.byHand, ontoggle: (e) => { view.byHand = e.target.open; } },
+  h('summary', { 'data-key': 'by-hand' }, 'Do it in GitHub instead'),
+  steps.map((step) => h('div', { class: 'by-hand' }, h('div', { class: 'sub' }, step.tag ? `Push this tag to ${step.repo}` : `${step.repo}, Actions, ${step.workflow}, Run workflow`),
+    h('code', null, step.tag ?? step.several), step.inOrder ? h('div', { class: 'sub' }, 'and tick “One after another”') : null)),
+  view.inOrder && steps.length > 1 ? h('p', { class: 'sub' }, 'These do not wait for each other. Start each one when the one before it is done.') : null);
 
 function approve() {
   const items = plan();

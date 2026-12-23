@@ -187,6 +187,10 @@ tbody tr { border-top: 1px solid var(--line); }
 .themes.two button { min-height: 36px; }
 .list-foot { display: grid; gap: 10px; padding: 16px 18px 18px; border-top: 1px solid var(--line); }
 .list-foot .btn { min-height: 46px; }
+.list-foot summary { padding: 4px 0; color: var(--link); font-size: 14px; font-weight: 500; cursor: pointer; }
+.list-foot details { max-height: 24vh; overflow-y: auto; }
+.by-hand { display: grid; gap: 4px; padding-top: 8px; }
+.by-hand code { padding: 8px 10px; border-radius: 8px; background: var(--head); font-size: 13px; overflow-wrap: anywhere; user-select: all; }
 
 /* ---- one app */
 .flow { display: grid; grid-template-columns: minmax(0, .75fr) 88px minmax(0, 1fr) 132px minmax(0, 1.35fr); }

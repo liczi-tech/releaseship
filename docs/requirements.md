@@ -1,0 +1,138 @@
+# What your CI/CD needs
+
+ReleaseShip is an overlay. It starts a workflow you already have and shows what GitHub already knows. If
+the page is down, the same people release with the same workflow and its **Run workflow** button. So most of
+the work is in your pipeline, and it is useful without the board.
+
+This list comes from building such a workflow and trying it on GitHub with Argo CD 3.5.2 on a throwaway
+cluster, with failing and hanging migrations and pods that never get ready. "Seen" marks what went wrong
+without the setting. It covers the `pin` target; a `tag` app needs only parts 1 and 4.
+
+## Checklist
+
+- [ ] An image is built once per commit and pinned by tag **and** digest.
+- [ ] Every app has its own version file per environment and its own Argo CD Application.
+- [ ] Test deploys by itself after a merge.
+- [ ] Production Applications sync by themselves, without `prune`, `selfHeal` and retries.
+- [ ] One workflow releases, rolls back, blocks and keeps the order. A person can start it by hand.
+- [ ] The workflow, not the board, refuses a version that did not run on test.
+- [ ] Argo CD reports every result to GitHub as a commit status.
+- [ ] The key that writes to Git and the key that writes statuses are two different ones.
+
+## 1. Images and versions
+
+- **The tag names a commit**, for example `sha-<40 characters>`. Without it the board cannot show changes.
+- **Tag and digest move together.** A tag can be overwritten, a digest cannot.
+- **The version is a line in Git**, one file per app and environment. The history of that file is the release
+  history, so there is no database.
+
+## 2. The workflow
+
+The board starts it with `workflow_dispatch` and these inputs. The names are the contract.
+
+| Input | Meaning |
+| --- | --- |
+| `several` | `app@version, app@version`, in order. The board always sends versions, so what was approved goes out even if test moved on |
+| `in_order` | each app waits until the one before runs |
+| `block` | a reason; the version production leaves is refused from then on |
+| `app`, `action`, `version` | for a person in GitHub: one app from a list, "what test runs" / "the previous version" / "this version" |
+| `dry_run` | show the plan and stop |
+
+How it should behave:
+
+- **Choose versions once, at the click** (the commit in `GITHUB_SHA`). A slow queue or a re-run must not pick a
+  newer one. If production changed since the click, refuse.
+- **Check the whole list before writing anything.** A typo in the third app must not appear after two went out.
+- **One job per app.** Each has its own line and result, an order is `max-parallel: 1` with `fail-fast`, and
+  "Re-run failed jobs" goes on where the list stopped. A GitHub App token lives one hour, which a long list in
+  one job can outlast.
+- **No concurrency group per app.** A rollback would queue behind the release it should undo.
+- **Push again when `main` has moved.** Every test deployment is a commit, so it moves all day.
+- **"Already there" is not success.** Look up the result of the commit that asked for this version. If it
+  failed, write a new commit into the app's folder: Argo CD tries a failed revision only once.
+- **"The previous version" works like undo.** After A, B, back to A, then C, it is A. "The newest other version"
+  would bring back B, the broken one.
+- **No answer is not success either.** End as unknown and say so.
+- **Poll with one GraphQL query** for the last commits and their statuses. `GITHUB_TOKEN` has 1,000 requests an
+  hour for the whole repository.
+
+**An order needs one target.** Apps released by different workflows cannot wait for each other.
+
+## 3. Argo CD
+
+On every production Application the workflow releases:
+
+```yaml
+metadata:
+  annotations:
+    argocd.argoproj.io/manifest-generate-paths: .
+    notifications.argoproj.io/subscribe.release-running.github: ""
+    notifications.argoproj.io/subscribe.release-done.github: ""
+    notifications.argoproj.io/subscribe.release-failed.github: ""
+spec:
+  syncPolicy:
+    automated: {}
+    retry:
+      limit: 0
+```
+
+| Setting | Without it |
+| --- | --- |
+| `automated` | a person has to sync, and the run waits for them |
+| `manifest-generate-paths` | seen: every later commit in the repository ran a failed migration again |
+| `retry.limit: 0` | Argo CD repeats a failed sync, and the migration in it, up to five times |
+| no `prune`, no `selfHeal` | a mistaken commit deletes production, or undoes a manual fix in an incident |
+
+If Kustomize generates ConfigMaps, old ones stay behind. Seen: they keep the app `OutOfSync` for good, and then
+case 3 in the next part never reports. Annotate them with `argocd.argoproj.io/compare-options: IgnoreExtraneous`
+(`generatorOptions`), and remove those from before that change once by hand.
+
+Before you switch an app to automatic sync, make sure it is `Synced`. Whatever was waiting goes out at once.
+
+## 4. Results in GitHub
+
+The board and the workflow both read the commit status `argocd/<environment>/<app>`. Argo CD Notifications
+writes it. The runner then needs no access to the cluster.
+
+Use a **separate GitHub App** with "Commit statuses: read and write" and nothing else. Its key lives in the
+cluster; the key that can push to `main` must not.
+
+Four cases a simple "on sync succeeded" misses:
+
+1. **While a sync starts, its revision is not known yet.** Seen: the status went to `/statuses/<no value>`. Use
+   `{{with .app.status.operationState.syncResult}}{{.revision}}{{else}}{{.app.status.operationState.operation.sync.revision}}{{end}}`.
+2. **Right after a sync, health still describes the old pods.** Seen: success 0.12 s after "syncing". Wait 15
+   seconds after `finishedAt`.
+3. **Going back after a failed migration syncs nothing**, because the cluster never left the old version. Seen:
+   the run waited until its time was up. Report success for `status.sync.revision` when the last operation failed
+   but the app is `Synced` and `Healthy` at another revision.
+4. **A broken app released again has nothing to sync.** Report `Degraded` for `status.sync.revision` too.
+
+Argo CD syncs whatever `main` is at that moment, so a result can sit on a later commit than the release. Count it
+if the app's version file did not change in between.
+
+## 5. Access
+
+| Who | Needs |
+| --- | --- |
+| The workflow | an identity that may push to `main` past the branch rules, in an environment only `main` can use |
+| Argo CD | read access to the repository, and the App for statuses |
+| A person | write access to the repository, which is also what "Run workflow" asks for |
+| The board | the person's own token: read contents, statuses and Actions, start workflows |
+
+GitHub creates an environment that a workflow names, without any protection, if it does not exist. Create it
+first. Required reviewers on private repositories depend on your GitHub plan.
+
+## What GitHub cannot do
+
+**End a sync that hangs.** Argo CD runs one sync per app, so a rollback waits behind a migration that never ends.
+Somebody has to press Terminate in Argo CD. The run should say exactly that. Give migration jobs a deadline you can
+live with (`activeDeadlineSeconds`).
+
+**Undo a migration.** The old version has to work with the new schema.
+
+## How long it takes
+
+Argo CD looks at Git every 2 to 3 minutes by default. One release took 2 minutes from commit to result, plus the
+wait for a runner. An ordered list adds that up per app. A webhook to Argo CD removes most of it, if GitHub can
+reach it.

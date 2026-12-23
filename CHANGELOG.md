@@ -11,4 +11,6 @@ Format: [Keep a Changelog](https://keepachangelog.com/).
 - Sync status next to health.
 - Light and dark theme.
 - Rollback of one app to a version that ran on production, with a block on the bad release.
+- Under every list, how to do the same by hand in GitHub.
+- What a pipeline needs, from building and trying one: `docs/requirements.md`.
 - Configuration format, JSON Schema and two examples.

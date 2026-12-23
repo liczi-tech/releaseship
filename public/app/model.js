@@ -146,6 +146,18 @@ export function planList(config, state, list) {
   });
 }
 
+/** The same approval done by hand in GitHub: one workflow run per `pin` target, one tag per `tag` app. The board adds nothing to it. */
+export function githubSteps(config, items, inOrder) {
+  const runs = Map.groupBy(items.filter(({ app }) => config.targets[app.target].type === 'pin'), ({ app }) => app.target);
+  return [
+    ...[...runs].map(([id, mine]) => {
+      const { repo, workflow } = config.targets[id];
+      return { repo, workflow, several: mine.map(({ app, to }) => `${app.id}@${to}`).join(', '), inOrder: inOrder && mine.length > 1 };
+    }),
+    ...items.filter(({ app }) => config.targets[app.target].type === 'tag').map(({ app, to }) => ({ repo: config.targets[app.target].repo, tag: `${config.targets[app.target].prefix}${to}` })),
+  ];
+}
+
 /** Moves one app in the list to just before another one, or to the end when `before` is null. */
 export function moveBefore(list, id, before) {
   if (!list.has(id) || id === before) return list;

@@ -18,16 +18,16 @@ One JSON file. Add `"$schema"` and your editor checks it while you type:
 | Field | `pin` | `tag` |
 | --- | --- | --- |
 | `repo` | where the workflow lives | where the tag is pushed |
-| `workflow` | file name of a workflow with `workflow_dispatch`; it writes the version into `versions.<production>.file` of the app | |
+| `workflow` | file name of a workflow with `workflow_dispatch`; it writes the version into `versions.<production>.file` of the app and takes the inputs in [requirements.md](requirements.md#2-the-workflow) | |
 | `prefix` | | tag prefix, for example `v` |
 
-Apps can share a target. Each deployment still changes one app.
+Apps can share a target. Each deployment still changes one app. Apps released in an order must share one.
 
 ## Apps
 
 | Field | Meaning |
 | --- | --- |
-| `id`, `name` | the key and the label |
+| `id`, `name` | the key, which is also the name the workflow knows, and the label |
 | `group` | heading on the dashboard |
 | `repo` | where the code lives, for the list of changes |
 | `paths` | folders or files of this app; in a monorepo, only commits that touch them are in its changelog. Include shared code |
