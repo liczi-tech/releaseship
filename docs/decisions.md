@@ -105,7 +105,11 @@ follows from them and stands unless the owner changes it.
     Workers for new projects, and the function would run there too, so moving stays possible. Somebody else runs the
     same build with an App of their own and three settings ([hosting](hosting.md)). Replaces "a Cloudflare Worker
     with sealed cookies and one stored object per repository". *Rejected:* a build per customer.
-29. **The public board opens only after it passed a security test** (07). Until then strangers cannot reach it.
+29. **The public board is announced only after it passed a security test** (07). Until then its address is not
+    published, but it is not blocked either: the owner left Cloudflare Access out on 23 December 2026. The page holds
+    no data and no secret, a person sees only what GitHub shows them, and Access would not protect the token of
+    somebody who is already behind it. **The price:** a stranger who finds the address before the test can sign in,
+    and risks their own token if the page has a hole.
     Because the test comes before the launch, the App may start with releasing. Nobody who built the board may do
     the test, and after a failed one the board stays closed until the same person has tried again. What it covers:
     [07](tasks/07-hosted.md#the-security-test). *Rejected:* opening early with reading only, because a page that

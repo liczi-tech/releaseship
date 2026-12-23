@@ -129,12 +129,14 @@ because that takes the private key, which nobody has. The customer can.
 
 ## Before strangers may come
 
-Only for the public board:
-[Cloudflare Access](https://developers.cloudflare.com/pages/platform/known-issues/#enable-access-on-your-pagesdev-domain)
-in front of the domain **and** of `*.pages.dev`, for people the owner named, until
-[the security test](tasks/07-hosted.md#the-security-test) is passed. Add the domain first and Access after it: the
-other way round [does not work](https://developers.cloudflare.com/pages/platform/known-issues/#custom-domains). Sign
-in to Access before you sign in to the board.
+Only for the public board: nobody announces the address until
+[the security test](tasks/07-hosted.md#the-security-test) is passed. The limit for the function and the redirect of
+`*.pages.dev` are there before the client secret.
+
+The page is not hidden behind Cloudflare Access ([decision 29](decisions.md)). Whoever wants that for a copy of their
+own adds [Access](https://developers.cloudflare.com/pages/platform/known-issues/#enable-access-on-your-pagesdev-domain)
+in front of the domain and of `*.pages.dev`, after the domain: the other way round
+[does not work](https://developers.cloudflare.com/pages/platform/known-issues/#custom-domains).
 
 ## What the operator takes on
 

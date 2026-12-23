@@ -152,8 +152,7 @@ the owner brings it into this state:
 
 ## The security test
 
-Decision 29. **Until it is passed, no stranger can reach the page:** Cloudflare Access stands in front of every
-address of it. It is the owner's step F, after P2.
+Decision 29. **Until it is passed, nobody announces the address.** It is the owner's step F, after P2.
 
 **Who may not do it:** whoever built the board. That means everybody who wrote or reviewed its code or these briefs,
 and every agent, because the agents built it. The owner chooses somebody else and gives them this page.
@@ -199,7 +198,7 @@ The owner's step G:
 - a lawyer has seen [what the operator takes on](../hosting.md#what-the-operator-takes-on);
 - this repository is public, because the sign-in page links to it and `SECURITY.md` takes reports there.
 
-Then the owner takes Cloudflare Access away.
+Then the owner announces the address.
 
 ## Not in this task
 
