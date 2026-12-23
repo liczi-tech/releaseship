@@ -28,13 +28,25 @@ Apps can share a target. Each deployment still changes one app. Apps released in
 A `pin` target and the production files it writes must name the same branch. Otherwise the board would read a file
 that no release changes, so this is an error.
 
+The file with blocked versions is YAML. `version` is 7 to 40 characters of the commit, with or without `sha-`:
+
+```yaml
+blocked:
+- app: checkout
+  version: sha-9f31c2e
+  reason: Refunds are paid twice
+  by: tom
+```
+
+If the board cannot read the file or an entry in it, it says so instead of showing nothing as blocked.
+
 ## Apps
 
 | Field | Meaning |
 | --- | --- |
 | `id`, `name` | the key, which is also the name the workflow knows, and the label. With a `pin` target the key may only have letters, digits, `.`, `_` and `-`, and starts with a letter or a digit |
 | `group` | heading on the dashboard |
-| `repo` | where the code lives, for the list of changes |
+| `repo` | where the code lives, for the list of changes. For an app without code of its own, name the repository with its version files |
 | `paths` | folders or files of this app; in a monorepo, only commits that touch them are in its changelog. Include shared code |
 | `migrations` | optional: folders with database migrations; a commit that touches one has a migration. Without it the board says that migrations are not checked |
 | `versions` | per environment: `repo`, `file` and `image` of the Kustomize image entry, and optionally `branch`, `main` when missing |

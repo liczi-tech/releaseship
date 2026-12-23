@@ -20,7 +20,8 @@ Both come from GitHub, with no database:
 - **Earlier versions** are the commits that changed the app's version file, and the image tag in each.
 - **A changelog** is the comparison of two versions. In a monorepo it is cut down to the commits that
   touch the app's `paths`: the comparison itself does not say which commit changed which file, so the
-  function also lists the commits per path and keeps those in both.
+  function also lists the commits per path and keeps those in both. It does that from each release's own commit:
+  after a merge, Git can leave out of a path's history a commit that an older release has.
 - **When a change reached test** comes from the same place: the commits that changed the version file of the
   test environment.
 - **Failed releases** never show up in the version file as such. They need the results that Argo CD

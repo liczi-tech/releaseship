@@ -33,8 +33,8 @@ Status is one of: ready, waiting, in progress, in review, done.
 | Id | Task | Depends on | Status | Who |
 | --- | --- | --- | --- | --- |
 | 01 | [Ground: Vite, TypeScript, the contract, safer rules](tasks/01-ground.md) | | done | agent |
-| 02 | [The board in React, on the demo source](tasks/02-react-board.md) | 01 | in review | agent |
-| 03 | [Read GitHub: the local server and the live source](tasks/03-read-github.md) | 01 | in progress | agent |
+| 02 | [The board in React, on the demo source](tasks/02-react-board.md) | 01 | done | agent |
+| 03 | [Read GitHub: the local server and the live source](tasks/03-read-github.md) | 01 | done | agent |
 | 04 | [Start releases: checks, dispatch, runs](tasks/04-start-releases.md) | 03 | waiting | agent |
 | 05 | [Live end to end, and the documents](tasks/05-live-end-to-end.md) | 02, 04 | waiting | agent |
 | A | Write the real configuration, outside the repository. Open the board and compare five apps with GitHub | 02, 03 | waiting | owner |

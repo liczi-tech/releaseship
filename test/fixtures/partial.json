@@ -1,0 +1,30 @@
+{
+  "data": {
+    "repository": {
+      "ref": {
+        "target": {
+          "oid": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+          "f0": {
+            "pageInfo": { "hasNextPage": false },
+            "nodes": [
+              {
+                "oid": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+                "committedDate": "2026-12-20T09:00:00Z",
+                "author": { "name": "Ida", "user": null },
+                "file": null
+              }
+            ]
+          }
+        }
+      }
+    }
+  },
+  "errors": [
+    {
+      "type": "NOT_FOUND",
+      "path": ["repository", "ref", "target", "f0", "nodes", 0, "file"],
+      "locations": [{ "line": 7, "column": 127 }],
+      "message": "Could not resolve file for path 'k8s/test/checkout/kustomization.yaml'."
+    }
+  ]
+}
