@@ -8,8 +8,9 @@ We aim to answer within 5 working days.
 
 ## Today
 
-The repository holds a static demo. It has no backend, stores nothing and sends no requests to other
-hosts. `public/_headers` sets a strict Content-Security-Policy.
+The repository holds a demo on invented data, which sends no requests to other hosts, and a server for your own
+computer that reads GitHub with the login of the GitHub CLI and changes nothing.
+[Task 06](docs/tasks/06-static-page.md) replaces that server by the page described here.
 
 ## Threat model for the live board
 
@@ -18,41 +19,87 @@ A release board can put code on production. These rules are fixed before it is w
 | Risk | Rule |
 | --- | --- |
 | Someone uses the board without the right to ship | it works with the person's own GitHub token, so GitHub refuses what they may not do |
-| A person's token leaks | it stays in the server process (hosted: in an encrypted, `Secure` cookie), never reaches the page's scripts, an answer or a log, and ends after 8 hours. Refresh tokens are thrown away |
-| A token can do too much | the App has four permissions and is installed only where it is needed. *Actions: write* can start, cancel and delete runs of **any** workflow there, so the server offers only the configured one |
-| Someone is signed in to another person's account | `state` and PKCE; an attempt belongs to one browser, works once and ends after 10 minutes |
-| One person sees another person's data | a session has its own GitHub client and its own data, and every sign-in makes a new session |
-| A forged request from another site | the right `Host` and `Origin`, `Sec-Fetch-Site`, a JSON body, and a `SameSite=Strict` cookie |
-| The board shows one version and ships another | the request carries exact versions; the server and the workflow check them again |
+| A person's token leaks | see [below](#the-token-is-in-the-page). It ends after 8 hours, and no refresh token reaches the page |
+| A token can do too much | the App has four permissions and is installed only where it is needed. *Actions: write* is still a lot, see below |
+| Someone is signed in to another person's account | `state` and PKCE; an attempt belongs to one tab, works once and ends after 10 minutes |
+| Another website uses our function | the right `Origin` and `Sec-Fetch-Site`, a JSON body, and no header that lets another site read the answer |
+| Our server leaks a customer's data | it never has any: the browser talks to GitHub itself |
+| A link opens a board made by a stranger | its file can only name workflows of its own repository and repositories of the same owner, and the page shows whose it is |
+| The next person at the same computer | signing out clears the page, the memory and the storage, and ends the token |
+| The board shows one version and ships another | the request carries exact versions; the page and the workflow check them again |
+| Two people start the same app | the workflow refuses what changed since the start. One narrow case remains ([design](docs/design.md#two-people-at-the-same-moment)) |
 | Nobody knows who shipped | the workflow run belongs to the person, and the release commit names them |
-| Text from commits runs as code in the page | everything is inserted as text, never as HTML |
+| Text from commits runs as code in the page | everything is inserted as text, and the browser refuses anything else |
 
-**The client secret** alone opens nothing. GitHub gives a token only for a fresh code, which it sends to the browser
-of the person who signs in, to an address registered in the App. With a token that was stolen as well, the secret
-can check, replace or end that token, and renew it if it is a refresh token. It cannot sign in as the App; that
-takes the private key, which the board never has. GitHub
-[assumes](https://docs.github.com/en/apps/creating-github-apps/about-creating-github-apps/best-practices-for-creating-a-github-app#client-secrets)
-that a program on a person's computer cannot keep it secret. Still, if it leaks, make a new one in the App's
-settings and delete the old one.
+### The token is in the page
+
+This is the price of a page without a server, and we say it plainly. **A script that runs in our page, for example
+from a bad npm package, can take the token.** With it, until it ends, somebody can do in the repositories where you
+installed the App what
+[these permissions](https://docs.github.com/en/rest/authentication/permissions-required-for-github-apps#repository-permissions-for-actions)
+and your own role allow: read the code, logs and artifacts; start, cancel and approve runs of **any** workflow;
+switch a workflow off, which also stops releasing by hand; delete runs and logs, and with them the traces. While the
+script is there, it can also get a new token when you are signed in to GitHub. A server that keeps the token would
+not have stopped such a script from starting releases you did not want, but it would have kept the token itself and
+everything beyond the board out of its reach.
+
+No setting closes this. The headers stop a script from sending the token to most places, but not from leaving the
+page with the token in the address, or from using GitHub itself to carry it. So the work goes into not letting such
+a script in:
+
+- **No script but ours.** `script-src 'self'`, no analytics, no fonts or pictures from elsewhere. Trusted Types make
+  the browser refuse HTML that was made from text.
+- **Three packages in the page:** `react`, `react-dom`, `yaml`. Exact versions, with the checksums of the lock file,
+  installed without their own scripts. A new version waits 7 days unless it closes a hole, and somebody reads why it
+  is needed. The tools that build the page can change it too, so the same rules hold for them.
+- **Few people can deploy** ([who](docs/hosting.md#who-can-deploy)).
+- **The least a token can do:** install the App only on the repositories the board needs, and protect the production
+  environment on GitHub with a required reviewer if your plan has that.
+
+The token is kept in `sessionStorage`: one tab, gone when it is closed. In memory it would not be safer from such a
+script
+([OAuth for browser-based apps](https://datatracker.ietf.org/doc/html/draft-ietf-oauth-browser-based-apps#section-8.5)),
+and every reload would need a new sign-in and leave one more token alive. The price: a program on your computer that
+reads the files of your browser may find it there, for up to 8 hours, and a tab that you duplicate gets a copy.
+Browser extensions that may read the page can take it as well.
+
+### The function
+
+It exchanges a code for a token and ends a token. It stores nothing and logs nothing. A stranger can call it from a
+program, but a code that was stolen from a normal sign-in is worth nothing without the verifier in your tab.
+
+**This does not protect a code from a link that somebody else made.** Such a link leads to the real GitHub and asks
+you to sign in to ReleaseShip, but the verifier is his. Your code then arrives at our page, which refuses it and
+removes it from the address. He gets a token only if he can also see that address, for example with a browser
+extension or as somebody who may read the traffic at Cloudflare. So start the sign-in only on the board itself.
+
+The refresh token that GitHub sends along is dropped in the function.
+
+### The client secret
+
+**Alone it opens nothing. Together with a script in the page it is worse than either:** the script brings fresh
+codes, the secret turns them into refresh tokens, and each of those is good for 6 months and brings the next one,
+also after the script is gone. A bad package can get both, because the build can read the secret. So taking the bad
+package out is not enough: [delete the secret as well](docs/hosting.md#the-brake).
+
+Why nothing alone: GitHub gives a token only for a fresh code, which it sends to the browser of the person who
+signs in, to an address registered in the App. With a token that was stolen as well, the secret can check, replace
+or end that token, and renew it if it is a refresh token. It cannot sign in as the App; that takes the private key,
+which nobody has. If it leaks, [replace it](docs/hosting.md#replace-the-client-secret).
 
 **Keep the device flow off** in the App. With it, the public client id is enough to ask somebody for a sign-in by
 message, without the secret and without an address.
 
-**Cookies do not know ports.** Another server on 127.0.0.1 that you open in the same browser receives the session
-key. It would have to be a program on your computer, but do not open strangers' projects beside a board that can
-release.
-
-## Hosted, later
+## The public board, later
 
 **It opens only after a security test** by somebody who did not build it
 ([what it covers](docs/tasks/07-hosted.md#the-security-test)).
 
-**If you let us host the board, you trust us.** Whoever takes over that server can use the tokens of the people who
-are active at that time, directly at GitHub and past every rule of the board: read the code, and start **any**
-workflow in the repositories you chose. Each token lasts 8 hours, and can be renewed until we notice and replace the
-client secret. So install the App on as few repositories as possible and protect the production environment on
-GitHub, or run the board yourself with an App of your own.
+**Your code never passes through our servers, but you trust the page we deliver.** Whoever can change that page can
+take the tokens of the people who open it, and then read the code and start **any** workflow in the repositories you
+chose. So install the App on as few repositories as possible, or [run the page yourself](docs/hosting.md) with an
+App of your own.
 
 The App belongs to the organization `liczi-tech`. Whoever takes over an owner's account there could make a new
-private key and reach every installation. So before the board opens, that organization must have few owners, all with
-passkeys or security keys, no other App managers, and no private key that anybody keeps.
+private key and reach every installation. So before the board opens, that organization must have few owners, all
+with passkeys or security keys, no other App managers, and no private key that anybody keeps.
