@@ -1,22 +1,20 @@
 // What runs where, one row per app.
-import { Fragment } from 'react';
 import type { App, Release } from '../contract.ts';
 import { appStatus, gateEnv, headline, releasesBetween, type Status } from '../model.ts';
 import { useBoard, type Environment } from './context.ts';
 import { Chevron, Mark } from './marks.tsx';
 import { AfterFailure, ago, AppLink, Cell, Count, healthOf, ManualSteps, Nothing, plural, RunCell, Ver, What } from './parts.tsx';
 
-export const BY_TAG = 'Releases by tag are not built yet';
 export const NOT_VISIBLE = 'New builds are not visible: this app has no test environment';
 /** Whether an app that the board cannot release goes out by tag. */
-export const byTag = (app: App, targets: Record<string, { type: string }>) => Boolean(app.target && targets[app.target]?.type === 'tag');
+const byTag = (app: App, targets: Record<string, { type: string }>) => Boolean(app.target && targets[app.target]?.type === 'tag');
 
 const NEEDS_A_LOOK = (st: Status) => !['ready', 'same', 'not-shipped', 'by-hand', 'newest-unknown'].includes(st.kind);
 /** The look of a reason: red for what is wrong, amber for drift, quiet for what is only not known or not here. */
 const toneOf = (st: Status) => (st.kind === 'drift' ? 'caution' : NEEDS_A_LOOK(st) && st.kind !== 'unconfirmed' ? 'alarm' : '');
 
 /** Why an app cannot simply be ticked. */
-function Reason({ app, st }: { app: App; st: Status }) {
+export function Reason({ app, st }: { app: App; st: Status }) {
   const { config, snapshot, last, gap } = useBoard();
   const gate = gateEnv(config, app);
   const there = config.environments.find((e) => e.id === gate)?.name;
@@ -30,7 +28,7 @@ function Reason({ app, st }: { app: App; st: Status }) {
     case 'failed': return here?.version === null ? <AfterFailure app={app.id} here={here} /> : <>{to} did not start</>;
     case 'drift': return <>The cluster differs from Git</>;
     case 'newest-unknown': return <>{NOT_VISIBLE}</>;
-    case 'by-hand': return <>{app.target === null ? 'Goes to production another way' : byTag(app, config.targets) ? BY_TAG : 'The board cannot start this release yet'}</>;
+    case 'by-hand': return <>{app.target === null ? 'Goes to production another way' : byTag(app, config.targets) ? 'Releases by tag are not built yet' : 'The board cannot start this release yet'}</>;
     case 'same': case 'not-shipped': return null;
     default: {
       const missing = [last.id, gate].filter((id) => id && !snapshot.apps[app.id]?.[id]).map((id) => gap(app, id!) ?? 'Version not readable');
@@ -147,7 +145,7 @@ export function Dashboard({ find, setFind, open, toggle }: { find: string; setFi
                   <td className="pick">{free.length ? <Tick label="Add everything that is ready to the list" on={on === free.length} some={on > 0} change={pickAll} /> : null}</td>
                   <th scope="rowgroup" colSpan={config.environments.length + 2}>{name}<Count n={mine.length} /></th>
                 </tr>
-                {mine.map((row) => <Fragment key={row.app.id}><AppRow {...row} open={open.has(row.app.id)} toggle={() => toggle(row.app.id)} /></Fragment>)}
+                {mine.map((row) => <AppRow key={row.app.id} {...row} open={open.has(row.app.id)} toggle={() => toggle(row.app.id)} />)}
               </tbody>
             );
           })}

@@ -4,7 +4,7 @@ import type { App, AppId, Problem, Release, Run, RunItem } from '../contract.ts'
 import { moveBefore, releaseAction, splitByTarget, type PlanItem } from '../model.ts';
 import { useBoard } from './context.ts';
 import { Cross, Dots, Mark, Up, type MarkKind } from './marks.tsx';
-import { AppLink, Count, ManualSteps, Migration, Move, NOT_CHECKED, Outside, plural, Progress, RunMark, uncheckedMigrations, Ver } from './parts.tsx';
+import { AppLink, Count, ManualSteps, Migration, Move, NO_ANSWER, NOT_CHECKED, Outside, plural, Progress, RunMark, uncheckedMigrations, Ver } from './parts.tsx';
 
 interface Props {
   /** The runs to tell about, newest first. */
@@ -18,13 +18,14 @@ interface Props {
   setOpen: (open: boolean) => void;
   sending: boolean;
   approve: () => void;
-  clear: () => void;
+  /** Null while a start is so new that forgetting it could send it twice. */
+  clear: (() => void) | null;
   say: (text: string) => void;
 }
 type Item = PlanItem<Release>;
 
-const NO_ANSWER = 'No result. Look in GitHub before you try again.';
-const Refusal = ({ problem }: { problem: Problem }) => <p className="advice warn" data-refusal="" tabIndex={-1}>{problem.text}</p>;
+const Refusal = ({ problem }: { problem: Problem }) => <p className="advice warn" data-refusal={problem.code} tabIndex={-1}>{problem.text}</p>;
+export const TRIAL = 'Trial: the workflow accepted the list, and nothing was deployed.';
 
 /** Drags a row with pointer events, because HTML drag and drop does not work on touch screens. The rows stay as they
     are while new data arrives: only their `transform` changes, and the new order is taken over on the drop. */
@@ -100,12 +101,12 @@ function RunLine({ run, item, app }: { run: Run; item: RunItem; app: App }) {
           {state === 'running' ? <Progress run={run} item={item} />
             : state === 'waiting' ? 'Waits for its turn'
               : state === 'failed' ? <>Failed.{failedNow ? here.version === null ? ' What runs now is not known.' : <> <Ver app={app.id} v={here.version} /> still runs.</> : null}</>
-                : state === 'done' ? run.dryRun ? 'Trial only, nothing was deployed' : `Runs on ${last.name}`
+                : state === 'done' ? run.dryRun ? 'Nothing was deployed' : `Runs on ${last.name}`
                   : <Outside href={item.url ?? run.url}>{NO_ANSWER}</Outside>}
         </div>
       </div>
       {failedNow && here.version !== null && !busy(app) && releaseAction(snapshot.config, app, snapshot, here.version).action
-        ? <button className="btn quiet" onClick={() => ask(app, here.version!)}>Put back…</button> : null}
+        ? <button className="btn quiet" aria-label={`Put back… ${app.name}`} onClick={() => ask(app, here.version!)}>Put back…</button> : null}
     </li>
   );
 }
@@ -113,7 +114,9 @@ function RunLine({ run, item, app }: { run: Run; item: RunItem; app: App }) {
 /** What there is to say about a run as a whole. */
 function RunNote({ run, back }: { run: Run; back: number }) {
   const link = run.url ? <p><Outside href={run.url}>Open the run in GitHub</Outside></p> : null;
-  const returned = back ? `${plural(back, 'app')} ${run.status === 'refused' ? '' : 'after it did not start and '}${back === 1 ? 'is' : 'are'} back in the list.` : null;
+  const trial = run.dryRun && run.status === 'done';
+  const returned = back ? `${plural(back, 'app')} ${run.status === 'refused' || trial ? '' : 'after it did not start and '}${back === 1 ? 'is' : 'are'} back in the list.` : null;
+  if (trial) return <div className="advice"><p>{TRIAL}</p>{link}{returned ? <p>{returned}</p> : null}</div>;
   if (run.status === 'refused') return <div className="advice warn"><p className="top">The workflow refused the list</p>{run.refusal.map((text) => <p key={text}>{text}</p>)}{link}{returned ? <p>{returned}</p> : null}</div>;
   const told = (...states: RunItem['state'][]) => run.items.some((i) => states.includes(i.state));
   if (run.status === 'unknown' && !told('waiting', 'running', 'unknown')) return <div className="advice warn"><p>{NO_ANSWER}</p>{link}</div>;
@@ -122,11 +125,16 @@ function RunNote({ run, back }: { run: Run; back: number }) {
 }
 
 export function ReleaseList({ inOrder, setInOrder, open, setOpen, sending, approve, clear, say, ...news }: Props) {
-  const { config, snapshot, last, list, plan, setList, choose, label } = useBoard();
+  const { config, snapshot, last, list, plan, setList, choose } = useBoard();
   const apart = !snapshot.can.orderAcrossTargets && splitByTarget(config, plan.map((i) => ({ app: i.app.id }))).length > 1;
   const ordered = inOrder && !apart;
   const answers = useRef<HTMLDivElement>(null);
-  useLayoutEffect(() => { if (news.refusals.length) answers.current?.querySelector<HTMLElement>('[data-refusal]')?.focus(); }, [news.refusals]);
+  const read = useRef<Problem[]>([]);
+  useLayoutEffect(() => {
+    const fresh = news.refusals.find((p) => !read.current.includes(p));
+    read.current = news.refusals;
+    if (fresh) answers.current!.querySelector<HTMLElement>(`[data-refusal="${fresh.code}"]`)?.focus();
+  }, [news.refusals]);
 
   function moveItem(id: AppId, before: AppId | null) {
     const next = moveBefore(list, id, before);
@@ -159,20 +167,21 @@ export function ReleaseList({ inOrder, setInOrder, open, setOpen, sending, appro
     lines: run.status === 'refused' ? [] : run.items.filter((i) => i.state !== 'not-started' && !told.has(i.app) && told.add(i.app)),
   }));
   const going = runs.some((r) => r.status === 'running');
-  const plain = sent.length === 0 && runs.every((r) => (r.status === 'done' || r.status === 'failed') && r.items.every((i) => i.state !== 'unknown'));
+  const plain = sent.length === 0 && runs.length > 0 && runs.every((r) => (r.status === 'done' || r.status === 'failed') && r.items.every((i) => i.state !== 'unknown'));
   const inRow = (p: Problem) => rows.some((i) => i.app.id === p.app);
   const general = refusals.filter((p) => !inRow(p));
-  const busy = runs.length > 0 || sent.length > 0;
+  const busy = runs.length > 0 || sent.length > 0 || general.length > 0;
   const orderButton = (on: boolean, text: string) => <button aria-pressed={ordered === on} disabled={on && apart} onClick={() => setInOrder(on)}>{text}</button>;
 
   return (
-    <aside className={`list card${open ? ' open' : ''}${rows.length || busy || general.length ? '' : ' empty'}`} aria-labelledby="list-title">
+    <aside className={`list card${open ? ' open' : ''}${rows.length || busy ? '' : ' empty'}`} aria-labelledby="list-title">
       <div className="list-head"><h2 id="list-title" tabIndex={-1}>To deploy<Count n={plan.length} /></h2>
         <button className="btn line review" aria-expanded={open} onClick={() => setOpen(!open)}>{open ? 'Close' : plan.length ? 'Review' : 'Show'}</button></div>
       <div className="list-body" ref={answers}>
         {busy ? (
           <section>
-            <div className="list-sub"><h3>{going ? 'Deploying' : plain ? 'Finished' : 'Last runs'}</h3>{going ? null : <button className="link" onClick={clear}>Clear</button>}</div>
+            <div className="list-sub"><h3>{going ? 'Deploying' : plain ? 'Finished' : 'Last runs'}</h3>{going || !clear ? null : <button className="link" onClick={clear}>Clear</button>}</div>
+            {general.map((p, i) => <Refusal key={i} problem={p} />)}
             {sent.map((s) => <p key={s.apps.join()} className="advice">Sent: {s.apps.map((id) => config.apps.find((a) => a.id === id)?.name).join(', ')}. <Outside href={s.url}>Waiting for GitHub to show the run.</Outside></p>)}
             {story.map(({ run, lines, back }) => (
               <div key={run.id}>
@@ -185,7 +194,6 @@ export function ReleaseList({ inOrder, setInOrder, open, setOpen, sending, appro
             ))}
           </section>
         ) : null}
-        {general.map((p) => <Refusal key={p.code + p.text} problem={p} />)}
         {rows.length ? (
           <ol className={`chosen${held ? ' sorting' : ''}`}>
             {rows.map(({ app, from, to, releases }, i) => (
@@ -199,7 +207,7 @@ export function ReleaseList({ inOrder, setInOrder, open, setOpen, sending, appro
                 <div className="grow"><AppLink app={app} at={`list-${app.id}`} /><div className="sub"><Move app={app.id} from={from} to={to} /></div>
                   <div className="sub">{plural(releases.length, 'release')} {releases.some((r) => r.migration) ? <Migration /> : null}</div>
                   {uncheckedMigrations(releases) ? <div className="sub">{NOT_CHECKED}</div> : null}
-                  {refusals.filter((p) => p.app === app.id).map((p) => <Refusal key={p.code + p.text} problem={p} />)}
+                  {refusals.filter((p) => p.app === app.id).map((p, n) => <Refusal key={n} problem={p} />)}
                 </div>
                 {rows.length > 1 && i > 0 ? <button className="remove" aria-label={`Move ${app.name} up`} title="Move up" onClick={() => moveBy(app.id, -1)}><Up /></button> : null}
                 <button className="remove" aria-label={`Remove ${app.name}`} title="Remove" onClick={() => choose(app, null)}><Cross /></button>

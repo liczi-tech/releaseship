@@ -3,7 +3,7 @@ import { Fragment, type ReactNode } from 'react';
 import type { App, BoardConfig, Release, Version } from '../contract.ts';
 import { appStatus, earlierVersions, gateEnv, releaseAction, type Status } from '../model.ts';
 import { useBoard, type BoardView, type Environment, type Page } from './context.ts';
-import { BY_TAG, byTag, NOT_VISIBLE } from './Dashboard.tsx';
+import { NOT_VISIBLE, Reason } from './Dashboard.tsx';
 import { Mark } from './marks.tsx';
 import { AfterFailure, ago, BackButton, Cell, healthOf, ManualSteps, Nothing, Outside, PickButton, plural, Progress, RunCell, RunMark, sentence, Ver, What, WithAction } from './parts.tsx';
 
@@ -17,7 +17,7 @@ export function wayBack({ config, snapshot }: BoardView, app: App): Version | un
 
 function WireToProduction({ app, st }: { app: App; st: Status }) {
   const now = useBoard().current(app);
-  const [kind, text] = now && now.item.state !== 'waiting' ? (now.item.mode === 'rollback' ? ['run back', 'Going back'] : ['run', 'Deploying'])
+  const [kind, text] = now && now.item.state !== 'waiting' ? (now.item.state === 'unknown' ? ['wait', 'No result'] : now.item.mode === 'rollback' ? ['run back', 'Going back'] : ['run', 'Deploying'])
     : st.kind === 'ready' ? ['wait', `Manual, ${st.waiting} waiting`]
       : st.kind === 'by-hand' ? ['wait', `By hand, ${st.waiting} waiting`]
         : st.kind === 'unconfirmed' ? ['wait', 'No result yet']
@@ -38,12 +38,13 @@ function Stage({ app, env, arrived }: { app: App; env: Environment; arrived: boo
   const run = now && now.item.state !== 'waiting' ? now : null;
   const { kind, name, tone } = healthOf(here);
   const version = !here || here.version === null ? 'Not known' : <Ver app={app.id} v={here.version} />;
-  const moving = !run && here?.health === 'syncing' && !here.wanted;
+  // Git asks for the new version before it runs, so the version alone would say too much.
+  const moving = Boolean(here && !here.wanted && (here.health === 'syncing' || (here.health === 'unknown' && run?.item.state === 'running' && run.item.to === here.version)));
   const sync = here?.sync === 'out' ? 'out of sync' : snapshot.kind === 'demo' && 'in sync';
   return (
     <li className={`stage card${onLast && arrived ? ' arrived' : ''}`}>
       {run ? <RunMark item={run.item} /> : <Mark kind={kind} name={name} />}
-      <div className="grow"><h2>{env.name}</h2><p className="version">{moving ? name : version}</p>
+      <div className="grow"><h2>{env.name}</h2><p className="version">{moving ? 'Deploying' : version}</p>
         {run ? <div className="sub">{run.item.to === null ? null : <>To <Ver app={app.id} v={run.item.to} />. </>}<Progress {...run} /></div>
           : <p className={`sub ${tone}`}>{!here ? sentence([name, gap(app, env.id)])
             : here.wanted ? <AfterFailure app={app.id} here={here} />
@@ -99,7 +100,7 @@ const blockedFile = ({ targets }: BoardConfig, app: App) => {
 };
 
 function ProductionCell({ app, r, earlier }: { app: App; r: Release; earlier: Version[] }) {
-  const { config, snapshot, last, current, busy, mayGoBack, ask, unblock, label } = useBoard();
+  const { config, snapshot, last, current, busy, ask, unblock, label } = useBoard();
   const now = current(app);
   const here = snapshot.apps[app.id]?.[last.id];
   if (now?.item.to === r.version && now.item.state !== 'waiting') return <RunCell {...now} />;
@@ -124,7 +125,7 @@ function ProductionCell({ app, r, earlier }: { app: App; r: Release; earlier: Ve
     );
   }
   const button = action === 'deploy' ? <PickButton app={app} version={r.version} /> : action === 'rollback' ? <BackButton app={app} version={r.version} />
-    : action === 'redeploy' ? <button className="btn quiet" disabled={busy(app) && !mayGoBack(app)} onClick={() => ask(app, r.version)}>Try again…</button> : null;
+    : action === 'redeploy' ? <button className="btn quiet" disabled={busy(app)} aria-label={`Try again… ${app.name} ${label(app.id, r.version)}`} onClick={() => ask(app, r.version)}>Try again…</button> : null;
   const when = ago(past?.at ?? null);
   if (past?.status === 'failed' || here?.wanted === r.version) return <WithAction what={<Cell tone="alarm" mark={<Mark kind="bad" name="Failed" />} top="Failed" sub={when} />}>{button}</WithAction>;
   if (unsure) return <WithAction what={<Cell tone="words" mark={<Mark kind="none" name="No result" />} top={NO_RECORD} sub={when} />}>{button}</WithAction>;
@@ -156,8 +157,7 @@ function Notices({ app, st }: { app: App; st: Status }) {
   const back = wayBack(board, app);
   const here = snapshot.apps[app.id]?.[last.id];
   if (st.kind === 'by-hand') {
-    const tag = byTag(app, config.targets);
-    return <Notice tone="plain" title={tag ? BY_TAG : app.target === null ? 'Goes to production another way' : 'The board cannot start this release yet'}
+    return <Notice tone="plain" title={<Reason app={app} st={st} />}
       text={<>{plural(st.waiting ?? 0, 'release')} {st.waiting === 1 ? 'waits' : 'wait'} for {last.name}.{app.target ? <ManualSteps items={[{ app, to: st.to! }]} /> : ' The board only shows this app.'}</>} />;
   }
   if (!here || busy(app)) return null;

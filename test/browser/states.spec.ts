@@ -224,8 +224,43 @@ test.describe('what is not known', () => {
     }
     await show(page, 'running');
     await show(page, 'trial-done');
-    await expect(panel(page)).toContainText('Trial only, nothing was deployed');
-    await expect(panel(page)).not.toContainText('Runs on Production');
+    await expect(panel(page)).toContainText('Trial: the workflow accepted the list, and nothing was deployed.');
+    await expect(panel(page)).toContainText('1 app is back in the list.');
+    await expect(panel(page)).not.toContainText(/Runs on Production|did not start/);
+  });
+
+  test('an app without a result in a run that still goes: "No result" on every page, not "Deploying"', async ({ page }) => {
+    await dashboard(page, 'item-lost');
+    await expect(row(page, 'Checkout').getByRole('link', { name: 'No result. Look in GitHub before you try again.' })).toBeVisible();
+    await expect(mark(row(page, 'Checkout'), 'Deploying')).toHaveCount(0);
+    await expect(row(page, 'Checkout').getByRole('checkbox')).toHaveCount(0);
+    await checkout(page, 'item-lost');
+    await expect(main(page).locator('.content')).toContainText('No result. Look in GitHub before you try again.');
+    await expect(main(page).locator('.content')).not.toContainText(/Deploying|Running in GitHub/);
+    await page.goto('?row=item-lost#/deployments');
+    await expect(main(page).getByRole('listitem').filter({ hasText: 'Checkout 2.8.1' }).first()).toContainText('No result.');
+  });
+
+  test('while a run deploys, the new version is not the headline of Production', async ({ page }) => {
+    await checkout(page, 'running-syncing');
+    await expect(stage(page, 'Production')).toContainText('ProductionDeployingTo 2.8.1. Running in GitHub');
+  });
+
+  test('when nothing could be read yet: why, and a button to read again', async ({ page }) => {
+    await dashboard(page, 'nothing');
+    await page.evaluate(() => window.script.problem({ code: 'github-login', text: 'GitHub refused the login. Run: gh auth login.' }));
+    await expect(main(page)).toContainText('GitHub refused the login. Run: gh auth login.');
+    await page.getByRole('button', { name: 'Read again' }).click();
+    expect(await page.evaluate(() => window.script.refreshed)).toBe(1);
+  });
+
+  test('a problem that comes back is said again', async ({ page }) => {
+    await dashboard(page, 'live');
+    const problem = (on: boolean) => page.evaluate((yes) => window.script.problem(yes ? { code: 'offline', text: 'No answer.' } : null), on);
+    for (const on of [true, false, true]) {
+      await problem(on);
+      await expect(page.getByRole('status')).toHaveText(on ? 'No answer.' : '');
+    }
   });
 });
 
@@ -312,10 +347,90 @@ test.describe('approving on a live source', () => {
       { items: [{ app: 'search', from: 'search-2', to: 'search-3' }], inOrder: false, block: null }]);
     // The runs are not visible yet, so nothing can be sent a second time.
     await expect(panel(page)).toContainText('Sent: Search. Waiting for GitHub to show the run.');
+    await expect(page.getByRole('status')).toHaveText('Sent: Search');
     await expect(page.getByRole('table').getByRole('checkbox')).toHaveCount(0);
+    await expect(panel(page).getByRole('button', { name: 'Clear' })).toHaveCount(0); // it would forget the start
     await show(page, 'running');
     await expect(panel(page)).not.toContainText('Sent: Checkout');
+    await expect(panel(page)).toContainText('Sent: Search');
     await expect(panel(page).getByRole('link', { name: 'Running in GitHub' })).toBeVisible();
+    await show(page, 'live'); // the run is gone from the answer, which does not make it a new start
+    await expect(panel(page)).not.toContainText('Sent: Checkout');
+    await expect(pick(page, 'Checkout')).toBeVisible();
+  });
+
+  test('a start without the id of its run is known by its app', async ({ page }) => {
+    await dashboard(page, 'live');
+    await pick(page, 'Checkout').check();
+    await page.evaluate(() => { window.script.answers = [{ runId: null }]; });
+    await approve(page).click();
+    await expect(panel(page)).toContainText('Sent: Checkout');
+    await show(page, 'refused'); // so quick that nobody saw it running
+    await expect(panel(page)).toContainText('The workflow refused the list');
+    await expect(panel(page)).not.toContainText('Sent:');
+    expect(await order(page)).toEqual(['checkout']);
+  });
+
+  test('a start whose run never shows up can be cleared after two minutes', async ({ page }) => {
+    await page.clock.install();
+    await dashboard(page, 'live');
+    await pick(page, 'Checkout').check();
+    await page.evaluate(() => { window.script.answers = [{ runId: 'lost' }]; });
+    await approve(page).click();
+    await expect(panel(page)).toContainText('Sent: Checkout');
+    await page.clock.runFor(100_000);
+    await expect(panel(page).getByRole('button', { name: 'Clear' })).toHaveCount(0);
+    await page.clock.runFor(60_000);
+    await panel(page).getByRole('button', { name: 'Clear' }).click();
+    await expect(pick(page, 'Checkout')).toBeEnabled();
+  });
+
+  test('an app taken out while an earlier call is open is not sent', async ({ page }) => {
+    await all(page);
+    await approve(page).click();
+    await panel(page).getByRole('button', { name: 'Remove Search' }).click();
+    await page.evaluate(() => window.script.answer({ runId: 'run-1' }));
+    await expect(panel(page)).toContainText('Sent: Checkout, Catalog');
+    expect((await asked(page)).length).toBe(1);
+  });
+
+  test('a rollback that is on its way is not sent twice, and takes its app out of the list', async ({ page }) => {
+    await checkout(page, 'live');
+    await releaseRow(page, '2.8.1').getByRole('button', { name: 'Add to the list: Checkout 2.8.1' }).click();
+    const rollBack = async () => {
+      await page.getByRole('button', { name: 'Roll back Checkout to 2.5.0' }).click();
+      await page.getByRole('dialog').getByRole('button', { name: 'Roll back to 2.5.0' }).click();
+    };
+    await rollBack();
+    await page.keyboard.press('Escape');
+    await rollBack();
+    await expect(page.getByRole('dialog').getByText('Checkout was sent a moment ago. Wait until its run shows up.')).toBeFocused();
+    expect((await asked(page)).length).toBe(1);
+    await page.keyboard.press('Escape');
+    await page.evaluate(() => window.script.answer({ runId: 'run-1' }));
+    await expect(panel(page)).toContainText('Sent: Checkout');
+    await show(page, 'live');
+    expect(await order(page)).toEqual([]);
+    await expect(page.getByRole('button', { name: 'Roll back Checkout to 2.5.0' })).toBeDisabled();
+  });
+
+  test('a refused rollback is told, also on a narrow page, and does not land in the list', async ({ page }) => {
+    await page.setViewportSize({ width: 360, height: 740 });
+    await checkout(page, 'live');
+    await page.getByRole('button', { name: 'Roll back Checkout to 2.4.0' }).click();
+    await page.getByRole('dialog').getByRole('button', { name: 'Roll back to 2.4.0' }).click();
+    await page.keyboard.press('Escape');
+    await page.evaluate(() => window.script.answer({ refuse: { code: 'busy', text: 'Checkout is still deploying.', app: 'checkout' } }));
+    await expect(panel(page).getByText('Checkout is still deploying.')).toBeFocused();
+    await panel(page).getByRole('button', { name: 'Close' }).click();
+    await page.evaluate(() => { window.script.answers = [{ runId: 'run-1' }]; });
+    await page.getByRole('button', { name: 'Roll back Checkout to 2.4.0' }).click();
+    await page.getByRole('dialog').getByRole('button', { name: 'Roll back to 2.4.0' }).click();
+    await show(page, 'rollback-refused');
+    await expect(panel(page).getByText('2.4.0 is not in the registry.')).toBeVisible();
+    await expect(panel(page)).not.toContainText('back in the list');
+    await page.evaluate(() => { location.hash = '#/'; });
+    await expect(pick(page, 'Checkout')).not.toBeChecked();
   });
 
   test('apps of one workflow keep their order', async ({ page }) => {
@@ -336,6 +451,9 @@ test.describe('approving on a live source', () => {
     expect(await order(page)).toEqual(['checkout', 'catalog']); // Search went out
     await expect(approve(page)).toBeEnabled();
     expect((await asked(page)).length).toBe(2); // nothing is sent again by itself
+    await pick(page, 'Checkout').uncheck();
+    await expect(pick(page, 'Checkout')).toBeFocused(); // an old refusal does not take the focus back
+    await expect(text).toBeVisible();
   });
 
   test('no answer: the board says that it may have started', async ({ page }) => {
@@ -343,7 +461,7 @@ test.describe('approving on a live source', () => {
     await pick(page, 'Checkout').check();
     await page.evaluate(() => { window.script.answers = [{ break: 'Failed to fetch' }]; });
     await approve(page).click();
-    await expect(panel(page).getByText('No answer came back, so the release may have started. Look in GitHub before you try again.')).toBeFocused();
+    await expect(panel(page).getByText('No answer came back, so the release of Checkout may have started. Look in GitHub before you try again.')).toBeFocused();
     expect((await asked(page)).length).toBe(1);
   });
 
@@ -420,7 +538,7 @@ test.describe('while data arrives', () => {
     await panel(page).getByRole('button', { name: 'Remove Catalog' }).press('Enter');
     await expect(heading).toBeFocused();
     await pick(page, 'Catalog').check();
-    await page.evaluate(() => { window.script.answers = [{ runId: 'run-9' }]; });
+    await page.evaluate(() => { window.script.answers = [{ runId: 'run-1' }]; });
     await approve(page).press('Enter');
     await expect(approve(page)).toHaveCount(0);
     await expect(heading).toBeFocused();

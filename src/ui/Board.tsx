@@ -9,7 +9,7 @@ import { Dashboard } from './Dashboard.tsx';
 import { Deployments } from './Deployments.tsx';
 import { Mark } from './marks.tsx';
 import { ago } from './parts.tsx';
-import { ReleaseList } from './ReleaseList.tsx';
+import { ReleaseList, TRIAL } from './ReleaseList.tsx';
 import { SideBar } from './SideBar.tsx';
 
 interface Route { app: AppId | null; page: Page }
@@ -61,8 +61,8 @@ function useFocusKept() {
     return () => { removeEventListener('focusin', onFocus); removeEventListener('pointerdown', onPress, true); };
   }, []);
   useLayoutEffect(() => {
-    if (!last.current || document.activeElement !== document.body) return;
-    if (last.current.isConnected) { last.current.focus({ preventScroll: true }); return; } // it was disabled for a moment
+    // An element that is still there keeps its place: a person may have left it on purpose.
+    if (!last.current || last.current.isConnected || document.activeElement !== document.body) return;
     for (const id of inList.current ? ['list-title', 'page-title'] : ['page-title']) {
       document.getElementById(id)?.focus({ preventScroll: true });
       if (document.activeElement !== document.body) return;
@@ -71,8 +71,10 @@ function useFocusKept() {
 }
 
 /** A start that was accepted. Its run may show up later, and sometimes without an id to know it by. */
-interface Started { id: string | null; url: string | null; apps: AppId[]; known: Set<string> }
+interface Started { id: string | null; url: string | null; apps: AppId[]; known: Set<string>; at: number }
 const isRunOf = (s: Started, run: Run) => (s.id ? run.id === s.id : !s.known.has(run.id) && run.items.some((i) => s.apps.includes(i.app)));
+/** So long an app stays busy without a visible run. After that a person can clear it, because the run may never show up. */
+const SHOWS_UP_MS = 120_000;
 
 export function Board({ source }: { source: Source }) {
   const snapshot = useSyncExternalStore(source.subscribe, source.getSnapshot);
@@ -102,7 +104,11 @@ export function Board({ source }: { source: Source }) {
   useEffect(() => { const timer = setInterval(tick, 30_000); return () => clearInterval(timer); }, []);
   useEffect(() => { if (!toast.on) return; const timer = setTimeout(() => setToast((t) => ({ ...t, on: false })), 4000); return () => clearTimeout(timer); }, [toast]);
   useEffect(() => { if (!arrived) return; const timer = setTimeout(() => setArrived(null), 1000); return () => clearTimeout(timer); }, [arrived]);
-  useEffect(() => { if (problem) say(problem.text); }, [problem?.text]);
+  useEffect(() => {
+    if (!problem) return;
+    say(problem.text);
+    return () => say((now) => (now === problem.text ? '' : now)); // solved, so the same problem is news again later
+  }, [problem?.text]);
   useEffect(() => {
     const where = app?.name ?? (page === 'deployments' ? 'Deployments' : snapshot?.config.title);
     document.title = [where, snapshot?.kind === 'demo' ? 'ReleaseShip demo' : 'ReleaseShip'].filter(Boolean).join(', ');
@@ -110,25 +116,36 @@ export function Board({ source }: { source: Source }) {
 
   const before = useRef<Snapshot | null>(null);
   const returned = useRef(new Set<string>());
+  /** Apps in a call that has no answer yet, and the list as it is now, for code that waited for an answer. */
+  const calling = useRef(new Set<AppId>());
+  const latest = useRef(list);
+  latest.current = list;
   /** What happened since the last snapshot. A poll that brings nothing new says nothing. */
   useLayoutEffect(() => {
     if (!snapshot) return;
     const old = before.current;
     before.current = snapshot;
-    const running = snapshot.runs.filter((r) => r.status === 'running' && !seen.has(r.id));
-    if (running.length) setSeen(new Set([...seen, ...running.map((r) => r.id)]));
-    const ours = snapshot.runs.filter((r) => seen.has(r.id) || started.some((s) => isRunOf(s, r)));
+    const fresh = snapshot.runs.filter((r) => !seen.has(r.id) && (r.status === 'running' || started.some((s) => isRunOf(s, r))));
+    if (fresh.length) setSeen(new Set([...seen, ...fresh.map((r) => r.id)]));
+    const hidden = started.filter((s) => !snapshot.runs.some((r) => isRunOf(s, r)));
+    if (hidden.length < started.length) setStarted(hidden);
+    const ours = snapshot.runs.filter((r) => seen.has(r.id) || fresh.includes(r));
 
-    const ended = ours.filter((r) => r.status !== 'running' && !returned.current.has(r.id));
-    for (const run of ended) {
+    for (const run of ours.filter((r) => r.status !== 'running' && !returned.current.has(r.id))) {
       returned.current.add(run.id);
-      setList((now) => new Map([...returnedItems(run), ...now]));
+      // A rollback was never in the list, so it does not go back there.
+      const back = returnedItems({ items: run.items.filter((i) => i.mode !== 'rollback' && i.mode !== 'redeploy') });
+      setList((now) => new Map([...back, ...now]));
     }
     if (!old || old === snapshot) return;
     const news: string[] = [];
-    for (const run of [...ours, ...running].reverse()) {
+    for (const run of [...ours].reverse()) {
       const was = old.runs.find((r) => r.id === run.id);
-      if (run.status === 'refused' && was?.status !== 'refused') news.push('The workflow refused the list');
+      if (run.status === 'refused' && was?.status !== 'refused') {
+        news.push('The workflow refused the list');
+        setSheet(true); // on a narrow page the reason would stay hidden
+      }
+      if (run.status === 'done' && run.dryRun && was?.status !== 'done') news.push(TRIAL);
       for (const item of run.items) {
         const state = was?.items.find((i) => i.app === item.app)?.state;
         const name = snapshot.config.apps.find((a) => a.id === item.app)?.name;
@@ -139,12 +156,12 @@ export function Board({ source }: { source: Source }) {
           setFailing(false); // the switch counts for one deployment
         }
         if (item.state === 'unknown') news.push(`${what}: no result`);
-        if (item.state !== 'done' && item.state !== 'failed') continue;
+        if (item.state !== 'failed' && (item.state !== 'done' || run.dryRun)) continue;
         const bad = item.state === 'failed';
-        const text = bad ? `${what} failed` : run.dryRun ? `${what}: trial only, nothing was deployed` : `${what} runs on ${snapshot.config.environments.at(-1)!.name}`;
+        const text = bad ? `${what} failed` : `${what} runs on ${snapshot.config.environments.at(-1)!.name}`;
         news.push(text);
         if (item.mode !== 'deploy') setToast({ text, bad, on: true });
-        if (!bad && !run.dryRun) setArrived(item.app);
+        if (!bad) setArrived(item.app);
       }
     }
     if (news.length) say(news.join('. '));
@@ -160,9 +177,14 @@ export function Board({ source }: { source: Source }) {
       <p id="live" className="sr" role="status">{said}</p>
     </>
   );
-  if (!snapshot) return main(<p>{problem?.text ?? 'Reading the versions…'}</p>);
+  if (!snapshot) {
+    const readAgain = problem && problem.code !== 'not-built';
+    return main(readAgain ? <div className="content"><h1 id="page-title" tabIndex={-1}>ReleaseShip</h1><p>{problem.text}</p><p><button className="btn quiet" onClick={() => source.refresh()}>Read again</button></p></div>
+      : <p>{problem?.text ?? 'Reading the versions…'}</p>);
+  }
 
   const { config } = snapshot;
+  const nameOf = (id: AppId) => config.apps.find((a) => a.id === id)?.name ?? id;
   const current: BoardView['current'] = ({ id }) => {
     for (const run of snapshot.runs) {
       const item = run.status === 'running' ? run.items.find((i) => i.app === id && ['waiting', 'running', 'unknown'].includes(i.state)) : undefined;
@@ -171,20 +193,35 @@ export function Board({ source }: { source: Source }) {
     return null;
   };
   const sent = started.filter((s) => !snapshot.runs.some((r) => isRunOf(s, r)));
-  const isSent = (a: App) => sent.some((s) => s.apps.includes(a.id));
-  const busy = (a: App) => isSent(a) || current(a) !== null;
+  const isSent = (id: AppId) => sent.some((s) => s.apps.includes(id));
+  const busy = (a: App) => isSent(a.id) || current(a) !== null;
   const plan = planList(config, snapshot, list).filter((i) => !busy(i.app));
 
   /** One call to the source. Never repeated: when no answer came back, it may have started. */
   async function send(request: ReleaseRequest): Promise<Problem | null> {
-    const known = new Set(snapshot!.runs.map((r) => r.id));
+    const apps = request.items.map((i) => i.app);
+    const names = apps.map(nameOf).join(', ');
+    const twice = apps.find((id) => calling.current.has(id) || isSent(id));
+    if (twice) return { code: 'busy', text: `${nameOf(twice)} was sent a moment ago. Wait until its run shows up.`, app: twice };
+    for (const id of apps) calling.current.add(id);
+    const known = new Set(source.getSnapshot()!.runs.map((r) => r.id));
     try {
       const { runId, url } = await source.release(request);
-      setStarted((all) => [...all, { id: runId, url, apps: request.items.map((i) => i.app), known }]);
+      const start: Started = { id: runId, url, apps, known, at: Date.now() };
+      setStarted((all) => [...all, start]);
+      setList((now) => new Map([...now].filter(([id]) => !apps.includes(id)))); // also what a rollback has overtaken
+      if (!source.getSnapshot()?.runs.some((r) => isRunOf(start, r))) say(`Sent: ${names}`);
       return null;
     } catch (e) {
-      return e instanceof Refused ? e.problem : { code: 'maybe-started', text: 'No answer came back, so the release may have started. Look in GitHub before you try again.' };
+      return e instanceof Refused ? e.problem : { code: 'maybe-started', text: `No answer came back, so the release of ${names} may have started. Look in GitHub before you try again.` };
+    } finally {
+      for (const id of apps) calling.current.delete(id);
     }
+  }
+  function refuse(problems: Problem[]) {
+    if (problems.length === 0) return;
+    setRefusals(problems);
+    setSheet(true); // on a narrow page the text would stay hidden
   }
   async function approve() {
     if (sending) return;
@@ -194,18 +231,20 @@ export function Board({ source }: { source: Source }) {
     const groups = snapshot!.can.orderAcrossTargets ? [items] : splitByTarget(config, items);
     const no: Problem[] = [];
     setList((now) => new Map([...now].filter(([id]) => items.some((i) => i.app === id)))); // what could not go out now is not kept for later
-    for (const group of groups) {
-      const problem = await send({ items: group, inOrder: inOrder && groups.length === 1 && group.length > 1, block: null });
-      if (problem) no.push(problem);
-      else setList((now) => new Map([...now].filter(([id, to]) => !group.some((i) => i.app === id && i.to === to))));
+    for (const [n, group] of groups.entries()) {
+      // While an earlier call was open, a person may have taken an app out again.
+      const still = n === 0 ? group : group.filter((i) => latest.current.get(i.app) === i.to);
+      if (still.length === 0) continue;
+      const problem = await send({ items: still, inOrder: inOrder && groups.length === 1 && still.length > 1, block: null });
+      if (problem) no.push(problem.app || groups.length === 1 ? problem : { ...problem, text: `${still.map((i) => nameOf(i.app)).join(', ')}: ${problem.text}` });
     }
-    setRefusals(no);
+    refuse(no);
     setSending(false);
   }
 
   const view: BoardView = {
     snapshot, config, last: config.environments.at(-1)!, list, plan, setList, current, busy,
-    mayGoBack: (a) => !busy(a) || (snapshot.can.rollbackWhileRunning && !isSent(a)),
+    mayGoBack: (a) => !busy(a) || (snapshot.can.rollbackWhileRunning && !isSent(a.id)),
     label: (id, version) => versionLabel(snapshot, id, version),
     gap: (a, env) => snapshot.gaps.find((g) => g.app === a.id && g.env === env && g.what === 'version')?.text,
     choose: (a, version) => {
@@ -235,10 +274,10 @@ export function Board({ source }: { source: Source }) {
           </div>
           <ReleaseList runs={snapshot.runs.filter((r) => seen.has(r.id) || started.some((s) => isRunOf(s, r)))} sent={sent} refusals={refusals} inOrder={inOrder} setInOrder={setInOrder}
             open={sheet} setOpen={setSheet} sending={sending} approve={() => void approve()} say={say}
-            clear={() => { setSeen(new Set()); setStarted([]); setSheet(false); }} />
+            clear={sent.some((s) => Date.now() - s.at < SHOWS_UP_MS) ? null : () => { setSeen(new Set()); setStarted([]); setRefusals([]); setSheet(false); }} />
         </>,
       )}
-      {question ? <AskDialog question={question} send={send} close={() => setQuestion(null)} refuse={(p) => setRefusals([p])} /> : null}
+      {question ? <AskDialog question={question} send={send} close={() => setQuestion(null)} refuse={(p) => refuse([p])} /> : null}
     </BoardContext>
   );
 }

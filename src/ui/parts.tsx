@@ -6,6 +6,7 @@ import { useBoard } from './context.ts';
 import { Arrow, Mark, type MarkKind } from './marks.tsx';
 
 const PHASES = ['Writing the version', 'Argo CD is syncing', 'Checking health'];
+export const NO_ANSWER = 'No result. Look in GitHub before you try again.';
 
 export const plural = (n: number, word: string) => `${n} ${word}${n === 1 ? '' : 's'}`;
 /** Null when the time is not known, so it can be left out of a sentence. */
@@ -58,12 +59,14 @@ export const AfterFailure = ({ app, here }: { app: AppId; here: Place }) => (
 );
 
 /** Three segments, one per phase. A source that does not know the phase gets a link instead. */
-export const Progress = ({ run, item }: { run: Run; item: RunItem }) => (item.phase === null
-  ? <Outside href={item.url ?? run.url}>Running in GitHub</Outside>
-  : <>{PHASES[item.phase]}<span className={`progress${item.mode === 'rollback' ? ' back' : ''}`} aria-hidden="true">
-    {PHASES.map((p, i) => <span key={p} className={i < item.phase! ? 'done' : i === item.phase ? 'now' : ''} />)}
-  </span></>);
-export const RunMark = ({ item }: { item: RunItem }) => (item.mode === 'rollback' ? <Mark kind="back" tone="run" name="Rolling back" /> : <Mark kind="run" name="Deploying" />);
+export const Progress = ({ run, item }: { run: Run; item: RunItem }) => (item.state === 'unknown'
+  ? <Outside href={item.url ?? run.url}>{NO_ANSWER}</Outside>
+  : item.phase === null ? <Outside href={item.url ?? run.url}>Running in GitHub</Outside>
+    : <>{PHASES[item.phase]}<span className={`progress${item.mode === 'rollback' ? ' back' : ''}`} aria-hidden="true">
+      {PHASES.map((p, i) => <span key={p} className={i < item.phase! ? 'done' : i === item.phase ? 'now' : ''} />)}
+    </span></>);
+export const RunMark = ({ item }: { item: RunItem }) => (item.state === 'unknown' ? <Mark kind="none" name="No result" />
+  : item.mode === 'rollback' ? <Mark kind="back" tone="run" name="Rolling back" /> : <Mark kind="run" name="Deploying" />);
 export const RunCell = ({ run, item }: { run: Run; item: RunItem }) => (
   <Cell mark={<RunMark item={item} />} top={item.to === null ? 'Version not known' : <Ver app={item.app} v={item.to} />} sub={<Progress run={run} item={item} />} />
 );

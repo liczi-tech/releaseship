@@ -71,10 +71,13 @@ const ROWS: Record<string, (s: Snapshot) => void> = {
   refused: (s) => { s.runs = [run({ status: 'refused', refusal: ['checkout: 2.8.1 is blocked.', 'Nothing was deployed.'], items: [item({ state: 'not-started' })] })]; },
   'run-unknown': (s) => { s.runs = [run({ status: 'unknown' })]; },
   'item-unknown': (s) => { s.runs = [run({ status: 'done', items: [item({ state: 'unknown', url: 'https://github.com/harbor-shop/infra/actions/runs/1/job/7' })] })]; },
+  'item-lost': (s) => { s.runs = [run({ items: [item({ state: 'unknown' }), item({ app: 'catalog', from: 'catalog-2', to: 'catalog-3' })] })]; },
+  'running-syncing': (s) => { s.runs = [run({})]; s.apps.checkout!.prod = { version: V['2.8.1'], health: 'syncing', at: before(1) }; },
+  'rollback-refused': (s) => { s.runs = [run({ status: 'refused', refusal: ['2.4.0 is not in the registry.'], items: [item({ to: V['2.4.0'], mode: 'rollback', state: 'not-started' })] })]; },
   'run-failed': (s) => { s.runs = [run({ status: 'failed', items: [item({ state: 'failed' }), item({ app: 'catalog', from: 'catalog-2', to: 'catalog-3', state: 'not-started' })] })]; s.apps.checkout!.prod = { version: null, wanted: V['2.8.1'], health: 'unknown', at: before(1) }; },
   old: (s) => { s.readAt = before(12); },
   trial: (s) => { s.dryRun = true; },
-  'trial-done': (s) => { s.dryRun = true; s.runs = [run({ status: 'done', dryRun: true, items: [item({ state: 'done' })] })]; },
+  'trial-done': (s) => { s.dryRun = true; s.runs = [run({ status: 'done', dryRun: true, items: [item({ state: 'not-started' })] })]; },
   blocked: (s) => { s.blocked[`checkout@${V['2.8.0']}`] = 'Refunds fail'; },
   // Four environments in one: a healthy one, one without a result, one that is not readable, one that deploys.
   mixed: (s) => { s.apps.checkout!.prod!.health = 'unknown'; delete s.apps.catalog!.prod; s.apps.search!.test!.health = 'syncing'; },
@@ -93,7 +96,7 @@ export interface Script {
 }
 declare global { interface Window { script: Script } }
 
-const make = (row: string) => { const s = live(); ROWS[row]!(s); return s; };
+const make = (row: string) => { if (row === 'nothing') return null; const s = live(); ROWS[row]!(s); return s; };
 let snapshot = make(new URLSearchParams(location.search).get('row') ?? 'live');
 let problem: Problem | null = null;
 const listeners = new Set<() => void>();

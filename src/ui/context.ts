@@ -1,8 +1,7 @@
 // What every part of the page needs: the snapshot, the list, and what a person can do. `Board` fills it.
 import { createContext, use } from 'react';
-import type { App, AppId, BoardConfig, EnvId, Run, RunItem, Snapshot, Version } from '../contract.ts';
+import type { App, AppId, BoardConfig, EnvId, Release, Run, RunItem, Snapshot, Version } from '../contract.ts';
 import type { PlanItem } from '../model.ts';
-import type { Release } from '../contract.ts';
 
 export type Page = 'dashboard' | 'deployments';
 export type Environment = BoardConfig['environments'][number];

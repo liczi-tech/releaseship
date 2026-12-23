@@ -16,10 +16,10 @@ function look(d: Deployment): { kind: MarkKind; text: string } {
 
 function Line({ d, app }: { d: Deployment; app: App }) {
   const board = useBoard();
-  const { snapshot, last, busy, mayGoBack, label } = board;
+  const { snapshot, last, mayGoBack, label } = board;
   const here = snapshot.apps[app.id]?.[last.id];
   const live = d.status === 'done' && here?.version === d.to && !here.wanted && here.health !== 'syncing' && here.health !== 'unknown' && snapshot.deployments.find((x) => x.app === d.app) === d;
-  const back = live && (!busy(app) || mayGoBack(app)) ? wayBack(board, app) : undefined;
+  const back = live && mayGoBack(app) ? wayBack(board, app) : undefined;
   const { kind, text } = look(d);
   return (
     <li>
