@@ -110,7 +110,9 @@ export function releaseAction(config: BoardConfig, app: App, state: Facts, versi
   const gate = gateEnv(config, app);
   const there = gate && state.apps[app.id]?.[gate];
   if (gate && app.gate !== 'none') {
-    if (!there || deployMode(state.releases[app.id], there.version, version) === 'deploy') return { action: null, why: 'not-tested' };
+    const ahead = there ? deployMode(state.releases[app.id], wanted(there), version) : null;
+    if (!there || ahead === null) return { action: null, why: 'unknown' };
+    if (ahead === 'deploy') return { action: null, why: 'not-tested' };
     if (there.version === version && there.health !== 'healthy') return { action: null, why: 'unhealthy' };
   }
   return { action: 'deploy' };
@@ -121,7 +123,8 @@ export function appStatus(config: BoardConfig, app: App, state: Facts): Status {
   if (!(lastEnv(config) in app.versions)) return { kind: 'not-shipped' };
   const here = state.apps[app.id]?.[lastEnv(config)];
   const gate = gateEnv(config, app);
-  const next = gate ? state.apps[app.id]?.[gate]?.version : state.releases[app.id]?.[0]?.version;
+  const there = gate ? state.apps[app.id]?.[gate] : null;
+  const next = there ? wanted(there) : gate ? null : state.releases[app.id]?.[0]?.version;
   if (!here || !next) return { kind: 'unknown' };
   if (here.wanted) return { kind: 'failed', to: here.wanted };
   const mode = deployMode(state.releases[app.id], here.version, next);
