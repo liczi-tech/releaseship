@@ -1,8 +1,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { appStatus, deployMode, earlierVersions, finishDeployment, GATES, headline, moveBefore, planList, releaseAction, releasesBetween, TARGET_TYPES, validateConfig, githubSteps } from '../public/app/model.js';
-import { config, state } from '../public/app/demo.js';
+import { appStatus, deployMode, earlierVersions, finishDeployment, GATES, headline, moveBefore, planList, releaseAction, releasesBetween, TARGET_TYPES, validateConfig, githubSteps } from '../src/model.ts';
+import { config, state } from '../src/demo/data.ts';
 
 const app = (id) => config.apps.find((a) => a.id === id);
 const broken = (change) => { const c = structuredClone(config); change(c); return validateConfig(c).join('\n'); };

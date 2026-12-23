@@ -12,6 +12,9 @@ export default defineConfig({
   reporter: process.env.CI ? [['list'], ['html', { open: 'never' }]] : 'list',
   use: { trace: 'retain-on-failure', viewport: { width: 1280, height: 800 } },
   // The tests open addresses such as "#/apps/checkout", so the page itself is decided here.
-  projects: [{ name: 'served', use: { baseURL: `http://127.0.0.1:${PORT}/` } }],
-  webServer: { command: 'node scripts/serve.mjs', env: { PORT: String(PORT) }, url: `http://127.0.0.1:${PORT}/` },
+  projects: [
+    { name: 'served', use: { baseURL: `http://127.0.0.1:${PORT}/demo.html` } },
+    { name: 'file', grep: /@main/, use: { baseURL: new URL('dist/releaseship-demo.html', import.meta.url).href } },
+  ],
+  webServer: { command: 'node scripts/preview.ts', env: { PORT: String(PORT) }, url: `http://127.0.0.1:${PORT}/demo.html` },
 });

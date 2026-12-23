@@ -1,4 +1,4 @@
-// Pure rules of the board: no DOM, no network. Everything here is covered by test/model.test.js.
+// Pure rules of the board: no DOM, no network. Everything here is covered by test/model.test.ts.
 // Every app has a release cycle of its own: its versions, its deployments and its rollbacks touch no other app.
 
 export const TARGET_TYPES = ['pin', 'tag'];

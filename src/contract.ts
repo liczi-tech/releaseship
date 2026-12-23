@@ -1,0 +1,136 @@
+// What crosses the seam between the board and its data. Types only, plus one error class: no DOM, no network, no Node.
+// Two sources implement `Source`: src/demo/source.ts (simulated) and src/live/source.ts (the local server).
+
+export type AppId = string;
+export type EnvId = string;
+/** The key of a version. Demo: "2.8.1". Live: 40 hex characters, or the raw image tag when it names no commit ("0.4.0"). */
+export type Version = string;
+export type Mode = 'deploy' | 'rollback' | 'redeploy';
+
+// ---- configuration (schema/releaseship.schema.json)
+export type Target =
+  | { type: 'pin'; repo: string; workflow: string; branch?: string; blocked?: string }
+  | { type: 'tag'; repo: string; prefix: string };
+export interface VersionFile { repo: string; file: string; image: string; branch?: string }
+export interface App {
+  id: AppId; name: string; group?: string; repo: string; paths?: string[]; migrations?: string[];
+  /** A key in `targets`. null: goes to production another way. Missing: an error, unless the app never goes there. */
+  target?: string | null;
+  gate?: 'healthy' | 'none';
+  versions: Record<EnvId, VersionFile>;
+}
+export interface BoardConfig {
+  version: 1; title: string; environments: { id: EnvId; name: string }[]; targets: Record<string, Target>; apps: App[];
+}
+
+// ---- what the board shows
+/** One app on one environment. No entry at all means the version could not be read. */
+export interface Place {
+  /** What Git asks for, unless `wanted` is set; then what still runs, or null when nobody can tell. */
+  version: Version | null;
+  /** Set only after a failure: what Git asks for. */
+  wanted?: Version;
+  /** unknown: no result was reported. It must never look healthy. */
+  health: 'healthy' | 'degraded' | 'syncing' | 'unknown';
+  /** Demo only. The live board cannot see drift, so it leaves this out and must not say "in sync". */
+  sync?: 'out';
+  at: string | null;
+}
+export interface Change { commit: string; title: string; by: string; migration: boolean | null }
+export interface Release {
+  version: Version;
+  /** What people read: "2.8.1", or the first 7 characters of a commit. */
+  label: string;
+  commit: string | null;
+  title: string;
+  by: string;
+  /** When it reached the first environment. */
+  at: string | null;
+  /** null: cannot be told. Never show it as "no migration". */
+  migration: boolean | null;
+  /** Its last result on the environment before production. Missing: the source does not say (demo). */
+  tested?: 'healthy' | 'failed' | 'unknown';
+  /** Commits it adds to the release before it. null: cannot be told. Missing: `title` says it all (demo). */
+  changes?: Change[] | null;
+}
+export interface Deployment {
+  id: string; app: AppId; from: Version | null; to: Version; by: string | null; at: string;
+  mode: Mode | null; status: 'done' | 'failed' | 'running' | 'unknown'; url: string | null;
+}
+export interface RunItem {
+  app: AppId; from: Version | null; to: Version | null; mode: Mode | null;
+  state: 'waiting' | 'running' | 'done' | 'failed' | 'not-started' | 'unknown';
+  /** Which of the three steps, when the source knows it (demo). */
+  phase: 0 | 1 | 2 | null;
+  url: string | null;
+}
+export interface Run {
+  id: string; url: string | null; startedBy: 'board' | 'elsewhere'; at: string; inOrder: boolean; dryRun: boolean;
+  status: 'running' | 'done' | 'failed' | 'refused' | 'unknown';
+  /** Why the workflow refused, in its own words. Empty: the reason is only in GitHub, so link to `url`. */
+  refusal: string[];
+  items: RunItem[];
+}
+/** Something the source could not find out. The board shows the text; the rules treat it as unknown. */
+export interface Gap {
+  app: AppId | null; env: EnvId | null;
+  what: 'version' | 'newest' | 'history' | 'result' | 'changes' | 'migrations' | 'blocks' | 'runs';
+  text: string;
+}
+export interface Abilities {
+  /** Kinds of target this source can start. Everything else is shown with the manual step. */
+  targets: Target['type'][];
+  unblock: boolean;
+  orderAcrossTargets: boolean;
+  /** A rollback may start while the app is still deploying. */
+  rollbackWhileRunning: boolean;
+}
+/** Immutable: a source replaces it and never changes it in place (React compares by reference). */
+export interface Snapshot {
+  kind: 'demo' | 'live'; config: BoardConfig; readAt: string; dryRun: boolean; can: Abilities;
+  /** Newest first. */
+  releases: Record<AppId, Release[]>;
+  apps: Record<AppId, Record<EnvId, Place>>;
+  /** Production only, newest first. */
+  deployments: Deployment[];
+  /** Reason by "app@version". */
+  blocked: Record<string, string>;
+  /** Newest first. */
+  runs: Run[];
+  gaps: Gap[];
+}
+
+// ---- what the board asks for
+export interface ReleaseRequest {
+  /** `from` is what Git asked for when the person looked, so a change since then is noticed. */
+  items: { app: AppId; from: Version; to: Version }[];
+  inOrder: boolean;
+  /** Blocks the version production leaves. Only with one item. */
+  block: string | null;
+}
+export interface Started { runId: string | null; url: string | null }
+export type ProblemCode =
+  | 'wrong-host' | 'wrong-origin' | 'not-found' | 'not-allowed' | 'not-json' | 'too-big' | 'bad-request'
+  | 'unknown-app' | 'twice' | 'bad-version' | 'unknown-version' | 'not-releasable' | 'several-targets'
+  | 'moved' | 'blocked' | 'not-tested' | 'unhealthy' | 'unconfirmed' | 'never-ran' | 'current' | 'busy'
+  | 'github-login' | 'github-refused' | 'github-limit' | 'github-down' | 'maybe-started' | 'offline' | 'not-built';
+export interface Problem { code: ProblemCode; text: string; app?: AppId }
+/** What `release` rejects with. `text` is a sentence a person can act on. */
+export class Refused extends Error {
+  problem: Problem;
+  constructor(problem: Problem) { super(problem.text); this.name = 'Refused'; this.problem = problem; }
+}
+
+export interface Source {
+  /** null until the first read. The same reference until something changed. */
+  getSnapshot(): Snapshot | null;
+  /** Why the last read failed. The old snapshot stays, and `readAt` says how old it is. */
+  getProblem(): Problem | null;
+  subscribe(listener: () => void): () => void;
+  refresh(): void;
+  release(request: ReleaseRequest): Promise<Started>;
+  /** Only when `can.unblock`. */
+  unblock?(app: AppId, version: Version): void;
+  /** Demo only: the next deployment fails. */
+  failNext?(on: boolean): void;
+}
