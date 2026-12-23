@@ -12,6 +12,8 @@ production, pick the versions, and ship them together.
 
 ![The board: ten apps with their versions on test and production, and the next release in three steps](docs/board.png)
 
+![One app: the version waiting on test, the versions that ran on production, and the commits in each](docs/app.png)
+
 ## The problem
 
 With GitOps, "is it on production yet?" means comparing image tags across folders. Shipping five
@@ -21,6 +23,7 @@ workflow runs and Argo CD shows clusters; neither shows a release.
 ## What it does
 
 - **One row per app:** the version on every environment, its health, and the commits in between.
+- **One page per app:** every version that reached production, who shipped it, and its changelog.
 - **One release, many apps:** add versions and configuration changes, hold back what has to wait.
 - **One button:** steps run in order, for example topics, then backends, then the frontend. A failed
   step stops the ones after it, and the board says exactly what is already on production.

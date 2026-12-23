@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { advance, appStatus, GATES, planRelease, rollbackItems, runItems, runStatus, TARGET_TYPES, validateConfig } from '../public/app/model.js';
+import { advance, appHistory, appStatus, changesBetween, GATES, planRelease, rollbackItems, runItems, runStatus, TARGET_TYPES, validateConfig } from '../public/app/model.js';
 import { config, state } from '../public/app/demo.js';
 
 const app = (id) => config.apps.find((a) => a.id === id);
@@ -30,6 +30,7 @@ test('configuration mistakes are named', () => {
   assert.match(broken((c) => { c.apps[1].versions.stage = {}; }), /unknown environment "stage"/);
   assert.match(broken((c) => { delete c.apps[1].step; }), /step must be a whole number/);
   assert.match(broken((c) => { c.apps.find((a) => a.id === 'website').step = 1; }), /step has no effect/);
+  assert.match(broken((c) => { c.apps[1].paths = []; }), /"catalog": paths must be a list/);
   assert.deepEqual(validateConfig(null), ['The configuration must be a JSON object.']);
 });
 
@@ -79,4 +80,39 @@ test('a failure stops later steps, keeps its neighbours, and leaves other lanes 
 test('a rollback covers only the versions that shipped', () => {
   const run = finish(advance(planRelease(config, [version('catalog'), version('checkout'), version('storefront'), { ...version('event-bus'), kind: 'config' }])), new Set(['checkout']));
   assert.deepEqual(rollbackItems(runItems(run)).map(({ app: id, from, to }) => [id, from, to]), [['catalog', 'new', 'old']]);
+});
+
+test('a changelog holds only the commits that touched the app, without the version it starts from', () => {
+  const commits = state.commits['harbor-shop/shop'];
+  const shas = (id, from, to) => changesBetween(commits, id, from, to).commits.map((c) => c.sha);
+  assert.deepEqual(shas('checkout', 'c08e5f7', '9f31c2e'), ['9f31c2e', 'f3c61d9', 'd15b3c8', 'a41d7f3']);
+  assert.deepEqual(shas('search', '71b0d4a', '9f31c2e'), []);
+});
+
+test('going back lists what is taken away', () => {
+  const change = changesBetween(state.commits['harbor-shop/shop'], 'catalog', '9f31c2e', '71b0d4a');
+  assert.equal(change.back, true);
+  assert.deepEqual(change.commits.map((c) => c.sha), ['9f31c2e', '2a77e10']);
+});
+
+test('a version can be a tag, and an unknown version is not "no changes"', () => {
+  const commits = state.commits['harbor-shop/website'];
+  assert.deepEqual(changesBetween(commits, 'website', 'v2.7.0', '5d2a914').commits.map((c) => c.sha), ['5d2a914']);
+  assert.equal(changesBetween(commits, 'website', 'v1.0.0', '5d2a914'), null);
+});
+
+test('the history of an app: newest first, failures included, not-started left out', () => {
+  assert.deepEqual(appHistory(state.history, 'search').map((e) => [e.release, e.item.to, e.item.status]), [[42, '71b0d4a', 'done'], [41, 'c08e5f7', 'failed'], [37, '3be19c4', 'done']]);
+  const skipped = [{ id: 1, by: 'x', ago: 0, items: [{ app: 'search', kind: 'version', status: 'not-started' }] }];
+  assert.deepEqual(appHistory(skipped, 'search'), []);
+});
+
+test('the demo tells one story: each app runs what its last release shipped, from the version before it', () => {
+  for (const { id } of config.apps) {
+    const done = appHistory(state.history, id).filter((e) => e.item.status === 'done');
+    if (done.length === 0) continue;
+    assert.equal(done[0].item.to, state.apps[id].prod.version, id);
+    assert.equal(done[0].ago, state.apps[id].prod.ago, id);
+    done.slice(1).forEach((e, i) => assert.equal(done[i].item.from, e.item.to, id));
+  }
 });

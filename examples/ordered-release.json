@@ -44,6 +44,10 @@
       "id": "orders",
       "name": "Orders",
       "repo": "example-org/monorepo",
+      "paths": [
+        "services/orders",
+        "libs"
+      ],
       "target": "cluster",
       "step": 2,
       "versions": {
@@ -63,6 +67,10 @@
       "id": "reports",
       "name": "Reports",
       "repo": "example-org/monorepo",
+      "paths": [
+        "services/reports",
+        "libs"
+      ],
       "target": "cluster",
       "step": 2,
       "gate": "none",
@@ -78,6 +86,10 @@
       "id": "web",
       "name": "Web",
       "repo": "example-org/monorepo",
+      "paths": [
+        "services/web",
+        "libs"
+      ],
       "target": "cluster",
       "step": 3,
       "versions": {

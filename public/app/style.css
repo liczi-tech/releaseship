@@ -92,8 +92,28 @@ thead th { padding-block: 8px; background: var(--blue-soft); font-size: 13px; co
 .none { color: var(--quiet); }
 .detail td { padding-top: 0; padding-bottom: 14px; text-align: left; }
 .picked + .detail { background: #f3f8ff; }
-.detail ul { padding: 10px 14px; background: var(--blue-soft); border-radius: var(--r); }
-.detail li { display: grid; grid-template-columns: 76px 1fr auto; gap: 12px; padding: 4px 0; }
+.app-link { display: inline-block; padding: 4px 0; color: inherit; text-decoration: underline; text-decoration-color: #9db8d8; text-decoration-thickness: 1px; text-underline-offset: 4px; }
+.app-link:hover { color: var(--blue); text-decoration-color: currentColor; }
+.commits { padding: 10px 14px; background: var(--blue-soft); border-radius: var(--r); }
+.commits li { display: grid; grid-template-columns: 76px 1fr auto; gap: 12px; padding: 4px 0; }
+
+.back-link { display: inline-flex; align-items: center; color: inherit; text-decoration: none; }
+.app h2:focus-visible { outline: 0; }
+.app .repo { flex: 1 1 200px; min-width: 0; font-size: 14px; overflow-wrap: anywhere; }
+.entries { padding: 4px 20px 20px; }
+.entry { position: relative; padding: 0 0 20px 26px; }
+.entry:last-child { padding-bottom: 0; }
+.entry::before { content: ""; position: absolute; left: 0; top: 7px; width: 14px; height: 12px; background: #8aa5c4; clip-path: polygon(25% 0, 75% 0, 100% 50%, 75% 100%, 25% 100%, 0 50%); }
+.entry:not(:last-child)::after { content: ""; position: absolute; left: 6px; top: 25px; bottom: -1px; width: 2px; background: var(--line); }
+.entry.next::before { background: var(--blue); }
+.entry.live::before { background: var(--ok); }
+.entry.failed::before { background: var(--bad); }
+.entry-head { display: flex; align-items: center; gap: 4px 12px; flex-wrap: wrap; margin-bottom: 8px; }
+code.big { font-size: 16px; }
+.tag { padding: 2px 8px; border-radius: 4px; background: var(--blue-soft); color: var(--blue-dark); font-size: 13px; font-weight: 500; }
+.tag.live { background: #dff3ea; color: var(--ok); }
+.tag.bad { background: var(--bad-soft); color: var(--bad); }
+.back { margin-bottom: 4px; font-size: 14px; color: var(--warn); }
 
 .lane { padding: 0 20px; }
 .lane + .lane { margin-top: 16px; }
@@ -155,7 +175,8 @@ footer a { color: var(--blue-dark); }
   .row .act { align-self: end; justify-self: end; }
   .detail, .detail td { display: block; padding: 0 14px 12px; }
   .detail td { padding: 0; }
-  .detail li { grid-template-columns: 1fr auto; gap: 0 12px; }
-  .detail li code { grid-column: 1 / -1; }
+  .commits li { grid-template-columns: 1fr; gap: 0; }
+  .entries { padding-inline: 14px; }
+  .app-link { padding: 10px 0; }
   .btn, .chip, .link { min-height: 44px; }
 }

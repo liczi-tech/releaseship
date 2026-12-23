@@ -1,4 +1,4 @@
-import { advance, appStatus, planRelease, rollbackItems, runItems, runStatus } from './model.js';
+import { advance, appHistory, appStatus, changesBetween, planRelease, rollbackItems, runItems, runStatus } from './model.js';
 import { config, state as demo } from './demo.js';
 
 const STEP_MS = 1500;
@@ -7,7 +7,7 @@ const appById = (id) => config.apps.find((a) => a.id === id);
 const envName = (id) => config.environments.find((e) => e.id === id).name;
 
 const state = structuredClone(demo);
-const view = { tab: 'board', filter: 'all', open: null, run: null, runOf: null, result: null, fail: false, say: '' };
+const view = { tab: 'board', app: null, filter: 'all', open: null, run: null, runOf: null, result: null, fail: false, say: '' };
 let draft = state.config.map((c) => ({ ...c, kind: 'config', on: !c.hold }));
 
 // ---- small DOM helper: text always goes in as text, never as HTML
@@ -32,9 +32,10 @@ function ago(min) {
 }
 
 // ---- board
+const count = (n) => (n === null ? 'Changes unknown' : n === 0 ? 'New build, no changes' : plural(n, 'change'));
 const LABEL = {
-  ready: (s, n) => plural(n, 'change'),
-  direct: (s, n) => plural(n, 'change'),
+  ready: (s, n) => count(n),
+  direct: (s, n) => count(n),
   same: () => 'Up to date',
   blocked: (s) => `Not healthy on ${envName(s.source)}`,
   'not-shipped': () => 'Not shipped from here',
@@ -52,6 +53,11 @@ const rows = () => config.apps
   .map((app) => ({ app, status: appStatus(config, app, state) }))
   .sort((a, b) => ORDER.indexOf(a.status.kind) - ORDER.indexOf(b.status.kind));
 
+const between = (app, from, to) => changesBetween(state.commits[app.repo] ?? [], app.id, from, to);
+/** The version an app would ship next: the last environment before production, or the newest build. */
+const nextOf = (app, status) => state.apps[app.id]?.[status.source ?? 'built'];
+const pending = (app, status) => (status.canAdd || status.kind === 'blocked' ? between(app, state.apps[app.id][last.id].version, nextOf(app, status).version) : null);
+
 const inDraft = (id) => draft.some((i) => i.kind === 'version' && i.app === id);
 const busy = () => view.run !== null;
 
@@ -68,6 +74,13 @@ function addAllReady() {
   render();
 }
 
+const commitList = (commits) => h('ul', { class: 'commits' }, commits.map((c) =>
+  h('li', null, h('code', null, c.sha), h('span', null, c.title), h('span', { class: 'quiet' }, `${c.by}, ${ago(c.ago)}`))));
+
+const addButton = (app, status) => h('button', {
+  class: inDraft(app.id) ? 'btn ghost' : 'btn soft', 'data-key': `add-${app.id}`, disabled: busy(), 'aria-label': `${inDraft(app.id) ? 'Remove' : 'Add'} ${app.name}`, onclick: () => toggleApp(app, status),
+}, inDraft(app.id) ? 'Remove' : 'Add');
+
 function versionCell(app, env) {
   const here = state.apps[app.id]?.[env.id];
   if (!(env.id in app.versions)) return h('td', { 'data-label': env.name, class: 'none' }, 'None');
@@ -77,24 +90,22 @@ function versionCell(app, env) {
 }
 
 function boardRow({ app, status }) {
-  const changes = state.changes[app.id] ?? [];
+  const changes = pending(app, status)?.commits ?? null;
   const open = view.open === app.id;
-  const label = LABEL[status.kind](status, changes.length);
+  const label = LABEL[status.kind](status, changes && changes.length);
   const detail = `changes-${app.id}`;
-  const list = status.canAdd || status.kind === 'blocked';
+  const list = changes !== null && changes.length > 0;
   const row = h('tr', { class: `row ${status.kind}${inDraft(app.id) ? ' picked' : ''}` },
-    h('th', { scope: 'row' }, app.name, status.kind === 'direct' ? h('span', { class: 'note' }, `No test environment, goes straight to ${last.name}`) : null),
+    h('th', { scope: 'row' }, h('a', { class: 'app-link', href: `#/apps/${encodeURIComponent(app.id)}`, 'data-key': `app-${app.id}` }, app.name), status.kind === 'direct' ? h('span', { class: 'note' }, `No test environment, goes straight to ${last.name}`) : null),
     config.environments.map((env) => versionCell(app, env)),
     h('td', { 'data-label': 'To ship', class: 'diff' },
-      list && status.kind === 'blocked' ? h('span', { class: 'blocked-text' }, label) : null,
+      status.kind === 'blocked' ? h('span', { class: 'blocked-text' }, label) : null,
       list ? h('button', { class: 'link', 'data-key': `open-${app.id}`, 'aria-expanded': String(open), 'aria-controls': detail, onclick: () => { view.open = open ? null : app.id; render(); } },
-        status.kind === 'blocked' ? `See ${plural(changes.length, 'change')}` : label) : h('span', { class: 'quiet' }, label)),
-    h('td', { class: 'act' }, status.canAdd ? h('button', {
-      class: inDraft(app.id) ? 'btn ghost' : 'btn soft', 'data-key': `add-${app.id}`, disabled: busy(), 'aria-label': `${inDraft(app.id) ? 'Remove' : 'Add'} ${app.name}`, onclick: () => toggleApp(app, status),
-    }, inDraft(app.id) ? 'Remove' : 'Add') : null));
+        status.kind === 'blocked' ? `See ${plural(changes.length, 'change')}` : label) : status.kind === 'blocked' ? null : h('span', { class: 'quiet' }, label)),
+    h('td', { class: 'act' }, status.canAdd ? addButton(app, status) : null));
   if (!open || !list) return [row];
   return [row, h('tr', { class: 'detail', id: detail }, h('td', { colspan: String(config.environments.length + 3) },
-    h('ul', null, changes.map(([sha, title, by]) => h('li', null, h('code', null, sha), h('span', null, title), h('span', { class: 'quiet' }, by)))))) ];
+    commitList(changes)))];
 }
 
 function board() {
@@ -110,6 +121,46 @@ function board() {
     h('table', null,
       h('thead', null, h('tr', null, h('th', { scope: 'col' }, 'App'), config.environments.map((e) => h('th', { scope: 'col' }, e.name)), h('th', { scope: 'col' }, 'To ship'), h('th', { scope: 'col' }, h('span', { class: 'sr' }, 'Action')))),
       h('tbody', null, list.filter((r) => FILTERS[view.filter][1](r.status)).flatMap(boardRow))));
+}
+
+// ---- one app: what is next, what ran before, and the commits in between
+function changelog(change) {
+  if (!change) return h('p', { class: 'quiet' }, 'The commits between these versions are not in the history.');
+  if (change.commits.length === 0) return h('p', { class: 'quiet' }, 'No commits touched this app.');
+  return [change.back ? h('p', { class: 'back' }, `Took back ${plural(change.commits.length, 'change')}:`) : null, commitList(change.commits)];
+}
+
+function historyEntry(app, { item, release, rollbackOf, by, ago: when }, live) {
+  const failed = item.status === 'failed';
+  const mark = failed ? h('span', { class: 'tag bad' }, 'Failed') : live ? h('span', { class: 'tag live' }, `On ${last.name}`) : null;
+  return h('li', { class: `entry${failed ? ' failed' : live ? ' live' : ''}` },
+    h('div', { class: 'entry-head' },
+      item.kind === 'config' ? h('strong', null, `${item.title} (${item.ref})`) : h('code', { class: 'big' }, item.to), mark,
+      h('span', { class: 'quiet' }, `${rollbackOf ? `Release ${release}, rollback of ${rollbackOf}` : `Release ${release}`}. ${by}, ${ago(when)}`)),
+    item.kind === 'config' ? null : changelog(between(app, item.from, item.to)));
+}
+
+function appPage(app) {
+  const status = appStatus(config, app, state);
+  const entries = appHistory(state.history, app.id);
+  const current = state.apps[app.id]?.[last.id]?.version;
+  const liveAt = entries.findIndex(({ item }) => item.kind === 'version' && item.status === 'done' && item.to === current);
+  const change = pending(app, status);
+  const next = change || status.canAdd ? nextOf(app, status) : null;
+  return h('section', { class: 'card app', 'aria-labelledby': 'app-title' },
+    h('div', { class: 'card-head' },
+      h('a', { class: 'btn ghost back-link', href: '#/', 'data-key': 'back' }, 'All apps'),
+      h('h2', { id: 'app-title', tabindex: '-1' }, app.name),
+      h('span', { class: 'quiet repo' }, app.paths ? `${app.repo}: ${app.paths.join(', ')}` : app.repo),
+      status.canAdd ? addButton(app, status) : null),
+    h('ol', { class: 'entries' },
+      next ? h('li', { class: 'entry next' },
+        h('div', { class: 'entry-head' }, h('code', { class: 'big' }, next.version),
+          h('span', { class: `tag ${status.kind === 'blocked' ? 'bad' : ''}` }, status.kind === 'blocked' ? LABEL.blocked(status) : 'Ready to ship'),
+          h('span', { class: 'quiet' }, status.source ? `On ${envName(status.source)}, ${ago(next.ago)}` : `Built ${ago(next.ago)}`)),
+        changelog(change)) : null,
+      entries.map((e, i) => historyEntry(app, e, i === liveAt))),
+    entries.length ? null : h('p', { class: 'quiet pad' }, `Nothing has been shipped to ${last.name} from here.`));
 }
 
 // ---- release panel
@@ -190,6 +241,7 @@ function run(items, rollbackOf = null) {
 const ship = () => run(draft);
 function startRollback(entry) {
   view.tab = 'board';
+  if (view.app) location.hash = '#/';
   run(rollbackItems(entry.items), entry.id);
 }
 
@@ -241,12 +293,25 @@ function render() {
   const key = document.activeElement?.getAttribute?.('data-key');
   document.getElementById('project').textContent = config.title;
   document.getElementById('tabs').replaceChildren(...Object.entries(TABS).map(([id, name]) =>
-    h('button', { 'data-key': `tab-${id}`, 'aria-current': view.tab === id ? 'page' : null, onclick: () => { view.tab = id; render(); } }, name)));
-  document.getElementById('main').replaceChildren(...(view.tab === 'board' ? [board(), panel()] : [history()]));
-  document.getElementById('main').className = view.tab;
+    h('button', { 'data-key': `tab-${id}`, 'aria-current': view.tab === id && !view.app ? 'page' : null, onclick: () => { view.tab = id; if (view.app) location.hash = '#/'; render(); } }, name)));
+  document.getElementById('main').replaceChildren(...(view.app ? [appPage(view.app), panel()] : view.tab === 'board' ? [board(), panel()] : [history()]));
+  document.getElementById('main').className = view.app ? 'board' : view.tab;
   document.getElementById('live').textContent = view.say;
   if (key) document.querySelector(`[data-key="${CSS.escape(key)}"]`)?.focus();
 }
 
+/** #/apps/checkout opens an app, so Back works and a link to an app can be shared. */
+function route() {
+  const id = /^#\/apps\/(.+)$/.exec(location.hash)?.[1];
+  const from = view.app;
+  view.app = id ? appById(decodeURIComponent(id)) ?? null : null;
+  if (view.app) view.tab = 'board';
+  document.title = view.app ? `${view.app.name}, ReleaseShip demo` : 'ReleaseShip demo';
+  render();
+  if (view.app && view.app !== from) { scrollTo(0, 0); document.getElementById('app-title').focus(); }
+  else if (from && !view.app) document.querySelector(`[data-key="${CSS.escape(`app-${from.id}`)}"]`)?.focus();
+}
+
 document.getElementById('fail').addEventListener('change', (e) => { view.fail = e.target.checked; });
-render();
+addEventListener('hashchange', route);
+route();

@@ -31,6 +31,7 @@ steps, so an app that has to wait for another one cannot use a tag.
 | --- | --- |
 | `id`, `name` | the key and the label |
 | `repo` | where the code lives, for the list of changes |
+| `paths` | folders or files of this app; in a monorepo, only commits that touch them are in its changelog. Include shared code |
 | `versions` | per environment: `repo`, `file` and `image` of the Kustomize image entry |
 | `target` | key in `targets`; leave it out for an app that never goes to production |
 | `step` | position in a `release-file` target, from 1; apps with the same step ship together |

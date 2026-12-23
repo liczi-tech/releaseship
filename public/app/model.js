@@ -46,6 +46,9 @@ export function validateConfig(config) {
       if (!envIds.includes(env)) errors.push(`${name}: unknown environment "${env}".`);
     }
     if (app?.gate !== undefined && !GATES.includes(app.gate)) errors.push(`${name}: gate must be ${GATES.join(' or ')}.`);
+    if (app?.paths !== undefined && !(Array.isArray(app.paths) && app.paths.length > 0 && app.paths.every(isText))) {
+      errors.push(`${name}: paths must be a list of folders or files.`);
+    }
     if (!(last in versions)) return; // never shipped, so it needs no target
     const target = targets[app.target];
     if (!target) errors.push(`${name}: target "${app.target}" is not defined.`);
@@ -133,4 +136,23 @@ export function rollbackItems(items) {
   return items
     .filter((i) => i.kind === 'version' && i.status === 'done')
     .map((i) => ({ key: `back:${i.app}`, app: i.app, kind: 'version', from: i.to, to: i.from, on: true }));
+}
+
+/**
+ * The commits of one app between two versions, newest first. `commits` is the repository's history, newest first;
+ * each says which apps it touched. `back` means `to` is older than `from`, so the list is what gets taken away.
+ * Null when either version is not in the history: "unknown" must not look like "no changes".
+ */
+export function changesBetween(commits, appId, from, to) {
+  const find = (version) => commits.findIndex((c) => c.sha === version || c.version === version);
+  const [a, b] = [find(from), find(to)];
+  if (a === -1 || b === -1) return null;
+  return { back: b > a, commits: commits.slice(Math.min(a, b), Math.max(a, b)).filter((c) => c.apps.includes(appId)) };
+}
+
+/** Everything that reached, or tried to reach, production for one app, newest first. */
+export function appHistory(history, appId) {
+  return history.flatMap((release) => release.items
+    .filter((i) => i.app === appId && (i.status === 'done' || i.status === 'failed'))
+    .map((item) => ({ item, release: release.id, rollbackOf: release.rollbackOf ?? null, by: release.by, ago: release.ago })));
 }

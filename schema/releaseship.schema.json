@@ -169,6 +169,15 @@
           "pattern": "^[\\w.-]+/[\\w.-]+$",
           "description": "Where the code lives, for the list of changes"
         },
+        "paths": {
+          "type": "array",
+          "minItems": 1,
+          "items": {
+            "type": "string",
+            "minLength": 1
+          },
+          "description": "Folders or files of this app. In a monorepo, only commits that touch them are in its changelog."
+        },
         "target": {
           "type": "string",
           "minLength": 1,

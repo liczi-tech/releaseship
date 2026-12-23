@@ -13,6 +13,21 @@ demo.
 
 The first host will be Cloudflare Pages. The function should stay small enough to move elsewhere.
 
+## Versions and changelogs
+
+Both come from GitHub, with no database:
+
+- **Earlier versions** are the commits that changed the app's version file, and the image tag in each.
+- **A changelog** is the comparison of two versions. In a monorepo it is cut down to the commits that
+  touch the app's `paths`: the comparison itself does not say which commit changed which file, so the
+  function also lists the commits per path and keeps those in both.
+- **Failed releases** never show up in the version file as such. They need the results that Argo CD
+  reports back (see the open questions).
+
+We checked the first two by hand on a private repository that deploys from tags: they gave its
+production versions and the commits waiting on test. An image tag must name a commit or a Git tag;
+otherwise the page says the changes are unknown instead of showing none.
+
 ## Signing in
 
 People sign in with a GitHub App, and the board works with **their** token
