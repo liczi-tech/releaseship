@@ -14,7 +14,7 @@
     "verbatimModuleSyntax": true,
     "skipLibCheck": true
   },
-  "include": ["src", "server", "scripts", "test", "*.config.ts"],
+  "include": ["src", "server", "functions", "scripts", "test", "*.config.ts"],
   // The rules as they were before they had types. Newer tests are checked.
   "exclude": ["test/model.test.ts"]
 }
