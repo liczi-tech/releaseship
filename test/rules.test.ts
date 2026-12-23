@@ -159,6 +159,15 @@ test('steps by hand name the branch of the workflow', () => {
   assert.deepEqual(githubSteps(other, [{ app: app('checkout'), to: '2.8.1' }], false), [{ repo: 'harbor-shop/infra', workflow: 'promote.yml', branch: 'release', several: 'checkout@2.8.1', inOrder: false }]);
 });
 
+test('steps by hand: a run of its own for every target', () => {
+  const two: BoardConfig = structuredClone(config);
+  two.targets.other = { type: 'pin', repo: 'harbor-shop/other', workflow: 'ship.yml' };
+  const items = [{ app: app('checkout'), to: '2.8.1' }, { app: { ...app('storefront'), target: 'other' }, to: '6.3.1' }, { app: app('catalog'), to: '1.14.1' }];
+  assert.deepEqual(githubSteps(two, items, true), [
+    { repo: 'harbor-shop/infra', workflow: 'promote.yml', branch: 'main', several: 'checkout@2.8.1, catalog@1.14.1', inOrder: true },
+    { repo: 'harbor-shop/other', workflow: 'ship.yml', branch: 'main', several: 'storefront@6.3.1', inOrder: false }]);
+});
+
 test('steps by hand never invent a tag for a commit, and leave out an app that goes out another way', () => {
   const commit = '9f31c2e0a41d7f3c08e5f717ac9d26d0f7aa3be1';
   assert.deepEqual(githubSteps(config, [{ app: app('website'), to: commit }], false), [{ repo: 'harbor-shop/website', prefix: 'v', commit }]);
