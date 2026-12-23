@@ -1,0 +1,529 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import type { BoardConfig, Snapshot } from '../src/contract.ts';
+import { appStatus, earlierVersions, releaseAction } from '../src/model.ts';
+import { createGitHub } from '../server/github.ts';
+import { readBoard, versionOf } from '../server/read.ts';
+import type { FakeGitHub } from './fake-github.ts';
+import { board, checkoutOnly, file, harborShop, image, INFRA, kustomization, service, SHOP, versions } from './fixtures/harbor-shop.ts';
+
+const NOW = Date.parse('2026-12-23T10:00:00Z');
+const read = ({ github, config }: { github: FakeGitHub; config: BoardConfig }, cache = new Map()): Promise<Snapshot> =>
+  readBoard({ config, github: createGitHub({ token: 't', fetch: github.fetch }), now: NOW, dryRun: false, cache });
+const place = (s: Snapshot, env = 'test', app = 'checkout') => s.apps[app]![env];
+const gaps = (s: Snapshot, what: string, app: string | null = 'checkout') => s.gaps.filter((g) => g.what === what && g.app === app).map((g) => g.text);
+const list = (s: Snapshot, app = 'checkout') => s.releases[app]!.map((r) => r.version);
+/** The real answer to one request, to change a part of it. */
+const answerOf = async (github: FakeGitHub, body: unknown) => {
+  github.instead = () => undefined;
+  return (await github.fetch('https://api.github.com/graphql', { method: 'POST', body: JSON.stringify(body) })).json() as Promise<any>;
+};
+
+// ---- rule 1: the version of a file
+test('version: the tag stays text, and only 40 hex characters name a commit', () => {
+  const tag = (text: string) => versionOf(kustomization({ catalog: '7.0.0', checkout: text }), image('checkout'));
+  const oid = 'a'.repeat(40);
+  assert.deepEqual([tag(`sha-${oid}`), tag(oid), tag('1.10'), tag('"0.4.0"'), tag('123456e7'), tag('sha-9f31c2e')], [oid, oid, '1.10', '0.4.0', '123456e7', 'sha-9f31c2e']);
+});
+
+test('version: a file that does not say one version clearly has none', () => {
+  const name = `- name: ${image('checkout')}\n`;
+  for (const text of [null, undefined, '', 'text', 'images: x', 'images: [', `images:\n${name}`, `images:\n${name}  newTag:\n`, `images:\n${name}  digest: sha256:1\n`, `images:\n${name}  newTag: a\n${name}  newTag: b\n`, kustomization({ catalog: '1' })]) {
+    assert.equal(versionOf(text, image('checkout')), null, String(text));
+  }
+});
+
+// ---- rule 2: changes of a version
+test('versions: a commit that touches the file but not the version is not a release', async () => {
+  const w = checkoutOnly();
+  const [a, b] = [w.build(), w.build()];
+  const first = w.set('prod', a);
+  w.infra.commit({ files: { [file('prod', 'checkout')]: kustomization({ checkout: `sha-${a}`, sidecar: '2' }) } });
+  const second = w.set('prod', b);
+  const s = await read(w);
+  assert.deepEqual(s.deployments.map((d) => [d.from, d.to, d.at]), [[a, b, w.infra.commits.get(second)!.at], [null, a, w.infra.commits.get(first)!.at]]);
+});
+
+test('versions: only the last 30 commits of a file are read, and the board says so', async () => {
+  const w = checkoutOnly();
+  for (let i = 0; i < 31; i++) w.set('prod', `0.${i}.0`);
+  const s = await read(w);
+  assert.equal(s.deployments.length, 30);
+  assert.deepEqual([s.deployments.at(-1)!.to, s.deployments.at(-1)!.from], ['0.1.0', null]);
+  assert.match(gaps(s, 'history').join(), /last 30 changes/);
+  const same = checkoutOnly();
+  for (let i = 0; i < 31; i++) same.infra.commit({ files: { [file('prod', 'checkout')]: kustomization({ checkout: '1.0.0', sidecar: `${i}` }) } });
+  assert.equal(place(await read(same), 'prod')!.at, null, 'since when is not known');
+});
+
+// ---- rules 3 and 4: the result of a version, and the place
+test('result: success, failure, pending and none', async () => {
+  for (const [state, expected] of Object.entries({
+    SUCCESS: { version: '1', health: 'healthy' }, PENDING: { version: '1', health: 'syncing' }, EXPECTED: { version: '1', health: 'syncing' },
+    FAILURE: { version: null, wanted: '1', health: 'unknown' }, ERROR: { version: null, wanted: '1', health: 'unknown' }, none: { version: '1', health: 'unknown' },
+  })) {
+    const w = checkoutOnly();
+    const oid = w.set('test', '1');
+    if (state !== 'none') w.result(oid, 'test', state);
+    w.infra.status(oid, 'argocd/prod/checkout', 'SUCCESS'); // another environment
+    w.infra.status(oid, 'argocd/test/catalog', 'SUCCESS'); // another app
+    const s = await read(w);
+    assert.deepEqual(place(s), { ...expected, at: w.infra.commits.get(oid)!.at }, state);
+    assert.equal(gaps(s, 'result').some((g) => /No result/.test(g) && /Test/.test(g)), state === 'none', state);
+  }
+});
+
+test('result: the newest one on the commit or on a later one counts', async () => {
+  const w = checkoutOnly();
+  w.result(w.set('test', '1'), 'test', 'FAILURE');
+  w.result(w.infra.commit({ message: 'Something else' }), 'test', 'SUCCESS');
+  assert.equal(place(await read(w))!.health, 'healthy');
+  w.result(w.infra.commit({ message: 'Again' }), 'test', 'FAILURE');
+  assert.equal(place(await read(w))!.wanted, '1');
+});
+
+test('result: one after the next change of this version is not a result of this version', async () => {
+  const w = checkoutOnly();
+  w.set('test', '1');
+  w.result(w.set('test', '2'), 'test', 'SUCCESS');
+  const s = await read(w);
+  assert.deepEqual(s.releases.checkout!.map((r) => [r.version, r.tested]), [['2', 'healthy'], ['1', 'unknown']]);
+});
+
+test('result: a change that cannot be read ends the time of the version before it', async () => {
+  const w = checkoutOnly();
+  w.set('test', '1');
+  w.result(w.infra.commit({ files: { [file('test', 'checkout')]: 'images: [' } }), 'test', 'SUCCESS');
+  const back = w.set('test', '1');
+  assert.deepEqual(place(await read(w)), { version: '1', health: 'unknown', at: w.infra.commits.get(back)!.at });
+});
+
+test('result: a commit that does not contain the version yet does not count, although it is newer', async () => {
+  const w = checkoutOnly();
+  const base = w.infra.branches.main!;
+  w.set('test', '2', { branch: 'pull', parents: [base] });
+  w.result(w.infra.commit({ message: 'On main, still without version 2' }), 'test', 'SUCCESS');
+  const merge = w.infra.commit({ message: 'Merge', parents: [w.infra.branches.pull!, w.infra.branches.main!] });
+  assert.equal(place(await read(w))!.health, 'unknown');
+  w.result(merge, 'test', 'SUCCESS');
+  assert.equal(place(await read(w))!.health, 'healthy');
+});
+
+test('result: pages are read until the current version, at most five, and what was not reached is a gap', async () => {
+  const w = checkoutOnly();
+  w.result(w.set('test', '1'), 'test', 'SUCCESS');
+  for (let i = 0; i < 150; i++) w.infra.commit();
+  assert.equal(place(await read(w))!.health, 'healthy');
+  assert.equal(w.github.seen.filter((x) => x.endsWith('Results')).length, 2);
+  for (let i = 0; i < 400; i++) w.infra.commit();
+  w.github.seen = [];
+  const s = await read(w);
+  assert.deepEqual([place(s)!.version, place(s)!.health], ['1', 'unknown']);
+  assert.equal(w.github.seen.filter((x) => x.endsWith('Results')).length, 5);
+  assert.match(gaps(s, 'result').join(), /last 500 commits/);
+});
+
+test('result: older versions whose results were not read are named as a gap', async () => {
+  const w = checkoutOnly();
+  w.result(w.set('prod', '1'), 'prod', 'SUCCESS');
+  for (let i = 0; i < 100; i++) w.infra.commit();
+  w.result(w.set('prod', '2'), 'prod', 'SUCCESS');
+  const s = await read(w);
+  assert.deepEqual(s.deployments.map((d) => d.status), ['done', 'unknown']);
+  assert.match(gaps(s, 'result', null).join(), /last 100 commits/);
+});
+
+test('result: when the results cannot be read, nothing is healthy and the board says why', async () => {
+  const w = checkoutOnly();
+  w.result(w.set('test', '1'), 'test', 'SUCCESS');
+  w.github.instead = (what) => (what.endsWith('Results') ? new Response('', { status: 502 }) : undefined);
+  const s = await read(w);
+  assert.deepEqual([place(s)!.version, place(s)!.health], ['1', 'unknown']);
+  assert.match(gaps(s, 'result').join(), /GitHub did not answer/);
+  // One status is missing: an older "healthy" could hide a newer failure.
+  w.github.instead = async (what, body) => what.endsWith('Results')
+    ? Response.json({ ...await answerOf(w.github, body), errors: [{ path: ['repository', 'object', 'history', 'nodes', 0, 'status'] }] }) : undefined;
+  assert.equal(place(await read(w))!.health, 'unknown');
+});
+
+test('place: a missing or unreadable file has no place, and the gap says what to look at', async () => {
+  const w = checkoutOnly();
+  w.set('test', '1');
+  const missing = await read(w);
+  assert.equal('prod' in missing.apps.checkout!, false);
+  assert.match(gaps(missing, 'version').join(), /no k8s\/prod\/checkout\/kustomization\.yaml on branch main of harbor-shop\/infra/);
+  w.infra.commit({ files: { [file('test', 'checkout')]: kustomization({ catalog: '1' }) } });
+  assert.match(gaps(await read(w), 'version').join(), /ghcr\.io\/harbor-shop\/checkout/);
+  w.infra.commit({ files: { [file('test', 'checkout')]: null } });
+  const deleted = await read(w);
+  assert.deepEqual(deleted.apps.checkout, {});
+  assert.equal(list(deleted).length, 1, 'the history is still known');
+});
+
+// ---- rule 5: releases
+test('releases: what test and production had, newest first by the date of their commits', async () => {
+  const w = checkoutOnly();
+  const [a, b, c, d] = [w.build(), w.build(), w.build(), w.build()];
+  w.set('prod', a);
+  const up = w.set('test', c);
+  w.set('test', b); // back on test: b is still the older one
+  const s = await read(w);
+  assert.deepEqual(list(s), [c, b, a]);
+  assert.ok(!list(s).includes(d), 'it never reached an environment');
+  assert.deepEqual([s.releases.checkout![0]!.at, s.releases.checkout![2]!.at], [w.infra.commits.get(up)!.at, null]);
+  assert.deepEqual([s.releases.checkout![0]!.label, s.releases.checkout![0]!.commit], [c.slice(0, 7), c]);
+});
+
+test('releases: with a version that names no commit, the order is when each first appeared', async () => {
+  const w = checkoutOnly();
+  const [a, b] = [w.build(), w.build()];
+  w.set('test', b);
+  w.set('test', '0.4.0');
+  w.set('test', a);
+  const s = await read(w);
+  assert.deepEqual(list(s), [a, '0.4.0', b]);
+  assert.deepEqual(s.releases.checkout![1], { version: '0.4.0', label: '0.4.0', commit: null, title: '', by: '', at: s.releases.checkout![1]!.at, migration: null, tested: 'unknown', changes: null });
+});
+
+test('releases: when test and production begin in one commit, the one on test counts as newer', async () => {
+  const w = checkoutOnly();
+  w.infra.commit({ files: { [file('prod', 'checkout')]: kustomization({ checkout: '0.4.0' }), [file('test', 'checkout')]: kustomization({ checkout: '0.5.0' }) } });
+  assert.deepEqual(list(await read(w)), ['0.5.0', '0.4.0']);
+});
+
+test('releases: tested is the last result on test, also from an earlier time there', async () => {
+  const w = checkoutOnly();
+  w.result(w.set('test', '1'), 'test', 'SUCCESS');
+  w.result(w.set('test', '2'), 'test', 'FAILURE');
+  w.set('test', '1');
+  w.result(w.set('test', '3'), 'test', 'PENDING');
+  assert.deepEqual((await read(w)).releases.checkout!.map((r) => [r.version, r.tested]), [['3', 'unknown'], ['2', 'failed'], ['1', 'healthy']]);
+});
+
+test('releases: an app without a test environment has only those of production, and a gap', async () => {
+  const w = checkoutOnly({ gate: 'none', versions: { prod: versions('checkout').prod! } });
+  w.result(w.set('prod', w.build()), 'prod', 'SUCCESS');
+  const s = await read(w);
+  assert.equal(list(s).length, 1);
+  assert.equal(gaps(s, 'newest').length, 1);
+  assert.equal(appStatus(w.config, w.config.apps[0]!, s).kind, 'newest-unknown');
+});
+
+test('releases: an app that never goes to production has those of its environment', async () => {
+  const w = checkoutOnly({ target: undefined, versions: { test: versions('checkout').test! } });
+  w.set('test', '1');
+  const s = await read(w);
+  assert.deepEqual([list(s), gaps(s, 'newest'), s.deployments], [['1'], [], []]);
+});
+
+// ---- rules 6 and 7: changes and migrations
+test('changes: the commits in between that touch the paths, newest first, and the newest names the release', async () => {
+  const w = checkoutOnly();
+  const a = w.build('First');
+  const mine = w.build('Refund button\n\nLong text');
+  const lib = w.shop.commit({ message: 'Faster lib', by: 'Tom', login: null, files: { 'libs/a.ts': '2' } });
+  const b = w.shop.commit({ message: 'Catalog only', by: 'Lena', files: { 'services/catalog/a.ts': '1', 'services/checkout-old/a.ts': '1' } });
+  w.set('test', a);
+  w.set('test', b);
+  const [newest, oldest] = (await read(w)).releases.checkout!;
+  assert.deepEqual(newest!.changes, [{ commit: lib, title: 'Faster lib', by: 'Tom', migration: false }, { commit: mine, title: 'Refund button', by: 'ida', migration: false }]);
+  assert.deepEqual([newest!.title, newest!.by, newest!.migration], ['Faster lib', 'Tom', false]);
+  assert.deepEqual([oldest!.changes, oldest!.migration, oldest!.title], [null, null, 'First'], 'nothing before it is known');
+  const all = await read({ github: w.github, config: board([service('checkout', { paths: undefined })]) });
+  assert.deepEqual(all.releases.checkout![0]!.changes!.map((c) => c.commit), [b, lib, mine]);
+});
+
+test('changes: a release where nothing touches the paths has none, and is named by its own commit', async () => {
+  const w = checkoutOnly();
+  w.set('test', w.build());
+  w.set('test', w.shop.commit({ message: 'Catalog only', files: { 'services/catalog/a.ts': '1' } }));
+  const [newest] = (await read(w)).releases.checkout!;
+  assert.deepEqual([newest!.changes, newest!.title, newest!.migration], [[], 'Catalog only', false]);
+});
+
+test('changes: a range that is not ahead cannot be told', async () => {
+  const w = checkoutOnly();
+  const base = w.build();
+  const side = w.shop.commit({ branch: 'side', parents: [base], message: 'Hotfix', files: { 'services/checkout/db/9.sql': '' } });
+  const main = w.build();
+  for (const v of [base, side, main]) w.set('test', v);
+  const s = await read(w);
+  assert.deepEqual(list(s), [main, side, base]);
+  assert.deepEqual(s.releases.checkout!.map((r) => [r.changes?.length, r.migration]), [[undefined, null], [1, true], [undefined, null]], 'the side branch has its own history');
+  assert.match(gaps(s, 'changes').join(), new RegExp(`${main.slice(0, 7)}.*not built on the release before`));
+});
+
+test('changes: a range of more than 100 commits cannot be told, but a migration in what was read is one', async () => {
+  const w = checkoutOnly();
+  w.set('test', w.build());
+  w.build('New table', 'services/checkout/db/2.sql');
+  for (let i = 0; i < 100; i++) w.shop.commit({ files: { 'services/catalog/a.ts': `${i}` } });
+  w.set('test', w.shop.branches.main!);
+  for (let i = 0; i < 101; i++) w.shop.commit({ files: { 'services/catalog/a.ts': `x${i}` } });
+  w.set('test', w.shop.branches.main!);
+  const s = await read(w);
+  assert.deepEqual(s.releases.checkout!.map((r) => [r.changes, r.migration]), [[null, null], [null, true], [null, null]]);
+  assert.match(gaps(s, 'changes').join(), /more than 100 commits/);
+});
+
+test('changes: when the history of a path is longer than what was read, an old release is unknown and not empty', async () => {
+  const w = checkoutOnly();
+  const old = [w.build(), w.build('New table', 'services/checkout/db/2.sql')];
+  for (let i = 0; i < 100; i++) w.build(`${i}`, 'services/checkout/db/3.sql');
+  for (const v of [...old, w.shop.branches.main!]) w.set('test', v);
+  const s = await read(w);
+  assert.deepEqual(s.releases.checkout!.map((r) => [r.changes?.length, r.migration]), [[100, true], [undefined, null], [undefined, null]]);
+  assert.match(gaps(s, 'changes').join(), /history/);
+});
+
+test('migration: without folders, and with a folder that no commit touches, nobody can tell', async () => {
+  for (const [migrations, text] of [[undefined, /not checked/], [['services/checkout/typo'], /services\/checkout\/typo/]] as const) {
+    const w = checkoutOnly({ migrations: migrations && [...migrations] });
+    w.set('test', w.build());
+    w.set('test', w.build());
+    const s = await read(w);
+    assert.deepEqual(s.releases.checkout!.map((r) => r.migration), [null, null]);
+    assert.equal(s.releases.checkout![0]!.changes!.length, 1);
+    assert.match(gaps(s, 'migrations').join(), text);
+  }
+});
+
+test('migration: a commit in between that touches a folder, with or without a slash at its end', async () => {
+  const w = checkoutOnly({ migrations: ['services/checkout/db/'] });
+  w.set('test', w.build());
+  const oid = w.build('New table', 'services/checkout/db/2.sql');
+  w.set('test', w.build());
+  const [newest] = (await read(w)).releases.checkout!;
+  assert.equal(newest!.migration, true);
+  assert.deepEqual(newest!.changes!.filter((c) => c.migration).map((c) => c.commit), [oid]);
+});
+
+test('changes: a commit that does not exist, or a repository nobody may see, is a gap and not an error', async () => {
+  const w = checkoutOnly();
+  const [a, gone] = [w.build(), '1'.repeat(40)];
+  w.set('test', a);
+  w.set('test', gone);
+  const s = await read(w);
+  assert.deepEqual(s.releases.checkout!.map((r) => [r.version, r.commit, r.changes, r.migration]), [[gone, null, null, null], [a, a, null, null]]);
+  assert.match(gaps(s, 'changes').join(), /1111111/);
+  delete w.github.repos[SHOP];
+  const hidden = await read(w);
+  assert.equal(place(hidden)!.version, gone);
+  assert.match(gaps(hidden, 'changes').join(), /harbor-shop\/shop/);
+});
+
+test('an app without a code repository of its own, whose tags are only labels, is shown with gaps', async () => {
+  const w = checkoutOnly({ repo: INFRA, paths: undefined, migrations: undefined });
+  w.result(w.set('test', '0.4.0'), 'test', 'SUCCESS');
+  w.set('prod', '0.4.0');
+  w.result(w.set('test', '0.5.0'), 'test', 'SUCCESS');
+  const s = await read(w);
+  assert.deepEqual([place(s)!.version, place(s)!.health, place(s, 'prod')!.version], ['0.5.0', 'healthy', '0.4.0']);
+  assert.match(gaps(s, 'changes').join(), /0\.5\.0, 0\.4\.0.*names no commit/);
+  assert.ok(!w.github.seen.some((x) => x.includes('compare') || x.endsWith('Code')), 'there is nothing to ask');
+});
+
+// ---- rule 8: deployments
+test('deployments: production only, with who, from, mode and result', async () => {
+  const w = checkoutOnly();
+  const [a, b] = [w.build(), w.build()];
+  w.set('test', a);
+  w.result(w.set('prod', a, { message: 'Release\n\nReleased-by: tom\r\nReleased-by:  oskar \r\n\r\nSecret notes' }), 'prod', 'SUCCESS');
+  w.result(w.set('prod', b, { by: 'Lena', login: null }), 'prod', 'PENDING');
+  const last = w.set('prod', a, { by: 'Tom' });
+  const s = await read(w);
+  assert.deepEqual(s.deployments.map((d) => [d.from, d.to, d.by, d.mode, d.status]), [[b, a, 'tom', 'rollback', 'unknown'], [a, b, 'Lena', 'deploy', 'unknown'], [null, a, 'oskar', null, 'done']]);
+  assert.equal(s.deployments[0]!.url, `https://github.com/harbor-shop/infra/commit/${last}`);
+  assert.equal(new Set(s.deployments.map((d) => d.id)).size, 3);
+  assert.doesNotMatch(JSON.stringify(s), /Secret notes/);
+  w.result(last, 'prod', 'PENDING');
+  assert.equal((await read(w)).deployments[0]!.status, 'running');
+  w.result(last, 'prod', 'ERROR');
+  assert.equal((await read(w)).deployments[0]!.status, 'failed');
+});
+
+// ---- rule 9: blocked versions
+test('blocked: entries match by 7 to 40 characters, with or without sha-, and folded text is read whole', async () => {
+  const w = checkoutOnly();
+  const [a, b, c, d] = [w.build(), w.build(), w.build(), w.build()];
+  for (const v of [a, b, c, d]) w.set('test', v);
+  w.infra.commit({ files: { 'k8s/blocked.yaml': `blocked:\n- app: checkout\n  version: ${a.slice(0, 7)}\n  reason: 'Refunds: paid\n    twice'\n  by: tom\n- app: checkout\n  version: sha-${b}\n  reason: B\n- app: checkout\n  version: ${c.slice(0, 6)}\n  reason: too short\n- app: catalog\n  version: ${d}\n  reason: another app\n- app: checkout\n  version: '9999999'\n  reason: nothing\n` } });
+  const s = await read(w);
+  assert.deepEqual(s.blocked, { [`checkout@${a}`]: 'Refunds: paid twice', [`checkout@${b}`]: 'B' });
+  assert.deepEqual(gaps(s, 'blocks', null), []);
+});
+
+test('blocked: digits that look like a number are still text', async () => {
+  const w = checkoutOnly();
+  const oid = `123456e7${'0'.repeat(32)}`;
+  w.set('test', oid);
+  w.infra.commit({ files: { 'k8s/blocked.yaml': 'blocked:\n- app: checkout\n  version: 123456e7\n  reason: Broken\n' } });
+  assert.deepEqual((await read(w)).blocked, { [`checkout@${oid}`]: 'Broken' });
+});
+
+test('blocked: no file in the target, no such file, or one that cannot be understood is a gap', async () => {
+  const w = checkoutOnly();
+  const v = w.build();
+  w.set('test', v);
+  const none = await read({ github: w.github, config: board(w.config.apps, { blocked: undefined }) });
+  assert.match(gaps(none, 'blocks', null).join(), /cluster/);
+  for (const text of [null, '', 'blocked:\n', 'blocked: [', 'checkout: x\n', `blocked:\n- ${v}\n`]) {
+    w.infra.commit({ files: { 'k8s/blocked.yaml': text } });
+    assert.match(gaps(await read(w), 'blocks', null).join(), /k8s\/blocked\.yaml/, String(text));
+  }
+  w.infra.commit({ files: { 'k8s/blocked.yaml': `blocked:\n- app: checkout\n- app: checkout\n  version: ${v}\n` } });
+  const half = await read(w);
+  assert.equal(gaps(half, 'blocks', null).length, 1);
+  assert.deepEqual(Object.keys(half.blocked), [`checkout@${v}`], 'what can be read still counts');
+});
+
+// ---- asking
+test('versions, results and blocks come from the configured branch, never from main', async () => {
+  const w = harborShop();
+  const { one, two, three } = w.commits;
+  const s = await read(w);
+  assert.deepEqual([place(s, 'test', 'catalog')!.version, place(s, 'prod', 'catalog')!.version], [three, one]);
+  assert.deepEqual([place(s, 'test', 'catalog')!.health, place(s, 'prod', 'catalog')!.health], ['healthy', 'healthy']);
+  assert.deepEqual(Object.keys(s.blocked), [`checkout@${two}`]);
+  assert.doesNotMatch(JSON.stringify(s), /9\.9\.9|Only on main/);
+  // The same board without a branch reads main.
+  const onMain = structuredClone(w.config);
+  for (const target of Object.values(onMain.targets)) if (target.type === 'pin') delete target.branch;
+  for (const app of onMain.apps) for (const from of Object.values(app.versions)) delete from.branch;
+  const m = await read({ github: w.github, config: onMain });
+  assert.deepEqual([place(m, 'test', 'catalog')!.wanted, place(m, 'prod', 'catalog')!.wanted, Object.keys(m.blocked)], ['9.9.9', '9.9.9', [`checkout@${one}`]]);
+});
+
+test('asking: 10 files in a request, 4 requests at a time, and all of them see the same commit', async () => {
+  const w = harborShop();
+  const apps = Array.from({ length: 25 }, (_, i) => service(`app${i}`, { paths: undefined, migrations: undefined }));
+  w.infra.commit({ files: Object.fromEntries(apps.flatMap((a) => ['test', 'prod'].map((env) => [file(env, a.id), kustomization({ [a.id]: '1' })]))) });
+  let moved = false;
+  w.github.instead = () => {
+    if (!moved && w.github.seen.filter((x) => x.endsWith('Versions')).length >= 2) {
+      moved = true;
+      w.infra.commit({ files: Object.fromEntries(apps.map((a) => [file('test', a.id), kustomization({ [a.id]: '2' })])) });
+    }
+    return undefined;
+  };
+  const s = await read({ github: w.github, config: board(apps, { blocked: undefined }) });
+  assert.ok(moved);
+  assert.equal(w.github.seen.filter((x) => x.endsWith('Versions')).length, 5);
+  assert.ok(w.github.busiest <= 4, String(w.github.busiest));
+  assert.deepEqual([...new Set(apps.map((a) => s.apps[a.id]!.test!.version))], ['1'], 'no app is ahead of the others');
+});
+
+test('asking: what never changes is not asked twice, and an answer without a cache is the same', async () => {
+  const w = checkoutOnly();
+  w.set('test', w.build());
+  w.set('test', w.build());
+  const cache = new Map();
+  const first = await read(w, cache);
+  const asked = w.github.seen.length;
+  assert.deepEqual(await read(w, cache), first);
+  assert.deepEqual(w.github.seen.slice(asked).map((x) => x.split(' ').at(-1)).sort(), ['Blocked', 'Results', 'Versions']);
+  assert.deepEqual(await read(w), first);
+});
+
+test('asking: a failed answer is not kept', async () => {
+  const w = checkoutOnly();
+  w.set('test', w.build());
+  w.set('test', w.build());
+  const cache = new Map();
+  for (const failing of [/Code/, /compare/, /Paths/]) {
+    w.github.instead = (what) => (failing.test(what) ? new Response('', { status: 500 }) : undefined);
+    const s = await read(w, cache);
+    assert.deepEqual([s.releases.checkout![0]!.changes, s.releases.checkout![0]!.migration], [null, null], String(failing));
+    assert.match(gaps(s, 'changes').join(), /GitHub did not answer/, String(failing));
+  }
+  w.github.instead = () => undefined;
+  assert.equal((await read(w, cache)).releases.checkout![0]!.changes!.length, 1);
+});
+
+test('asking: one unreadable repository is a gap, nothing readable at all is a problem', async () => {
+  const w = checkoutOnly();
+  w.set('test', '1');
+  const both = { github: w.github, config: board([service('checkout'), service('catalog', { versions: versions('catalog', { repo: 'harbor-shop/other' }) })]) };
+  w.github.instead = (_, body) => (body?.variables?.name === 'other' ? new Response('', { status: 403 }) : undefined);
+  const s = await read(both);
+  assert.equal(place(s)!.version, '1');
+  assert.equal(gaps(s, 'version', 'catalog').length, 2);
+  w.github.instead = () => new Response('', { status: 401 });
+  await assert.rejects(read(both), { name: 'Refused', message: /gh auth login/ });
+});
+
+test('asking: a part of the versions that GitHub could not give is a gap', async () => {
+  const w = checkoutOnly();
+  w.set('test', '1');
+  w.set('prod', '1');
+  w.github.instead = async (what, body) => {
+    if (!what.endsWith('Versions')) return undefined;
+    const whole = await answerOf(w.github, body);
+    whole.data.repository.ref.target.f1 = null;
+    return Response.json({ ...whole, errors: [{ type: 'SERVICE_UNAVAILABLE', path: ['repository', 'ref', 'target', 'f1'] }] });
+  };
+  const s = await read(w);
+  assert.deepEqual(Object.keys(s.apps.checkout!), ['test']);
+  assert.match(gaps(s, 'version').join(), /GitHub did not/);
+});
+
+// ---- the whole shop
+test('the whole snapshot of Harbor Shop', async () => {
+  const w = harborShop();
+  const { one, two, three, gone, start, checkoutUp, catalogUp, shipped } = w.commits;
+  const s = await read(w);
+  const at = (oid: string) => w.infra.commits.get(oid)!.at;
+  const release = (oid: string, more: object) => ({ version: oid, label: oid.slice(0, 7), commit: oid, migration: null, changes: null, ...more });
+  const label = (version: string, more: object) => ({ version, label: version, commit: null, title: '', by: '', migration: null, tested: 'unknown', changes: null, ...more });
+  const deployed = (app: string, oid: string, more: object) => ({ id: `${app}@${oid}`, app, from: null, at: at(oid), by: 'ida', mode: null, status: 'done', url: `https://github.com/${INFRA}/commit/${oid}`, ...more });
+  const { gaps: found, ...rest } = s;
+  assert.deepEqual(rest, {
+    kind: 'live', config: w.config, readAt: '2026-12-23T10:00:00.000Z', dryRun: false,
+    can: { targets: [], unblock: false, orderAcrossTargets: false, rollbackWhileRunning: true }, runs: [],
+    releases: {
+      catalog: [
+        release(three, { title: 'Show delivery time', by: 'ida', at: at(catalogUp), tested: 'healthy', changes: [{ commit: three, title: 'Show delivery time', by: 'ida', migration: null }] }),
+        release(one, { title: 'Start the shop', by: 'lena', at: at(start), tested: 'healthy' })],
+      checkout: [
+        release(two, { title: 'Refunds by order line', by: 'tom', at: at(checkoutUp), tested: 'healthy', migration: true, changes: [{ commit: two, title: 'Refunds by order line', by: 'tom', migration: true }] }),
+        release(one, { title: 'Start the shop', by: 'lena', at: at(start), tested: 'healthy' })],
+      mailer: [label('0.4.0', { at: at(start) }), label('1.10', { at: null })],
+      reports: [release(gone, { commit: null, title: '', by: '', at: at(start), tested: 'unknown' })],
+      search: [], payments: [], website: [],
+    },
+    apps: {
+      catalog: { test: { version: three, health: 'healthy', at: at(catalogUp) }, prod: { version: one, health: 'healthy', at: at(start) } },
+      checkout: { test: { version: two, health: 'healthy', at: at(checkoutUp) }, prod: { version: null, wanted: two, health: 'unknown', at: at(shipped) } },
+      mailer: { test: { version: '0.4.0', health: 'unknown', at: at(start) }, prod: { version: '1.10', health: 'unknown', at: at(start) } },
+      reports: { prod: { version: gone, health: 'unknown', at: at(start) } },
+      search: {}, payments: {}, website: {},
+    },
+    deployments: [
+      deployed('checkout', shipped, { from: one, to: two, by: 'oskar', mode: 'deploy', status: 'failed' }),
+      deployed('catalog', start, { to: one }), deployed('checkout', start, { to: one }),
+      deployed('mailer', start, { to: '1.10', status: 'unknown' }), deployed('reports', start, { to: gone, status: 'unknown' }),
+    ],
+    blocked: { [`checkout@${two}`]: 'Refunds are paid twice' },
+  });
+  assert.deepEqual(found.map((g) => `${g.app} ${g.env} ${g.what}`).sort(), [
+    'catalog null migrations', 'mailer null changes', 'mailer null migrations', 'mailer prod result', 'mailer test result',
+    'payments prod version', 'payments test version', 'reports null changes', 'reports null newest', 'reports prod result',
+    'search prod version', 'search test version', 'website prod version', 'website test version',
+  ]);
+  const text = (app: string) => found.find((g) => g.app === app && g.what === 'version')!.text;
+  assert.match(text('payments'), /no branch gone in harbor-shop\/infra/);
+  assert.match(text('website'), /harbor-shop\/secret/);
+});
+
+test('the rules on this snapshot: without a result on test nothing is ready, and nothing can be started yet', async () => {
+  const w = harborShop();
+  const s = await read(w);
+  const kinds = (can: Snapshot['can']) => Object.fromEntries(w.config.apps.map((a) => [a.id, appStatus(w.config, a, { ...s, can }).kind]));
+  const rest = { checkout: 'failed', reports: 'newest-unknown', search: 'unknown', payments: 'unknown', website: 'unknown' };
+  assert.deepEqual(kinds(s.can), { ...rest, catalog: 'by-hand', mailer: 'by-hand' });
+  assert.deepEqual(kinds({ ...s.can, targets: ['pin'] }), { ...rest, catalog: 'ready', mailer: 'unconfirmed' });
+  const checkout = w.config.apps[1]!;
+  const able = { ...s, can: { targets: ['pin' as const] } };
+  assert.deepEqual(earlierVersions(w.config, checkout, able), [w.commits.one]);
+  assert.equal(releaseAction(w.config, checkout, able, w.commits.two).why, 'blocked');
+});
