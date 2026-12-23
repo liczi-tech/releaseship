@@ -15,20 +15,23 @@ number and says what it replaced. How things work is in [design.md](design.md); 
    how people meet the project, and how the board is tested. *Rejected:* a separate, simpler demo.
 4. **One seam between the board and its data.** The board talks to a source: simulated or live
    (`src/contract.ts`). So both sides can be built and tested apart. *Rejected:* `if (demo)` in the components.
-5. **The live board is one small server, and people sign in to it with a GitHub App.** The board can then do only
-   what both the person and the App may do, and GitHub names the person. The same code runs in two ways: hosted for
-   everybody with one public App, or on your own computer or server with an App of your own. The page never gets the
-   token, and after 8 hours people sign in again. Replaces "a small local Node server with the login of the GitHub
-   CLI", which can do everything the person can. *Rejected:* a token pasted into the page; an OAuth App, whose
-   `repo` scope can write to every repository the person can write to; the device flow, which can be used for
-   phishing; refresh tokens, which live for 6 months; only one of the two ways, because a team without an
-   administrator will not register an App, and a careful one will not let a third party near its production.
-6. **The server is locked down**, because it can start production deployments: only its own address (127.0.0.1 on
-   your computer, one `https` name when hosted), writes only with the right `Origin` and a JSON body, a strict
-   Content-Security-Policy, a short list of routes. *Rejected:* a general proxy to GitHub.
-7. **The workflow decides, the board only asks.** The server checks early to give a quick answer, but nothing is
-   safe only because the board refused it. State lives in Git and GitHub. *Rejected:* a database, or rules that
-   exist only in the board.
+5. **The live board is a static page, and the browser talks to GitHub itself**, with the token of the person who
+   signed in with a GitHub App. So the board can do only what both the person and the App may do, GitHub names the
+   person, and the data of customers never passes through a server of ours. There are no sessions, no sealed
+   cookies, no caches between people and nothing to store. After 8 hours people sign in again. **The price:** the
+   token is in the page, where a bad script could take it (33). Replaces "one small server that keeps the token",
+   decided on 23 December 2026 and stopped the same day. *Rejected:* a token pasted into the page; an OAuth App,
+   whose `repo` scope can write to every repository the person can write to; the device flow, which can be used for
+   phishing; refresh tokens, which live for 6 months.
+6. **One very small function, only for what needs the client secret:** exchange the code for a token, end the token,
+   and name the public id of the App. GitHub asks for the secret also with PKCE, and does not answer a page from
+   another site there. It stores nothing, logs nothing and never sees a repository. **Nothing else may move into
+   it.** Replaces "the server is locked down". *Rejected:* a general proxy to GitHub; the secret inside the page;
+   ending a token through GitHub's [address for leaked ones](https://docs.github.com/en/rest/credentials/revoke),
+   which needs no secret but sends the person a warning and does not say whether it worked.
+7. **The workflow decides, the board only asks.** The page checks early to give a quick answer, but nothing is safe
+   only because the board refused it: the checks run in the browser of the person. State lives in Git and GitHub.
+   *Rejected:* a database, or rules that exist only in the board.
 8. **Unknown is shown as unknown.** On production a wrong "healthy" costs more than an honest gap.
    *Rejected:* filling gaps with the likely answer.
 9. **An app can be shown without being releasable**, with `"target": null`. Most real apps still go out another
@@ -45,8 +48,10 @@ number and says what it replaced. How things work is in [design.md](design.md); 
 
 These stand unless the owner changes them. Each names the task that builds it.
 
-13. **The server runs as TypeScript without a build step** (01). Node 22.18 and newer strips types by itself, so
-    page, server and tests share `src/model.ts`. *Rejected:* a second build for the server.
+13. **One command for a developer, and one way to run a board** (06). `npm start` serves the built page with its
+    real headers and the same function, for tests and development. A board that people use runs on Cloudflare Pages.
+    Replaces "the server runs as TypeScript without a build step"; the scripts and tests still do. *Rejected:*
+    keeping the local server as a second product.
 14. **Three runtime dependencies: `react`, `react-dom`, `yaml`** (01, 03). The list of blocked versions is written
     by a YAML library that folds and quotes text, so a home-made reader would miss a block. Tests use Node's own
     runner, and Playwright for the browser. *Rejected:* a web framework, a GitHub client library, a second test
@@ -66,52 +71,73 @@ These stand unless the owner changes them. Each names the task that builds it.
     migration. Without it the board says that migrations are not checked. *Rejected:* patterns such as
     `**/db/migration/**`, because GitHub's history takes a path and not a pattern.
 20. **The request says what the person saw** (04): each item carries the version Git asked for. If that changed
-    since, the server refuses. *Rejected:* checking only the new version.
+    since, the board refuses. *Rejected:* checking only the new version.
 21. **A start is never repeated automatically** (04). If the answer is lost, the board says that it may have
     started and links to the workflow. *Rejected:* a retry, which could deploy twice.
 22. **A rollback may start while a deployment is running** (04), because a hanging release is when it is needed.
     The demo keeps its simpler behaviour. *Rejected:* waiting for the first run to end.
-23. **`--dry-run` for the whole server** (04). The first contact with a real workflow changes nothing, and the
-    board says so on every page. *Rejected:* a switch in the page, which can be in the wrong position.
+23. **A trial is written in the file of the board** (04): `"dryRun": true`. The first contact with a real workflow
+    changes nothing, everybody sees the same, and the board says so on every page. Replaces `--dry-run` for the
+    server, which is gone. *Rejected:* a switch in the page, which can be in the wrong position.
 
-## Decided with the sign-in
+## Decided with the sign-in and the static page
 
-Accepted by the owner on 23 December 2026.
+Decided by the owner on 23 December 2026: the static page on Cloudflare Pages (5, 28), 29, 30, 31 and 32. The rest
+follows from them and stands unless the owner changes it.
 
-24. **`--login gh` stays, for reading only** (06). It costs one small function, because task 03 built it, and it shows
-    real data before an App exists. It has no sign-in of its own, so any program on the computer could use it to
-    release. *Rejected:* removing it; falling back to it without being asked.
-25. **Each sign-in has its own session and its own data** (06). The browser holds a cookie that the page cannot
-    read. Every cache belongs to one session and one board. *Rejected:* one cache for all, even for answers that are
-    the same for everybody: who may see them is not.
-26. **A hosted board finds its configuration in the customer's repository** (07): `.github/releaseship.json` on the
-    default branch. It may start only a workflow of that same repository, and read only repositories of the same
-    owner. So whoever can change the file can usually change the workflow too. *Rejected:* keeping configurations
-    ourselves, which needs a database; a file that may point anywhere, which could start somebody else's workflow
-    with your rights.
+24. **No login of the GitHub CLI** (06). It needs a program on the person's computer, and a static page has none.
+    Replaces "`--login gh` stays, for reading only". *Rejected:* keeping a server only for it.
+25. **Withdrawn:** "each sign-in has its own session and its own data" on the server. There is no server that two
+    people share. What a browser may keep is decision 35.
+26. **A board is a file in the customer's repository** (06): `.github/releaseship.json` on the default branch,
+    opened with `/?board=owner/name`. It may start only a workflow of that same repository, and read only
+    repositories of the same owner, because anybody can send somebody a link to a board. So whoever can change the
+    file can usually change the workflow too. Now also in the first version: there is no other place for a
+    configuration. *Rejected:* keeping configurations ourselves, which needs a database; a file on the person's
+    computer; a file that may point anywhere, which could start somebody else's workflow with your rights.
 27. **Nobody keeps the private key of the App people sign in with** (06, 07). It would open every installation
     without any person signing in, and the board does not need it. The price: we cannot see requests that wait for
     an owner, and cannot suspend one customer. *Rejected:* a key in a vault "just in case".
-28. **The hosted board is a Cloudflare Worker without a database** (07). Sessions are sealed in the person's cookie.
-    Only a lock and the runs of the last 24 hours are stored, one small object per target repository, without
-    persons. *Rejected:* one Node server for everybody, which needs less code, but is a machine to patch that holds
-    all tokens, and every restart signs everybody out. It stays possible, and it is how you run your own.
-29. **The hosted board opens only after it passed a security test** (07). Until then strangers cannot reach it.
+28. **Hosted on Cloudflare Pages, the same build for everybody** (06). The owner chose Pages. Cloudflare recommends
+    Workers for new projects, and the function would run there too, so moving stays possible. Somebody else runs the
+    same build with an App of their own and three settings ([hosting](hosting.md)). Replaces "a Cloudflare Worker
+    with sealed cookies and one stored object per repository". *Rejected:* a build per customer.
+29. **The public board opens only after it passed a security test** (07). Until then strangers cannot reach it.
     Because the test comes before the launch, the App may start with releasing. Nobody who built the board may do
     the test, and after a failed one the board stays closed until the same person has tried again. What it covers:
-    [07](tasks/07-hosted.md#the-security-test). *Rejected:* opening early with reading only, because a board that
-    only reads still passes on the private code of every customer.
+    [07](tasks/07-hosted.md#the-security-test). *Rejected:* opening early with reading only, because a page that
+    only reads still holds a token for the private code of every customer.
 30. **The public App belongs to `liczi-tech`** (07), and the board, the App and the sign-in page name Liczi Tech and
     link to it, never in the way of a release. ReleaseShip is meant to show what Liczi Tech can do. **The price:**
     the organization also has other people, repositories and Apps. Whoever takes over one owner's account there can
-    make a new private key and reach every customer, and can change the code and the App at once. **What reduces
+    make a new private key and reach every customer, and can change the page and the App at once. **What reduces
     it:** few owners, passkeys or security keys, nobody else as App manager, no private key kept. *Rejected:* an
     organization only for the App, which is easier to guard but hides who is behind it.
-31. **Trials use an App of their own, `releaseship-dev`** (06, 07). It is public, because it is installed in
-    organizations that do not own it. Its secret lies on a developer's computer, so it never becomes the App of the
-    hosted board. *Rejected:* one App for both, whose secret would have been in too many places on the day it opens.
-
+31. **One App, `releaseship`, for the trials and for the public board** (06, 07). It is the App that was registered
+    as `releaseship-dev`; the owner renames it. It is public, because it is installed in organizations that do not
+    own it. **Its client secret is replaced, and the callback for 127.0.0.1 removed, when the page goes to
+    Cloudflare (step E),** because the secret of today was on a laptop, and a customer uses the App from the trial
+    on. Replaces "trials use an App of their own". The price: a customer of the trial and the public share one App,
+    so a mistake in its settings meets both. *Rejected:* two Apps, where the customer of the trial would have to
+    install a second one on the day the board opens.
 32. **The release workflow and the Argo CD settings are published as a template** (08), after step C and before the
     hosted board opens, with every real name removed. Without it each customer builds the hardest part alone, and
     most will probably stop there. The price is one more thing to keep working for strangers. *Rejected:* only
     describing them in [requirements.md](requirements.md).
+33. **The token is kept in `sessionStorage`** (06): one tab, until it is closed, at most 8 hours. A bad script in
+    the page gets the token in either place, so memory would not stop it. But with memory every reload means a new
+    sign-in, just when somebody is in a hurry, and leaves one more token alive that nobody can end. **The price:**
+    the browser may write it to the disk. What holds against a bad script is not where the token lies but that none
+    gets in: [SECURITY.md](../SECURITY.md#the-token-is-in-the-page). The policy of the page therefore allows
+    `https://api.github.com` and nothing else, and refuses HTML made from text. *Rejected:* `localStorage`, which
+    every tab shares and which stays; a cookie, which GitHub would never see.
+34. **Two people at the same moment are the workflow's job** (04). Nobody else has a common memory: only Git knows
+    what production should run. The page reads everything again right before a start, which usually leaves about a
+    second. The workflow refuses when production changed since the start. One narrow case remains
+    ([design](design.md#two-people-at-the-same-moment)). No `concurrency` group: GitHub
+    [cancels a waiting run](https://docs.github.com/en/actions/how-tos/write-workflows/choose-when-workflows-run/control-workflow-concurrency)
+    when the next one comes, and with a longer queue a rollback would wait behind the release it should undo.
+    *Rejected:* a lock of our own, which needs a server.
+35. **What was read stays in memory** (06, 09), for one person, one board and one tab. A reload reads again, so the
+    first read has to be cheap: a goal of 40 to 250 requests instead of 1,076 (09). *Rejected:* keeping the answers
+    in the browser's storage, which would leave the commits of customers on the disk of every computer.

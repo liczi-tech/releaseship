@@ -1,6 +1,17 @@
 # Configuration
 
-One JSON file. Add `"$schema"` and your editor checks it while you type:
+One JSON file, **`.github/releaseship.json` on the default branch of the repository with the release workflow**. One
+file is one board, and its address is `https://<address>/?board=owner/name`. The page reads it from there from
+[task 06](tasks/06-static-page.md) on; until then the local server gets a file with `--config`.
+
+Because anybody can send a link to a board, the file has two limits:
+
+- a `target` can only name a workflow in the same repository;
+- all other repositories belong to the same owner.
+
+Everybody who can read the repository can read the file. Do not put secrets into it.
+
+Add `"$schema"` and your editor checks it while you type:
 [schema/releaseship.schema.json](../schema/releaseship.schema.json). The format may change until 1.0.
 
 ## Top level

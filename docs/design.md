@@ -5,14 +5,15 @@ demo.
 
 ## Parts
 
-- **A static page** draws the board.
-- **One function** beside it signs people in with GitHub, keeps their token out of the page, and
-  allows a short list of reads and one write.
-- **GitHub** keeps versions, releases and results.
+- **A static page** draws the board. In the browser it reads GitHub and starts the workflow, with the token of the
+  person.
+- **One very small function** beside it does what needs the App's client secret: exchange a code for a token, and
+  end the token. It stores nothing and never sees a repository.
+- **GitHub** keeps versions, releases and results, and the file that describes the board.
 - **Argo CD** deploys. It pulls from Git, so neither the page nor CI needs cluster access.
 
-It runs first on your own computer. The hosted board will be a Cloudflare Worker with the static page beside it
-([task 07](tasks/07-hosted.md)). The function stays small enough to move elsewhere.
+Page and function are one project on Cloudflare Pages ([hosting](hosting.md)). Everybody runs the same build: Liczi
+Tech for the public, and whoever wants to with an App of their own.
 
 ## Versions and changelogs
 
@@ -21,7 +22,7 @@ Both come from GitHub, with no database:
 - **Earlier versions** are the commits that changed the app's version file, and the image tag in each.
 - **A changelog** is the comparison of two versions. In a monorepo it is cut down to the commits that
   touch the app's `paths`: the comparison itself does not say which commit changed which file, so the
-  function also lists the commits per path and keeps those in both. It does that from each release's own commit:
+  page also lists the commits per path and keeps those in both. It does that from each release's own commit:
   after a merge, Git can leave out of a path's history a commit that an older release has.
 - **When a change reached test** comes from the same place: the commits that changed the version file of the
   test environment.
@@ -34,33 +35,67 @@ otherwise the page says the changes are unknown instead of showing none.
 
 ## Signing in
 
-People sign in with a GitHub App, and the board works with **their** token
-([user access token](https://docs.github.com/en/apps/creating-github-apps/authenticating-with-a-github-app/authenticating-with-a-github-app-on-behalf-of-a-user)):
+People sign in with a GitHub App, and the board works with **their** token ([user access token](https://docs.github.com/en/apps/creating-github-apps/authenticating-with-a-github-app/authenticating-with-a-github-app-on-behalf-of-a-user)):
 
-- The token can do only what both the person and the App may do. Someone without write access to the
-  infrastructure repository cannot ship, and the board needs no user list of its own.
+- The token can do only what both the person and the App may do. Someone without write access to the infrastructure
+  repository cannot ship, and the board needs no user list of its own.
 - GitHub shows the person, not a bot, as the one who started the workflow.
 - On a private repository without the App the token sees nothing. Public ones it can always read.
-- The browser goes to GitHub and comes back with a code. The server exchanges it, with PKCE, `state` and the App's
-  client secret. The board uses no private key.
-- After 8 hours the person signs in again. Refresh tokens are left out: they live for 6 months, and each works once,
-  so two requests at the same time could sign the person out.
 
-| | With your own App | Hosted, later |
+```mermaid
+sequenceDiagram
+    autonumber
+    participant P as Page
+    participant F as Function
+    participant G as GitHub
+    P->>P: make state and verifier, keep them in this tab
+    P->>G: go there with state and the hash of the verifier
+    G->>P: back to the page, with a code and the state
+    P->>P: clean the address, compare the state
+    P->>F: code and verifier
+    F->>G: code, verifier and client secret
+    G->>F: token and refresh token
+    F->>P: only the token, and how long it lives
+    P->>G: read, and start workflows
+```
+
+- **The page makes the verifier,** and it never leaves the page except to our function. A code that is stolen from
+  this sign-in is worth nothing without it. A link that somebody else made is
+  [another matter](../SECURITY.md#the-function).
+- **The code is in the address for a moment.** The page removes it before it does anything else. It works once, for
+  10 minutes at most.
+- **The function is needed** because GitHub asks for the client secret also with PKCE, and its address for tokens
+  does not answer a page from another site. For reading and starting, GitHub
+  [allows every site](https://docs.github.com/en/rest/using-the-rest-api/using-cors-and-jsonp-to-make-cross-origin-requests).
+- After 8 hours the person signs in again. The refresh token, which lives for 6 months, is dropped in the function.
+- **One tab, one sign-in.** The token is in `sessionStorage`. A reload keeps it, a new tab asks again.
+
+What this costs, compared with a server that keeps the token, is in
+[SECURITY.md](../SECURITY.md#the-token-is-in-the-page). The IETF describes the pattern as a
+[token-mediating backend](https://datatracker.ietf.org/doc/html/draft-ietf-oauth-browser-based-apps#section-6.2),
+and says as we do that it protects less than a server in between. The exact steps are in
+[task 06](tasks/06-static-page.md#the-sign-in).
+
+## Requests, reloads and several tabs
+
+GitHub counts [REST requests](https://docs.github.com/en/rest/using-the-rest-api/rate-limits-for-the-rest-api) and
+[GraphQL points](https://docs.github.com/en/graphql/overview/rate-limits-and-query-limits-for-the-graphql-api)
+apart, 5,000 an hour each, **per person** and together with `gh` and every other App they use. For 30 apps of 30
+versions in one repository, measured on a fake GitHub:
+
+| | Today | After [09](tasks/09-fewer-requests.md) (calculated) |
 | --- | --- | --- |
-| Token | in the memory of the server; a restart signs everybody out | sealed in the cookie, so there is no database |
-| Cookie | a random key, `HttpOnly` | the sealed session, `HttpOnly` and `Secure` |
-| Client secret | a file only you can read | the secret store of the host |
-| App | yours, usually private | one, public, of Liczi Tech. An owner chooses the repositories |
-| Configuration | a file you give to the server | `.github/releaseship.json` in the repository with the workflow |
+| First read, and every reload | 870 REST and 206 GraphQL | 25 to 200 GraphQL |
+| So in one hour | 5 reloads | 25 or more |
+| Looking at it, per visible tab | 8 a minute, about 500 an hour | the same |
+| While a release runs, per tab | 2 to 3 REST every 10 seconds, about 1,000 an hour | the same |
 
-A page alone cannot do this: GitHub's token endpoint needs the client secret and does not answer browsers from other
-sites.
-
-`--login gh` reads with the login of the GitHub CLI instead. It cannot start anything.
-
-An access proxy such as Cloudflare Access can stand in front as a second lock. It does not replace this sign-in: it
-says who the visitor is, but gives no token that can start a workflow.
+- **Several tabs** each read for themselves, and a hidden one reads nothing. Five visible ones are fine while nobody
+  releases. During a release each of them also uses about 1,000 REST requests an hour, so five would reach the
+  limit.
+- **What is kept in the browser:** the sign-in until the tab is closed, the choice of light or dark, and nothing
+  else. What was read is in memory only. An answer that never changes is asked for once per tab.
+- Below 1,000 left the board reads every 5 minutes. A start is still possible: it needs about 10.
 
 ## Approved together, deployed apart
 
@@ -95,6 +130,30 @@ Deploying starts a workflow that writes one version into one file, the app's pro
 Argo CD syncs that app. The mode follows from the order of releases, as in
 [Octopus Deploy](https://octopus.com/docs/deployments/patterns/rollbacks): newer is a deployment, older a
 rollback, the same version a redeployment.
+
+### Two people at the same moment
+
+There is no server that both have in common. What they share is Git, and only the workflow writes there. So the page
+makes a clash unlikely, and the workflow refuses it, except in one narrow case.
+
+**Right before a start the page reads again:** the file of the board, the versions and results, the blocked
+versions, and the last runs of the workflow. It refuses if production changed since the person looked, if the app is
+in a run, or if a run just started whose list is not known yet. Between that read and the start is usually about a
+second, and more when GitHub is slow to answer: the page waits up to 20.
+
+**The workflow** remembers which commit was the newest at the start (`GITHUB_SHA`) and refuses when production's
+file is another one by the time it writes, at every attempt to push
+([requirements](requirements.md#2-the-workflow)).
+
+| Two starts | What happens |
+| --- | --- |
+| both before the first one wrote | one writes. For the other, production changed since its start: refused, whatever version it had |
+| the same version, the second after the first one wrote | the version is already there. The run reports the result and writes nothing |
+| **another version, the second after the first one wrote** | **both go out, and the later one stays.** Only possible if the first wrote between the read and the start of the second. Git shows both, with names |
+| a rollback while a release runs | allowed on purpose (decision 22) |
+
+A `concurrency` group does not help (decision 34). The third line closes only if the board also sends which version
+the person saw and the workflow compares it. That is one more input in every workflow, and a question for the owner.
 
 ## What we took from Octopus Deploy
 
@@ -136,6 +195,7 @@ and read badly. The matrix answers "what runs where" faster.
 
 ## Open questions
 
+- **What the person saw, as an input of the workflow** ([why](#two-people-at-the-same-moment)).
 - **Version numbers.** The board needs a Git tag per release for "2.8.1". Without one it shows the commit.
 - **Sync status on the board.** Results arrive as commit statuses. Drift does not yet, because Git alone cannot
   tell that a cluster differs from it.

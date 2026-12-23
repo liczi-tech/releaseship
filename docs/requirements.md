@@ -41,12 +41,23 @@ The board starts it with `workflow_dispatch` and these inputs. The names are the
 How it should behave:
 
 - **Choose versions once, at the click** (the commit in `GITHUB_SHA`). A slow queue or a re-run must not pick a
-  newer one. If production changed since the click, refuse.
+  newer one. If production changed since the click, refuse. Look again at every attempt to push: this is the only
+  thing that stops two people who start at the same moment.
+- **Put the list into the name of the run:** `run-name: "Release ${{ inputs.several || inputs.app }}"`. Then the board
+  knows at once what a release contains that somebody else started. Without it, it waits for the names of the jobs.
+- **Treat every input as hostile.** Whoever may start the workflow can put anything into it, also without the board.
+  Pass inputs to a script through `env:`, never as `${{ }}` inside `run:`, because GitHub pastes the text into the
+  script
+  ([why](https://docs.github.com/en/actions/reference/security/secure-use#good-practices-for-mitigating-script-injection-attacks)).
+  Then check the form of each. This job may push to the branch that production follows.
 - **Check the whole list before writing anything.** A typo in the third app must not appear after two went out.
 - **One job per app.** Each has its own line and result, an order is `max-parallel: 1` with `fail-fast`, and
   "Re-run failed jobs" goes on where the list stopped. A GitHub App token lives one hour, which a long list in
   one job can outlast.
-- **No concurrency group per app.** A rollback would queue behind the release it should undo.
+- **No `concurrency` group.** By default GitHub
+  [cancels a waiting run](https://docs.github.com/en/actions/how-tos/write-workflows/choose-when-workflows-run/control-workflow-concurrency)
+  when the next one comes, so an approved release would vanish. With `queue: max` a rollback would queue behind the
+  release it should undo.
 - **Push again when `main` has moved.** Every test deployment is a commit, so it moves all day.
 - **"Already there" is not success.** Look up the result of the commit that asked for this version. If it
   failed, write a new commit into the app's folder: Argo CD tries a failed revision only once.

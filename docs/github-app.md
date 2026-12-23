@@ -144,8 +144,8 @@ suspend the installation if you have to stop them at once.
 
 ## The App people sign in with
 
-For running the board with an App of your own. The board uses it from task 06 on. Everybody who starts the board on
-their computer needs the file from step 1.
+For running [the page](hosting.md) with an App of your own. Who uses the public board of Liczi Tech only
+[installs](#3-install-it) its App, `releaseship`.
 
 ### 1. Register it
 
@@ -154,23 +154,22 @@ As an owner of the organization, in bash, in a **new** terminal, because the nam
 ```bash
 ORG=harbor-shop
 APP=harbor-shop-releases                # unique on all of GitHub, 34 characters at most
+ADDRESS=https://releases.harbor.example # where the page will be, without a slash at the end
 PUBLIC=false                            # true: it is installed in another organization too, see above
-FILE=~/.config/releaseship/app.json     # where the board looks for it
 
-mkdir -p "$(dirname "$FILE")" && chmod 700 "$(dirname "$FILE")"
 STATE=$(openssl rand -hex 16)
-jq -nr --arg org "$ORG" --arg app "$APP" --arg state "$STATE" --argjson public "$PUBLIC" '
+jq -nr --arg org "$ORG" --arg app "$APP" --arg state "$STATE" --arg address "$ADDRESS" --argjson public "$PUBLIC" '
   { name: $app,
     url: "https://github.com/\($org)",
     redirect_url: "http://127.0.0.1:8799/created",
-    callback_urls: ["http://127.0.0.1:8791/api/login/callback"],
+    callback_urls: ["\($address)/"],
     request_oauth_on_install: false,
     public: $public,
     default_permissions: { contents: "read", statuses: "read", checks: "read", actions: "write" },
     default_events: [] } | tojson | @html
   "<form method=\"post\" action=\"https://github.com/organizations/\($org)/settings/apps/new?state=\($state)\"><input type=\"hidden\" name=\"manifest\" value=\"\(.)\"><button>Register \($app)</button></form>"
-' > "$FILE.html"
-open "$FILE.html"                       # Linux: xdg-open
+' > register.html
+open register.html                      # Linux: xdg-open
 ```
 
 Press the button, then **Create GitHub App**. As with the first App, the browser ends on an address that does not
@@ -182,10 +181,14 @@ read -r -p "Paste the whole address: " URL
 CODE=$(sed -E 's/.*[?&]code=([A-Za-z0-9]+).*/\1/' <<<"$URL")
 
 ANSWER=$(gh api -X POST "app-manifests/$CODE/conversions")
-(umask 077; printf '%s' "$ANSWER" | jq '{client_id, client_secret}' > "$FILE") && chmod 600 "$FILE"
-printf '%s' "$ANSWER" | jq '{slug, permissions, events}'
-unset ANSWER CODE URL; rm "$FILE.html"
+printf '%s' "$ANSWER" | jq '{slug, client_id, permissions, events}'
+printf '%s' "$ANSWER" | jq -j .client_secret | pbcopy    # Linux: xclip -selection clipboard
+unset ANSWER CODE URL; rm register.html
 ```
+
+The client secret is now in your clipboard and nowhere else. Put it into Cloudflare at once
+([hosting](hosting.md#2-the-project)), together with `slug` and `client_id`, then copy something else. If it got
+lost, make another one on the App's page.
 
 GitHub also makes a private key and sends it here once. The board does not need it, so these commands throw it away.
 Nobody has it then. It stays in the list on GitHub, because an App's only key cannot be deleted.
@@ -201,17 +204,24 @@ Nobody has it then. It stays in the list on GitHub, because an App's only key ca
 A permission counts for every repository the App is installed on. Reading would be enough for the code repositories,
 but GitHub cannot set that per repository.
 
-### 2. Check three settings
+### 2. Check the settings
 
 ```bash
 open "https://github.com/organizations/$ORG/settings/apps/$APP"
 ```
 
 - **Enable Device Flow** is off.
-- The callback URL is the one above, and its wildcard matching is off.
+- The callback URL is the address of the page and nothing else, with the slash at the end, and its wildcard matching
+  is off. GitHub
+  [warns](https://docs.github.com/en/apps/creating-github-apps/registering-a-github-app/about-the-user-authorization-callback-url#wildcard-matching-for-callback-urls)
+  that it could send codes to other addresses.
 - Under **Optional features**, tokens of users expire. Apps registered from 5 January 2027 on always do this.
+- A private App has no
+  [workload federation policy](https://docs.github.com/en/apps/maintaining-github-apps/modifying-a-github-app-registration#allowing-trusted-sources-to-authenticate-with-oidc).
+  With one, a workflow could act as the App without a key. Public Apps cannot have any.
 
-If you start the board with another `--port`, add its address as a second callback URL. The port must match.
+A developer who wants to try the page on their own computer with the real GitHub registers an App of their own with
+the callback `http://127.0.0.1:8791/`. Never add that address to an App that others use.
 
 ### 3. Install it
 
@@ -227,14 +237,13 @@ the code of your apps. A private repository that is missing here shows up as a g
 
 ### 4. Sign in
 
-Start the board and press **Sign in with GitHub**. The name in the header is the one GitHub will write on every
-release.
+Open the page and press **Sign in with GitHub**. The name it shows is the one GitHub will write on every release.
 
 - **Single sign-on (SAML):** first open `https://github.com/orgs/<organization>/sso`, then sign in to the board. Do
   this every time your single sign-on has run out. If something is still missing, revoke the App under **Settings →
   Applications → Authorized GitHub Apps** and sign in once more.
 - **Who can sign in** depends on whether the App is [private or public](#private-or-public).
-- **Colleagues** need the file. Send it through your password manager, never through a chat or a ticket.
+- **Colleagues** only need the address of the page, and access to the repositories on GitHub.
 
-**If the client secret leaks,** make a new one on the settings page, put it into the file, and delete the old one.
-What somebody could do with it is in [SECURITY.md](../SECURITY.md).
+**If the client secret leaks,** [replace it](hosting.md#replace-the-client-secret). What somebody could do with it
+is in [SECURITY.md](../SECURITY.md#the-client-secret).

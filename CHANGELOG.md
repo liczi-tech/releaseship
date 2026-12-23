@@ -12,7 +12,9 @@ Format: [Keep a Changelog](https://keepachangelog.com/).
 - Light and dark theme.
 - Rollback of one app to a version that ran on production, with a block on the bad release.
 - How to set up the two GitHub Apps, one for results and one for signing in, mostly from a terminal: `docs/github-app.md`.
-- The plan, the decisions behind it and a brief per task: `docs/plan.md`. Now with the sign-in and one hosted board.
+- The plan, the decisions behind it and a brief per task: `docs/plan.md`. Now with the sign-in and a public board.
+- The plan changed: the board becomes a static page on Cloudflare Pages that talks to GitHub itself, with one small
+  function for the sign-in. How to host it: `docs/hosting.md`.
 - Under every list, how to do the same by hand in GitHub.
 - What a pipeline needs, from building and trying one: `docs/requirements.md`.
 - Configuration format, JSON Schema and two examples.
