@@ -14,7 +14,7 @@ const HEADERS = {
 };
 
 const answer = (status: number, body: object, more = {}) => Response.json(body, { status, headers: { ...HEADERS, ...more } });
-/** One word, and never a text of GitHub or of an error: it could quote the request. */
+/** One word, and never a text of GitHub or of an error: it could quote the request. Never status 502 or 504: Cloudflare replaces their body. */
 const refuse = (status: number, error: string, more = {}) => answer(status, { error }, more);
 const isObject = (v: unknown): v is Record<string, unknown> => v !== null && typeof v === 'object' && !Array.isArray(v);
 
@@ -69,10 +69,10 @@ export function createExchange({ clientId, clientSecret, slug, fetch }: Settings
     if (typeof token === 'string') {
       if (token.startsWith('ghu_') && typeof seconds === 'number' && seconds > 0) return answer(200, { token, seconds });
       await end(token); // it would never end by itself
-      return refuse(502, 'failed');
+      return refuse(503, 'failed');
     }
-    if (error === 'incorrect_client_credentials' || found?.status === 404) return refuse(502, 'app');
-    return refuse(502, found?.status === 403 || found?.status === 429 ? 'busy' : 'failed');
+    if (error === 'incorrect_client_credentials' || found?.status === 404) return refuse(503, 'app');
+    return refuse(503, found?.status === 403 || found?.status === 429 ? 'busy' : 'failed');
   }
 
   return async (request) => {
