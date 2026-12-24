@@ -84,5 +84,27 @@ export function harborShop() {
     service('payments', { target: null, versions: versions('payments', { branch: 'gone' }) }), // no such branch
     service('website', { target: null, versions: versions('website', { repo: 'harbor-shop/secret' }) }), // no access
   ];
-  return { github, infra, shop, config: board(apps, { branch: 'trial' }), commits: { one, two, three, gone, start, checkoutUp, catalogUp, shipped } };
+  const config = board(apps, { branch: 'trial' });
+  github.serve(config);
+  return { github, infra, shop, config, commits: { one, two, three, gone, start, checkoutUp, catalogUp, shipped } };
+}
+
+/** Three apps that all wait: test runs `next` and is healthy, production runs `now`, and ran `before` earlier. */
+export function readyShop() {
+  const github = new FakeGitHub();
+  const [infra, shop] = [github.repo(INFRA), github.repo(SHOP)];
+  const ids = ['catalog', 'checkout', 'mailer'];
+  const [before, now, next] = ['Before', 'Now', 'Next'].map((message) => shop.commit({ message, files: Object.fromEntries(ids.map((id) => [`services/${id}/a.ts`, message])) })) as [string, string, string];
+  infra.commit({ files: { 'k8s/blocked.yaml': 'blocked: []\n' } });
+  /** Writes a version of some apps into one environment, with its result. */
+  const set = (env: string, version: string, some = ids, state = 'SUCCESS') => {
+    const oid = infra.commit({ files: Object.fromEntries(some.map((id) => [file(env, id), kustomization({ [id]: /^[0-9a-f]{40}$/.test(version) ? `sha-${version}` : version })])) });
+    for (const id of some) infra.status(oid, `argocd/${env}/${id}`, state);
+    return oid;
+  };
+  for (const version of [before, now]) for (const env of ['test', 'prod']) set(env, version);
+  set('test', next);
+  const config = board(ids.map((id) => service(id)));
+  github.serve(config);
+  return { github, infra, shop, config, set, commits: { before, now, next } };
 }

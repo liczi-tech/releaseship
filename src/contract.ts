@@ -21,6 +21,8 @@ export interface App {
 }
 export interface BoardConfig {
   version: 1; title: string; environments: { id: EnvId; name: string }[]; targets: Record<string, Target>; apps: App[];
+  /** A trial: the workflow only shows its plan, and nothing is deployed. */
+  dryRun?: boolean;
 }
 
 // ---- what the board shows
@@ -63,20 +65,30 @@ export interface RunItem {
   /** Which of the three steps, when the source knows it (demo). */
   phase: 0 | 1 | 2 | null;
   url: string | null;
+  /** What the workflow said when it went wrong here, in its own words. */
+  notes?: string[];
 }
 export interface Run {
-  id: string; url: string | null; startedBy: 'board' | 'elsewhere'; at: string; inOrder: boolean; dryRun: boolean;
+  /** `target`: a key in `targets`. Missing: the source does not say (demo). */
+  id: string; target?: string; url: string | null; startedBy: 'board' | 'elsewhere'; at: string; inOrder: boolean; dryRun: boolean;
   status: 'running' | 'done' | 'failed' | 'refused' | 'unknown';
+  /** GitHub has not shown it for more than a minute, so nobody knows whether it began or ended. */
+  missing?: true;
   /** Why the workflow refused, in its own words. Empty: the reason is only in GitHub, so link to `url`. */
   refusal: string[];
+  /** Empty while nobody knows which apps it has. */
   items: RunItem[];
 }
 /** Something the source could not find out. The board shows the text, which begins with the same words for the same `what`; the rules treat it as unknown. */
 export interface Gap {
   app: AppId | null; env: EnvId | null;
-  /** `access`: what the App or the person cannot reach. Its text is a whole sentence, and it has no app. */
-  what: 'version' | 'newest' | 'history' | 'result' | 'changes' | 'migrations' | 'blocks' | 'runs' | 'access';
+  /** `access`: what the App or the person cannot reach. `limit`: the board reads less often. Their text is a whole sentence, and they have no app. */
+  what: 'version' | 'newest' | 'history' | 'result' | 'changes' | 'migrations' | 'blocks' | 'runs' | 'access' | 'limit';
   text: string;
+  /** Of `runs`: the key in `targets` whose workflow it is. */
+  target?: string;
+  /** GitHub did not answer, so nobody knows whether there is something. */
+  unread?: true;
 }
 export interface Abilities {
   /** Kinds of target this source can start. Everything else is shown with the manual step. */
@@ -132,7 +144,8 @@ export interface Source {
   getProblem(): Problem | null;
   subscribe(listener: () => void): () => void;
   refresh(): void;
-  release(request: ReleaseRequest): Promise<Started>;
+  /** `seen`: what was on the screen when the person approved. What changed since then is refused. */
+  release(request: ReleaseRequest, seen: Snapshot): Promise<Started>;
   /** Which board this is, in words: "harbor-shop/infra, branch trial/x". The title is only what its file claims. Missing: there is only one (demo). */
   board?: string;
   /** Null: nobody is signed in. After 8 hours it still says who was, because the old data stays. Missing: there is no sign-in (demo). */

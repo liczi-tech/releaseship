@@ -1,6 +1,8 @@
 // A small GitHub in memory: repositories with commits, branches and statuses, behind the `fetch` that the page and the function use.
 // It runs the page's own GraphQL. A field that does not exist, or a value that is not sent, is an answer that never comes.
+// It also plays the release workflow, step by step, with the rules of docs/requirements.md.
 import { createHash } from 'node:crypto';
+import type { App, BoardConfig } from '../src/contract.ts';
 
 export interface FakeCommit {
   oid: string; at: string; message: string; by: string; login: string | null; parents: string[];
@@ -34,25 +36,37 @@ export class FakeRepo {
     const commit = this.commits.get(oid)!;
     commit.statuses.push({ context, state, createdAt: createdAt ?? iso(Date.parse(commit.at) + 300_000) });
   }
+  /** At most this many commits in one answer, so that a test reaches the end of one with a short history. */
+  page = 100;
+  #contents = new Map<string, string>();
+  /** What a commit has below a path. */
+  #content(oid: string, path: string): string {
+    const key = `${oid} ${path}`;
+    if (!this.#contents.has(key)) this.#contents.set(key, JSON.stringify(Object.entries(this.commits.get(oid)?.files ?? {}).filter(([file]) => inside(path, file)).sort()));
+    return this.#contents.get(key)!;
+  }
   /**
-   * A commit and everything before it, newest first. With a path only what changed it, and as Git does it: where a parent
-   * has the same content, only that parent is followed. So a commit can be missing although it is in the history.
+   * A commit and everything before it, in the order of `git log`: always the newest of those whose child was shown, and of
+   * equal ones the first that was found. With a path only what changed it, and as Git does it: where a parent has the
+   * same content, only that parent is followed. So a commit can be missing although it is in the history.
    */
   log(oid: string, path?: string): FakeCommit[] {
-    const content = (c: FakeCommit | undefined) => JSON.stringify(Object.entries(c?.files ?? {}).filter(([file]) => inside(path!, file)).sort());
-    const seen = new Set<string>();
     const found: FakeCommit[] = [];
-    const todo = [oid];
-    for (let next; (next = todo.pop());) {
-      const commit = this.commits.get(next);
-      if (!commit || seen.has(next)) continue;
-      seen.add(next);
-      const same = path === undefined ? undefined : commit.parents.find((parent) => content(this.commits.get(parent)) === content(commit));
-      if (same) { todo.push(same); continue; }
-      todo.push(...commit.parents);
-      if (path === undefined || commit.parents.length || content(commit) !== '[]') found.push(commit);
+    const seen = new Set([oid]);
+    const todo = [this.commits.get(oid)!];
+    for (let commit; (commit = todo.shift());) {
+      const mine = commit.oid;
+      const same = path === undefined ? undefined : commit.parents.find((parent) => this.#content(parent, path) === this.#content(mine, path));
+      if (!same && (path === undefined || commit.parents.length || this.#content(mine, path) !== '[]')) found.push(commit);
+      for (const parent of same ? [same] : commit.parents) {
+        const next = this.commits.get(parent);
+        if (!next || seen.has(parent)) continue;
+        seen.add(parent);
+        const older = todo.findIndex((c) => c.at < next.at);
+        todo.splice(older < 0 ? todo.length : older, 0, next);
+      }
     }
-    return found.sort((a, b) => b.at.localeCompare(a.at));
+    return found;
   }
 }
 const iso = (time: number) => new Date(time).toISOString().replace('.000Z', 'Z');
@@ -129,21 +143,28 @@ function run(root: Node, main: Selection[]) {
 /** At the end of a file: GitHub says that it gave only a part. */
 export const TOO_LONG = '# and so on\n';
 const blob = (text: string): Node => ({ __typename: 'Blob', text, isTruncated: text.endsWith(TOO_LONG) });
+/** GitHub cuts a long first line, and the rest of it begins the body. */
+function split(message: string): { messageHeadline: string; messageBody: string } {
+  const [first = '', ...rest] = message.split('\n');
+  const body = rest.join('\n').trim();
+  return first.length > 72 ? { messageHeadline: `${first.slice(0, 69)}…`, messageBody: `…${first.slice(69)}\n\n${body}`.trim() } : { messageHeadline: first, messageBody: body };
+}
 function commitNode(repo: FakeRepo, c: FakeCommit): Node {
   return {
-    __typename: 'Commit', oid: c.oid, committedDate: c.at, messageHeadline: c.message.split('\n')[0], messageBody: c.message.split('\n').slice(1).join('\n').trim(),
+    __typename: 'Commit', oid: c.oid, committedDate: c.at, message: c.message, ...split(c.message),
     author: { __typename: 'GitActor', name: c.by, user: c.login && { __typename: 'User', login: c.login } },
-    parents: ({ first }: { first: number }) => ({ __typename: 'Commits', nodes: c.parents.slice(0, first).map((oid) => ({ __typename: 'Commit', oid })) }),
+    parents: ({ first }: { first: number }) => ({ __typename: 'Commits', totalCount: c.parents.length, nodes: c.parents.slice(0, first).map((oid) => ({ __typename: 'Commit', oid })) }),
     status: c.statuses.length === 0 ? null : { __typename: 'Status', contexts: [...Map.groupBy(c.statuses, (s) => s.context).values()].map((s) => ({ __typename: 'StatusContext', ...s.at(-1)! })) },
     file: ({ path }: { path: string }) => {
       if (!(path in c.files)) throw new NotFound(`Could not resolve file for path '${path}'.`);
       return { __typename: 'TreeEntry', object: blob(c.files[path]!) };
     },
-    history: ({ first, after, path }: { first: number; after?: string; path?: string }) => {
-      if (first > 100) throw new Error('GraphQL: at most 100');
+    history: ({ first, after, path }: { first?: number; after?: string; path?: string }) => {
+      if (first! > 100) throw new Error('GraphQL: at most 100');
       const all = repo.log(c.oid, path);
       const from = after ? Number(after) : 0;
-      return { __typename: 'History', nodes: all.slice(from, from + first).map((x) => commitNode(repo, x)), pageInfo: { __typename: 'PageInfo', hasNextPage: all.length > from + first, endCursor: String(from + first) } };
+      const to = from + Math.min(first ?? 0, repo.page);
+      return { __typename: 'History', totalCount: all.length, nodes: all.slice(from, to).map((x) => commitNode(repo, x)), pageInfo: { __typename: 'PageInfo', hasNextPage: all.length > to, endCursor: String(to) } };
     },
   };
 }
@@ -172,7 +193,29 @@ function repositoryNode(repo: FakeRepo): Node {
   };
 }
 
-export interface Person { id: number; login: string; name: string | null; /** Repositories that GitHub does not show them. */ hidden: Set<string> }
+export interface Person { id: number; login: string; name: string | null; /** Repositories that GitHub does not show them. */ hidden: Set<string>; /** May read, and start nothing. */ readOnly?: true }
+
+// ---- the release workflow
+export interface FakeJob {
+  id: number; name: string; status: 'queued' | 'in_progress' | 'completed'; conclusion: string | null; steps: { name: string; status: string; conclusion: string | null; number: number }[];
+  annotations: { annotation_level: string; title: string; message: string; path: string }[];
+  /** What it wrote to production. */
+  wrote?: string;
+}
+export interface FakeRun {
+  id: number; workflow: Workflow; branch: string; /** GITHUB_SHA */ sha: string; actor: Person; at: string; /** Its last change. */ updated: string; title: string; inputs: Record<string, string>;
+  status: 'queued' | 'in_progress' | 'completed'; conclusion: string | null; attempt: number; jobs: FakeJob[]; list: { app: App; to: string }[];
+}
+interface Workflow { repo: string; file: string; blocked: string | undefined; apps: App[]; test: string; prod: string; /** What it takes. A test can take one away. */ inputs: string[] }
+/** The tag of an image, without quotes and without `sha-` before a commit. */
+const tagIn = (text: string | undefined, image: string) => new RegExp(`- name: ${image}\\n  newTag: ["']?([^"'\\n]+)`).exec(text ?? '')?.[1]?.replace(/^sha-(?=[0-9a-f]{40}$)/, '');
+const writeTag = (text: string, image: string, tag: string) => text.replace(new RegExp(`(- name: ${image}\\n  newTag: ).*`), `$1${tag}`);
+/** Two ways to write a version: a commit can be cut to 7 characters, with or without `sha-`. Any other tag has to be the same. */
+const same = (a: string, b: string) => {
+  const [x, y] = [a.replace(/^sha-/, ''), b.replace(/^sha-/, '')];
+  return a === b || (/^[0-9a-f]{7,40}$/.test(x) && /^[0-9a-f]{7,40}$/.test(y) && (x.startsWith(y) || y.startsWith(x)));
+};
+const written = (version: string) => (/^[0-9a-f]{40}$/.test(version) ? `sha-${version}` : version);
 /** The invented App. Everything secret here contains "must_not_leak", so that a test can search for it. */
 export const CLIENT = { id: 'Iv23harborshop', secret: 'secret_must_not_leak' };
 const HOURS_8 = 28_800;
@@ -187,12 +230,28 @@ export class FakeGitHub {
   now: () => number = Date.now;
   /** Tokens that work, by their text. */
   tokens = new Map<string, { person: Person; until: number }>();
+  /** What a person may still ask, for each of the two counters, and when both start again. */
+  left = { core: 5000, graphql: 5000 };
+  resets = Infinity;
   /** Every request, in order: "POST /graphql Versions", "GET /repos/…". */
   seen: string[] = [];
   busiest = 0;
   #open = 0;
   #codes = new Map<string, { person: Person; challenge: string | null; until: number }>();
   #made = 0;
+  workflows: Workflow[] = [];
+  /** Oldest first. */
+  runs: FakeRun[] = [];
+  /** The body of every start that arrived, also of one that was refused. */
+  dispatched: any[] = [];
+  /** Apps whose next deployment fails, as Argo CD reports it. */
+  failing = new Set<string>();
+  /** Jobs whose script breaks: `plan`, or an app after it was written. */
+  breaking = new Set<string>();
+  /** The start arrives, and its answer does not. */
+  losesAnswers = false;
+  /** Old names of repositories. GitHub leads from there to the new one. */
+  renamed: Record<string, string> = {};
   /** Answers instead of GitHub when it returns something. */
   instead: (what: string, body: any) => Response | undefined | Promise<Response | undefined> = () => undefined;
 
@@ -211,6 +270,167 @@ export class FakeGitHub {
     return back(redirect, { code });
   }
 
+  /** The workflows that a board names, for the apps it releases with them. */
+  serve({ targets, apps, environments }: BoardConfig) {
+    const [test, prod] = environments.slice(-2).map((e) => e.id) as [string, string];
+    this.workflows = Object.entries(targets).flatMap(([id, t]) => (t.type === 'pin' ? [{
+      repo: t.repo, file: t.workflow, blocked: t.blocked, test, prod, apps: apps.filter((a) => a.target === id), inputs: ['several', 'in_order', 'seen', 'block', 'app', 'action', 'version', 'dry_run'],
+    }] : []));
+  }
+  /** Starts it as the page or a person in GitHub does. */
+  dispatch(name: string, file: string, body: any, actor: Person): Response {
+    const no = (status: number, message: string) => Response.json({ message, documentation_url: 'https://docs.github.com/rest', status: String(status) }, { status });
+    this.dispatched.push(body);
+    if ((this.installations as any[])[0]?.permissions.actions !== 'write') return no(403, 'Resource not accessible by integration');
+    if (actor.readOnly) return no(403, 'Must have admin rights to Repository.');
+    const workflow = this.workflows.find((w) => w.repo === name && w.file === file);
+    if (!workflow) return no(404, 'Not Found');
+    const { ref, inputs = {}, ...rest } = body;
+    const sha = this.repo(name).branches[ref];
+    if (!sha) return no(422, `No ref found for: ${ref}`);
+    if (Object.keys(rest).length) return no(422, 'Invalid request.');
+    const strange = Object.keys(inputs).filter((i) => !workflow.inputs.includes(i));
+    if (strange.length) return no(422, `Unexpected inputs provided: ${JSON.stringify(strange)}`);
+    if (!workflow.apps.some((a) => a.id === inputs.app)) return no(422, "Provided value for input 'app' not in the list of allowed values");
+    if (Object.values(inputs).some((v) => typeof v !== 'string')) return no(422, 'Invalid request.');
+    const title = `${inputs.dry_run === 'true' ? 'Show' : 'Release'} ${inputs.several || `${inputs.app}: ${inputs.action || 'what test runs'}`}`;
+    const id = 1001 + this.runs.length;
+    this.runs.push({ id, workflow, branch: ref, sha, actor, at: iso(this.now()), updated: iso(this.now()), title, inputs, status: 'queued', conclusion: null, attempt: 1, jobs: [], list: [] });
+    return Response.json({ workflow_run_id: id, run_url: `https://api.github.com/repos/${name}/actions/runs/${id}`, html_url: `https://github.com/${name}/actions/runs/${id}` });
+  }
+  #file(run: FakeRun, app: App, env: 'test' | 'prod', at = this.repo(run.workflow.repo).branches[run.branch]!) {
+    const source = app.versions[run.workflow[env]];
+    return source && { ...source, text: this.repo(run.workflow.repo).commits.get(at)?.files[source.file], tag: tagIn(this.repo(run.workflow.repo).commits.get(at)?.files[source.file], source.image) };
+  }
+  /** The job `plan`: why the whole list is refused, or what goes out. */
+  #plan(run: FakeRun): string[] {
+    const { inputs, workflow } = run;
+    const infra = this.repo(workflow.repo);
+    const no: string[] = [];
+    const list = (text: string, input: string) => text.split(', ').flatMap((entry) => {
+      const [, id, version] = /^([A-Za-z0-9][A-Za-z0-9._-]*)@([A-Za-z0-9_][A-Za-z0-9._-]{0,127})$/.exec(entry) ?? [];
+      if (!id) no.push(`Refused: ${input}: "${entry}" is not app@version`);
+      return id ? [{ id, version: version! }] : [];
+    });
+    const wanted = inputs.several ? list(inputs.several, 'several') : [{ id: inputs.app!, version: this.#file(run, workflow.apps.find((a) => a.id === inputs.app)!, 'test', run.sha)!.tag! }];
+    if (new Set(wanted.map((w) => w.id)).size < wanted.length) no.push('Refused: several: an app is there twice');
+    if (inputs.block && wanted.length > 1) no.push('Refused: block: only with one app');
+    const seen = inputs.seen ? list(inputs.seen, 'seen') : null;
+    if (seen && [...seen.map((s) => s.id)].sort().join() !== wanted.map((w) => w.id).sort().join()) no.push('Refused: seen: it needs every app of the list exactly once, and no other');
+    run.list = [];
+    for (const { id, version } of wanted) {
+      const app = workflow.apps.find((a) => a.id === id);
+      if (!app) { no.push(`Refused: ${id} is not an app of this workflow`); continue; }
+      const found = [...this.repo(app.repo).commits.keys()].filter((oid) => same(oid, version));
+      if (found.length !== 1) { no.push(`Refused: ${id}: there is no image of ${version}`); continue; }
+      const to = found[0]!;
+      run.list.push({ app, to });
+      const [then, now] = [this.#file(run, app, 'prod', run.sha)!.tag!, this.#file(run, app, 'prod')!.tag!];
+      if (now === to) continue; // it only reports the result
+      const saw = seen?.find((s) => s.id === id)?.version;
+      if (saw && !same(saw, then)) no.push(`Refused: ${id} changed on prod since you looked: you saw ${saw}, prod now runs ${written(then)}. Look again`);
+      else if (then !== now) no.push(`Refused: ${id} changed on prod since this run started: it runs ${written(now)}. Look again`);
+      const good = (env: 'test' | 'prod') => { const at = app.versions[workflow[env]]; return at && [...infra.commits.values()].some((c) => tagIn(c.files[at.file], at.image) === to && c.statuses.some((s) => s.context === `argocd/${workflow[env]}/${id}` && s.state === 'SUCCESS')); };
+      if (app.gate !== 'none' && !good('test') && !good('prod')) no.push(`Refused: ${id}: ${written(to)} did not run on test`);
+      const entry = workflow.blocked && new RegExp(`app: ${id}\\n  version: (\\S+)`).exec(infra.commits.get(infra.branches[run.branch]!)!.files[workflow.blocked] ?? '')?.[1];
+      if (entry && same(entry, to)) no.push(`Refused: ${id}: ${written(to)} is blocked`);
+    }
+    return no;
+  }
+  /** Every run that has not ended goes one step on, the oldest first. */
+  step(times = 1, some = this.runs) {
+    for (; times > 0; times--) for (const run of some) if (run.status !== 'completed') this.#step(run);
+  }
+  /** Until nothing runs any more. */
+  finish(some = this.runs) { while (some.some((r) => r.status !== 'completed')) this.step(1, some); }
+  /** Somebody presses "Re-run failed jobs". */
+  rerun(run: FakeRun) {
+    run.attempt++;
+    run.updated = iso(this.now());
+    [run.status, run.conclusion] = ['in_progress', null];
+    run.jobs = run.jobs.map((j) => (j.conclusion === 'success' ? j : { ...this.#job(j.name) }));
+  }
+  /** Somebody presses "Cancel workflow". */
+  cancel(run: FakeRun) {
+    for (const job of run.jobs) if (job.status !== 'completed') this.#end(job, 'cancelled');
+    [run.status, run.conclusion, run.updated] = ['completed', 'cancelled', iso(this.now())];
+  }
+  #job(name: string): FakeJob { return { id: ++this.#jobs + 5000, name, status: 'queued', conclusion: null, steps: [], annotations: [] }; }
+  #jobs = 0;
+  #begin(job: FakeJob) { job.status = 'in_progress'; job.steps = [{ name: 'Set up job', status: 'completed', conclusion: 'success', number: 1 }, { name: job.name, status: 'in_progress', conclusion: null, number: 2 }]; }
+  #end(job: FakeJob, conclusion: string, messages: string[] = []) {
+    [job.status, job.conclusion] = ['completed', conclusion];
+    for (const s of job.steps) if (s.status !== 'completed') [s.status, s.conclusion] = ['completed', conclusion];
+    // The order is not promised, so the empty one comes first.
+    if (conclusion === 'failure') job.annotations = ['Process completed with exit code 1.', ...messages].map((message) => ({ annotation_level: 'failure', title: '', message, path: '.github' }));
+  }
+  #step(run: FakeRun) {
+    const infra = this.repo(run.workflow.repo);
+    [run.status, run.updated] = ['in_progress', iso(this.now())];
+    const plan = run.jobs[0] ?? (run.jobs = [this.#job('plan')])[0]!;
+    if (plan.status === 'queued') return this.#begin(plan);
+    if (plan.status === 'in_progress') {
+      const no = this.breaking.delete('plan') ? ['BROKEN: TypeError in plan, line 877 of release-prod.py. Nothing was released. The log says more'] : this.#plan(run);
+      this.#end(plan, no.length ? 'failure' : 'success', no);
+      if (no.length || run.inputs.dry_run === 'true') {
+        const skipped = this.#job('matrix.release.app'); // the raw name: the matrix was never made
+        this.#end(skipped, 'skipped');
+        run.jobs.push(skipped);
+        [run.status, run.conclusion] = ['completed', no.length ? 'failure' : 'success'];
+      } else run.jobs.push(...run.list.map(({ app }) => this.#job(app.id)));
+      return;
+    }
+    const open = () => run.jobs.filter((j) => j.status !== 'completed');
+    for (const job of run.inputs.in_order === 'true' ? open().slice(0, 1) : open()) {
+      if (job.status === 'queued') { this.#begin(job); continue; }
+      const { app, to } = run.list.find((i) => i.app.id === job.name)!;
+      const context = `argocd/${run.workflow.prod}/${app.id}`;
+      const at = iso(this.now());
+      if (!job.wrote) {
+        const [then, now] = [this.#file(run, app, 'prod', run.sha)!, this.#file(run, app, 'prod')!];
+        if (now.tag === to) { this.#end(job, 'success'); continue; } // already there: it writes nothing
+        if (now.tag !== then.tag) { this.#end(job, 'failure', [`Refused: ${app.id} changed on prod since this run started: it runs ${written(now.tag!)}. Look again`]); continue; }
+        const { blocked } = run.workflow;
+        const block = run.inputs.block && blocked ? { [blocked]: `blocked:\n- app: ${app.id}\n  version: ${written(now.tag!)}\n  reason: ${JSON.stringify(run.inputs.block)}\n  by: ${run.actor.login}\n` } : {};
+        job.wrote = infra.commit({ branch: run.branch, at, message: `Release ${app.id}\n\nReleased-by: ${run.actor.login}`, by: 'releaseship[bot]', files: { [now.file]: writeTag(now.text!, now.image, written(to)), ...block } });
+        infra.status(job.wrote, context, 'PENDING', at);
+        continue;
+      }
+      if (this.breaking.delete(app.id)) {
+        this.#end(job, 'failure', ['BROKEN: KeyError in release, line 912 of release-prod.py. Look at Argo CD: it may be released. The log says more']);
+        if (run.inputs.in_order === 'true') for (const rest of open()) this.#end(rest, 'cancelled');
+        continue;
+      }
+      const bad = this.failing.delete(app.id);
+      infra.status(job.wrote, context, bad ? 'FAILURE' : 'SUCCESS', at);
+      this.#end(job, bad ? 'failure' : 'success', bad ? [`${app.id} FAILED: Argo CD reports a failure for ${written(to)}`] : []);
+      if (bad && run.inputs.in_order === 'true') for (const rest of open()) this.#end(rest, 'cancelled'); // fail-fast
+    }
+    if (open().length === 0) [run.status, run.conclusion] = ['completed', run.jobs.every((j) => j.conclusion === 'success') ? 'success' : 'failure'];
+  }
+  /** What GitHub tells about runs. The shape is the one of test/fixtures/runs.json. */
+  #aboutRuns(name: string, rest: string, asked: URLSearchParams): Response | undefined {
+    const here = `https://github.com/${name}/actions/runs`;
+    const tell = (r: FakeRun) => ({
+      id: r.id, name: r.title, display_title: r.title, event: 'workflow_dispatch', status: r.status, conclusion: r.conclusion, head_branch: r.branch, head_sha: r.sha, run_number: r.id - 1000, run_attempt: r.attempt,
+      created_at: r.at, updated_at: r.updated, run_started_at: r.at, html_url: `${here}/${r.id}`, path: `.github/workflows/${r.workflow.file}`, workflow_id: 1, actor: { id: r.actor.id, login: r.actor.login },
+    });
+    const mine = this.runs.filter((r) => r.workflow.repo === name);
+    const [, file] = /^actions\/workflows\/([^/]+)\/runs$/.exec(rest) ?? [];
+    if (file) {
+      if (!this.workflows.some((w) => w.repo === name && w.file === file)) return undefined;
+      const found = mine.filter((r) => r.workflow.file === file && r.branch === asked.get('branch') && asked.get('event') === 'workflow_dispatch').reverse();
+      return Response.json({ total_count: found.length, workflow_runs: found.slice(0, Number(asked.get('per_page') ?? 30)).map(tell) });
+    }
+    const [, id, jobs] = /^actions\/runs\/(\d+)(\/jobs)?$/.exec(rest) ?? [];
+    const run = mine.find((r) => String(r.id) === id);
+    if (run && !jobs) return Response.json(tell(run));
+    if (run) return Response.json({ total_count: run.jobs.length, jobs: run.jobs.map(({ annotations: _, wrote: __, ...j }) => ({ ...j, html_url: `${here}/${run.id}/job/${j.id}`, check_run_url: `https://api.github.com/repos/${name}/check-runs/${j.id}`, run_attempt: run.attempt, head_sha: run.sha })) });
+    const job = mine.flatMap((r) => r.jobs).find((j) => rest === `check-runs/${j.id}/annotations`);
+    if (!job) return undefined;
+    return (this.installations as any[])[0]?.permissions.checks ? Response.json(job.annotations) : Response.json({ message: 'Resource not accessible by integration' }, { status: 403 });
+  }
+
   fetch: typeof globalThis.fetch = async (input, init) => {
     const url = new URL(String(input));
     const signIn = `${url.origin}${url.pathname}` === 'https://github.com/login/oauth/access_token';
@@ -221,7 +441,12 @@ export class FakeGitHub {
     this.busiest = Math.max(this.busiest, ++this.#open);
     try {
       await new Promise((done) => setImmediate(done));
-      return await this.instead(what, body) ?? (signIn ? this.#exchange(body, new Headers(init?.headers)) : this.#answer(url, init?.method, body, new Headers(init?.headers).get('authorization') ?? ''));
+      const other = await this.instead(what, body);
+      if (other || signIn) return other ?? this.#exchange(body, new Headers(init?.headers));
+      const answer = this.#answer(url, init, body);
+      const resource = url.pathname === '/graphql' ? 'graphql' : 'core';
+      for (const [name, value] of Object.entries({ resource, remaining: --this.left[resource], reset: this.resets / 1000 })) answer.headers.set(`x-ratelimit-${name}`, String(value));
+      return answer;
     } finally { this.#open--; }
   };
 
@@ -241,7 +466,9 @@ export class FakeGitHub {
     return Response.json({ access_token: token, expires_in: HOURS_8, refresh_token: `ghr_must_not_leak_${this.#made}`, refresh_token_expires_in: 15_897_600, scope: '', token_type: 'bearer' });
   }
 
-  #answer(url: URL, method: string | undefined, body: any, authorization: string): Response {
+  #answer(url: URL, init: RequestInit | undefined, body: any): Response {
+    const method = init?.method;
+    const authorization = new Headers(init?.headers).get('authorization') ?? '';
     if (method === 'DELETE' && url.pathname === `/applications/${CLIENT.id}/token`) {
       if (authorization !== `Basic ${btoa(`${CLIENT.id}:${CLIENT.secret}`)}`) return Response.json({ message: 'Bad credentials' }, { status: 401 });
       return this.tokens.delete(body.access_token) ? new Response(null, { status: 204 }) : Response.json({ message: 'Not Found' }, { status: 404 });
@@ -255,19 +482,33 @@ export class FakeGitHub {
     if (url.pathname === '/user') return Response.json({ id: person.id, login: person.login, name: person.name });
     if (url.pathname === '/user/installations') return app ? Response.json({ total_count: this.installations.length, installations: this.installations }) : Response.json({ message: 'You must authenticate with an access token authorized to a GitHub App' }, { status: 403 });
     if (url.pathname === '/graphql') {
-      const repository = ({ owner, name }: Record<string, string>) => {
-        const repo = repoOf(`${owner}/${name}`);
+      const repository = ({ owner, name, followRenames = true }: Record<string, any>) => {
+        const repo = repoOf(followRenames && this.renamed[`${owner}/${name}`] || `${owner}/${name}`);
         if (!repo) throw new NotFound(`Could not resolve to a Repository with the name '${owner}/${name}'.`);
         return repositoryNode(repo);
       };
       return Response.json(run({ __typename: 'Query', repository }, parse(body.query, body.variables)));
     }
+    const [, asked = '', rest = ''] = /^\/repos\/([^/]+\/[^/]+)\/(.*)$/.exec(url.pathname) ?? [];
+    if (this.renamed[asked] && init?.redirect === 'manual') return new Response(null, { status: 307, headers: { location: `https://api.github.com/repositories/1/${rest}` } });
+    const actual = this.renamed[asked] ?? asked;
+    if (repoOf(actual)) {
+      const [, file] = /^actions\/workflows\/([^/]+)\/dispatches$/.exec(rest) ?? [];
+      if (file && method === 'POST') {
+        const answer = this.dispatch(actual, file, body, person);
+        if (this.losesAnswers) throw new TypeError('fetch failed');
+        return answer;
+      }
+      const found = this.#aboutRuns(actual, rest, url.searchParams);
+      if (found) return found;
+    }
     const [, name, older, newer] = /^\/repos\/([^/]+\/[^/]+)\/compare\/(\w+)\.\.\.(\w+)$/.exec(url.pathname) ?? [];
     const repo = repoOf(name ?? '');
     if (!repo?.commits.has(older!) || !repo.commits.has(newer!)) return Response.json({ message: 'Not Found' }, { status: 404 });
     const [a, b] = [repo.log(older!), repo.log(newer!)];
-    const ahead = b.filter((c) => !a.includes(c)).reverse();
-    const behind = a.filter((c) => !b.includes(c)).length;
+    const [inA, inB] = [new Set(a), new Set(b)];
+    const ahead = b.filter((c) => !inA.has(c)).reverse();
+    const behind = a.filter((c) => !inB.has(c)).length;
     return Response.json({
       status: ahead.length ? (behind ? 'diverged' : 'ahead') : behind ? 'behind' : 'identical', ahead_by: ahead.length, behind_by: behind, total_commits: ahead.length,
       commits: ahead.slice(0, Number(url.searchParams.get('per_page') ?? 30)).map((c) => ({ sha: c.oid, parents: c.parents.map((sha) => ({ sha })), author: c.login && { login: c.login }, commit: { message: c.message, author: { name: c.by, date: c.at }, committer: { name: 'GitHub', date: c.at } } })),

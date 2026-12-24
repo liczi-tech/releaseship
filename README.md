@@ -7,8 +7,8 @@ production, pick what should go out, approve the list, and take any app back wit
 
 > [!IMPORTANT]
 > **Early work.** This repository holds a clickable demo on invented data, and a live page that signs you in with
-> GitHub and shows your own applications. It does not deploy anything yet, and it is not online yet. See the
-> [roadmap](#roadmap).
+> GitHub, shows your own applications and starts your release workflow. So far it has started one only at a GitHub
+> that our tests play, and it is not online yet. See the [roadmap](#roadmap).
 
 ![The dashboard: a row per app with its version on test and on production, and the list of apps to approve beside it](docs/board.png)
 
@@ -86,7 +86,7 @@ sequenceDiagram
 You sign in with GitHub and the board acts with your own permissions. Git and GitHub hold all the
 state, so there is no database. CI never gets access to the cluster.
 **What your pipeline needs for this: [docs/requirements.md](docs/requirements.md).** The workflow half of the
-picture was built and tried on GitHub; the board reads the results, but does not start it yet.
+picture was built and tried on GitHub. The board starts it, so far only in tests.
 What is being built now: [docs/plan.md](docs/plan.md). Details and open questions: [docs/design.md](docs/design.md).
 How to host the page yourself: [docs/hosting.md](docs/hosting.md).
 

@@ -49,6 +49,7 @@ const live = (): Snapshot => ({
   blocked: {}, runs: [], gaps: [],
 });
 
+export const LONG = `Refused: checkout: ${'sha-9f31c2e0a41d7f3c08e5f717ac9d26d0f7aa3be1 is not healthy on test, '.repeat(23)}${'k8s/test/checkout/'.repeat(4)}. Look again`;
 const checkout = (s: Snapshot) => s.config.apps[0]!;
 const ROWS: Record<string, (s: Snapshot) => void> = {
   live: () => {},
@@ -84,6 +85,30 @@ const ROWS: Record<string, (s: Snapshot) => void> = {
   'running-syncing': (s) => { s.runs = [run({})]; s.apps.checkout!.prod = { version: V['2.8.1'], health: 'syncing', at: before(1) }; },
   'rollback-refused': (s) => { s.runs = [run({ status: 'refused', refusal: ['2.4.0 is not in the registry.'], items: [item({ to: V['2.4.0'], mode: 'rollback', state: 'not-started' })] })]; },
   'run-failed': (s) => { s.runs = [run({ status: 'failed', items: [item({ state: 'failed' }), item({ app: 'catalog', from: 'catalog-2', to: 'catalog-3', state: 'not-started' })] })]; s.apps.checkout!.prod = { version: null, wanted: V['2.8.1'], health: 'unknown', at: before(1) }; },
+  'elsewhere-running': (s) => { s.runs = [run({ startedBy: 'elsewhere', items: [item({ app: 'catalog', from: null, to: 'catalog-3', mode: null })] })]; },
+  'elsewhere-refused': (s) => { s.runs = [run({ startedBy: 'elsewhere', status: 'refused', items: [item({ app: 'catalog', from: null, to: 'catalog-3', mode: null, state: 'not-started' })] })]; },
+  // Two were sent in an order. The second one was rolled back while it waited, and then the first one failed.
+  'order-running': (s) => { s.runs = [run({ inOrder: true, items: [item({}), item({ app: 'catalog', from: 'catalog-2', to: 'catalog-3', state: 'waiting' })] })]; },
+  'order-overtaken': (s) => { s.runs = [run({ id: 'run-2', status: 'done', items: [item({ app: 'catalog', from: 'catalog-2', to: 'catalog-1', mode: 'rollback', state: 'done' })] }), run({ inOrder: true, status: 'failed', items: [item({ state: 'failed' }), item({ app: 'catalog', from: 'catalog-2', to: 'catalog-3', state: 'not-started' })] })]; },
+  'no-history': (s) => { s.releases.checkout = s.releases.checkout!.slice(0, 1); },
+  // One line of 1,600 characters with commits in it, as the promotion check writes it.
+  'refused-long': (s) => { s.runs = [run({ status: 'refused', refusal: [LONG], items: [item({ state: 'not-started' })] })]; },
+  'plan-broken': (s) => { s.runs = [run({ status: 'refused', refusal: ['BROKEN: TypeError in plan, line 877 of release-prod.py. Nothing was released. The log says more'], items: [item({ state: 'not-started' })] })]; },
+  'app-broken': (s) => { s.runs = [run({ status: 'unknown', items: [item({ state: 'unknown', url: 'https://github.com/harbor-shop/infra/actions/runs/1/job/7', notes: [`BROKEN: KeyError in release, line 912 of release-prod.py. Look at Argo CD: it may be released. The log says more ${'x'.repeat(200)}`] }), item({ app: 'catalog', from: 'catalog-2', to: 'catalog-3', state: 'failed', notes: ['catalog FAILED: the pods do not start'] })] })]; },
+  // GitHub took the start, and has not shown its run for a minute.
+  'run-missing': (s) => { s.runs = [run({ status: 'unknown', missing: true, items: [item({ state: 'unknown' })] })]; },
+  // As before, and somebody else started the same app by hand and ended it.
+  'run-missing-and-other': (s) => { s.runs = [run({ id: 'run-2', startedBy: 'elsewhere', status: 'unknown', items: [item({ from: null, to: null, mode: null, state: 'not-started' })] }), run({ status: 'unknown', missing: true, items: [item({ state: 'unknown' })] })]; },
+  // The run does not show, but Git has what it did, and there is a newer version.
+  'run-missing-deployed': (s) => {
+    s.runs = [run({ status: 'unknown', missing: true, items: [item({ state: 'unknown' })] })];
+    s.apps.checkout!.prod = { version: V['2.8.1'], health: 'healthy', at: before(1) };
+    s.deployments.unshift({ id: 'd', app: 'checkout', from: V['2.6.0'], to: V['2.8.1'], by: 'Mona', at: before(1), mode: 'deploy', status: 'done', url: null });
+    s.releases.checkout!.unshift(release(sha(290), '2.9.0', 1, 'Newer'));
+    s.apps.checkout!.test = { version: sha(290), health: 'healthy', at: before(1) };
+  },
+  // Between two reads somebody released 2.8.1 and went back.
+  'there-and-back': (s) => { s.deployments.unshift({ id: 'e', app: 'checkout', from: V['2.8.1'], to: V['2.6.0'], by: 'Tom', at: before(1), mode: 'rollback', status: 'done', url: null }, { id: 'd', app: 'checkout', from: V['2.6.0'], to: V['2.8.1'], by: 'Tom', at: before(2), mode: 'deploy', status: 'done', url: null }); },
   old: (s) => { s.readAt = before(12); },
   trial: (s) => { s.dryRun = true; },
   'trial-done': (s) => { s.dryRun = true; s.runs = [run({ status: 'done', dryRun: true, items: [item({ state: 'not-started' })] })]; },
@@ -96,6 +121,8 @@ type Answer = { refuse: Problem } | { break: string } | { runId: string | null }
 export interface Script {
   /** What was asked, in order. */
   asked: ReleaseRequest[];
+  /** Whether the board that came with each call was a trial. */
+  trials: boolean[];
   /** How the next calls end. Without one, a call stays open until `answer`. */
   answers: Answer[];
   answer(a: Answer): void;
@@ -125,7 +152,7 @@ const tell = () => { for (const l of listeners) l(); };
 const open: ((a: Answer) => void)[] = [];
 
 window.script = {
-  asked: [], answers: [], refreshed: 0, clicked: [],
+  asked: [], trials: [], answers: [], refreshed: 0, clicked: [],
   viewer: (v) => { viewer = v; tell(); },
   arrived: () => {},
   answer: (a) => open.shift()!(a),
@@ -140,8 +167,9 @@ const source: Source = {
   getViewer: () => viewer,
   signIn: () => { window.script.clicked.push('in'); return new Promise((done) => { window.script.arrived = done; }); },
   signOut: async () => { window.script.clicked.push('out'); snapshot = viewer = null; problem = { code: 'signed-out', text: 'You are signed out.' }; tell(); },
-  release: async (request) => {
+  release: async (request, seen) => {
     window.script.asked.push(request);
+    window.script.trials.push(seen.dryRun);
     const a = window.script.answers.shift() ?? await new Promise<Answer>((done) => { open.push(done); });
     if ('refuse' in a) throw new Refused(a.refuse);
     if ('break' in a) throw new TypeError(a.break);

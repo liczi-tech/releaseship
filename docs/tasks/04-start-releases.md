@@ -94,7 +94,7 @@ X-GitHub-Api-Version: 2026-03-10
 
 ### Runs
 
-`GET /repos/{repo}/actions/workflows/{file}/runs?event=workflow_dispatch&branch={branch}&per_page=10` for each `pin`
+`GET /repos/{repo}/actions/workflows/{file}/runs?event=workflow_dispatch&branch={branch}&per_page=30` for each `pin`
 target finds them, also those that somebody else started or that this page started before a reload.
 
 - **What this tab started** it remembers in memory: id, items with `from`, `to` and mode, order, trial. These have

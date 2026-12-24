@@ -37,3 +37,9 @@ Format: [Keep a Changelog](https://keepachangelog.com/).
   until you allow another try. A rollback stays possible, with a confirmation.
 - A version that production has left is still offered after a failed rollback to it, with a warning.
 - The same gap begins with the same words everywhere.
+- Start releases: the page reads everything again, checks, and starts your workflow once, for a list, a rollback or a
+  rollback with a block. It shows how the run goes, and what the workflow says when it refuses, fails or breaks.
+- A blocked version is not offered as a way back any more.
+- A trial: `"dryRun": true` in the file of the board. When it ends, the list is emptied. An unknown field at the top of that file is now an error.
+- Opening or reloading a board costs far fewer requests: 23 instead of 1,076 for 30 apps of 30 versions, or 198 when there
+  are merge commits between them. When few are left for the hour, the board reads every 5 minutes and says so.

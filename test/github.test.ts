@@ -71,6 +71,49 @@ test('limits: nothing more is sent until the limit is over', async () => {
   }
 });
 
+test('limits: the answer to a start is counted like every other, also one that refuses or makes no sense', async () => {
+  for (const status of [200, 204, 302, 401, 403, 404, 422, 500, 503]) {
+    const headers = { 'x-ratelimit-resource': 'core', 'x-ratelimit-remaining': '700' };
+    const github = createGitHub({ token: TOKEN, fetch: async (url) => (String(url).endsWith('/user') ? Response.json({}) : new Response(null, { status, headers })) });
+    await github.start(['x'], {});
+    assert.equal(github.left(), 700, String(status));
+  }
+});
+
+test('limits: with a computer clock that is hours behind, GitHub is asked again after an hour at the latest', async () => {
+  let [now, sent] = [0, 0];
+  const github = createGitHub({ token: TOKEN, fetch: async () => { sent++; return new Response('', { status: 403, headers: { 'x-ratelimit-remaining': '0', 'x-ratelimit-reset': String(4 * 3600) } }); }, now: () => now });
+  const ask = () => github.rest('GET', ['x']).catch(() => {});
+  await ask();
+  now = 3_599_999;
+  await ask();
+  assert.equal(sent, 1);
+  now = 3_600_000;
+  await ask();
+  assert.equal(sent, 2);
+});
+
+test('limits: what is left is the smaller of the two counters, until that one starts again', async () => {
+  let now = 0;
+  let headers: Record<string, string> = {};
+  const github = createGitHub({ token: TOKEN, fetch: async () => Response.json({}, { headers }), now: () => now });
+  const told = async (resource: string, remaining: string, reset?: string) => {
+    headers = { 'x-ratelimit-resource': resource, 'x-ratelimit-remaining': remaining, ...(reset ? { 'x-ratelimit-reset': reset } : {}) };
+    await github.rest('GET', ['x']);
+    return github.left();
+  };
+  assert.equal(github.left(), Infinity, 'nobody said anything yet');
+  assert.deepEqual([await told('core', '900', '60'), await told('graphql', '4000', '120'), await told('graphql', '700', '120')], [900, 900, 700]);
+  headers = {};
+  await github.rest('GET', ['x']);
+  assert.equal(github.left(), 700, 'an answer that does not say it changes nothing');
+  now = 119_999;
+  assert.equal(github.left(), 700);
+  now = 120_000;
+  assert.equal(github.left(), Infinity, 'both hours are over, also for the counter that is not asked any more');
+  assert.equal(await told('core', '5'), 5, 'without an end it counts until the next answer');
+});
+
 test('a client that is closed sends nothing any more', async () => {
   const { github, sent } = client(() => Response.json({}));
   await github.rest('GET', ['x']);

@@ -1,45 +1,9 @@
 // The live source: it reads GitHub (test/fake-github.ts) through the real client and the real sign-in.
-import test, { type TestContext } from 'node:test';
+import test from 'node:test';
 import assert from 'node:assert/strict';
-import { Refused } from '../src/contract.ts';
-import { boardFrom } from '../src/live/board-file.ts';
-import { createLiveSource } from '../src/live/source.ts';
-import { harborShop, INFRA } from './fixtures/harbor-shop.ts';
-import { world } from './tab.ts';
+import { INFRA } from './fixtures/harbor-shop.ts';
+import { FILE, HOUR, page, settled } from './live-page.ts';
 
-const FILE = '.github/releaseship.json';
-const HOUR = 3_600_000;
-const settled = async () => { for (let i = 0; i < 400; i++) await new Promise((done) => setImmediate(done)); };
-
-/** Harbor Shop with its file, one tab, and a page that is visible. Nobody is signed in yet. */
-function page(t: TestContext, address = `/?board=${INFRA}`) {
-  t.mock.timers.enable({ apis: ['setTimeout'] });
-  const doc = Object.assign(new EventTarget(), { hidden: false });
-  Object.assign(globalThis, { document: doc });
-  t.after(() => { delete (globalThis as { document?: unknown }).document; });
-  const shop = harborShop();
-  shop.infra.commit({ files: { [FILE]: JSON.stringify(shop.config) } });
-  const { github, clock, tab } = world(shop.github);
-  const here = tab(address);
-  const w = {
-    ...shop, clock, tab: here, drawn: 0,
-    /** How often the file of the board was read. */
-    reads: () => github.seen.filter((x) => x.endsWith('BoardFile')).length,
-    source: undefined as unknown as ReturnType<typeof createLiveSource>,
-    /** A page load. Somebody looks at it at once. */
-    load: async () => {
-      const trouble = await here.open();
-      w.source = createLiveSource({ login: here.signIn, trouble, board: boardFrom(here.location.search), fetch: here.fetch, now: () => clock.now });
-      const close = w.source.subscribe(() => { w.drawn++; });
-      await settled();
-      return close;
-    },
-    signedIn: async (login = 'mona') => { assert.equal(await here.arrive(login), null); return w.load(); },
-    show: (visible: boolean) => { doc.hidden = !visible; doc.dispatchEvent(new Event('visibilitychange')); return settled(); },
-    pass: async (ms: number) => { clock.now += ms; t.mock.timers.tick(ms); await settled(); },
-  };
-  return w;
-}
 const code = (w: ReturnType<typeof page>) => w.source.getProblem()?.code;
 
 test('live source: signed out it asks nothing and says what this is', async (t) => {
@@ -108,6 +72,66 @@ test('live source: a person who asks gets a read at most every 5 seconds, and th
   go();
   await settled();
   assert.equal(w.reads(), 5, 'who asked in between gets a fresh one');
+});
+
+test('live source: below 1,000 requests it reads every 5 minutes and says so, but a person who asks gets a read', async (t) => {
+  for (const counter of ['core', 'graphql'] as const) await t.test(counter, async (t) => {
+    const w = page(t);
+    const said = () => w.source.getSnapshot()!.gaps.filter((g) => g.what === 'limit').map((g) => g.text);
+    w.github.resets = w.clock.now + 20 * 60_000;
+    w.github.left[counter] = 900;
+    await w.signedIn();
+    assert.deepEqual(said(), ['Few requests to GitHub are left for your account this hour, so the board reads every 5 minutes instead of every minute. Other tabs and tools that use GitHub count too.']);
+    await w.pass(299_999);
+    assert.equal(w.reads(), 1);
+    await w.pass(1);
+    assert.equal(w.reads(), 2);
+    await w.show(false);
+    await w.pass(60_000);
+    await w.show(true);
+    assert.equal(w.reads(), 2, 'also when it is shown again');
+    w.source.refresh();
+    await settled();
+    assert.equal(w.reads(), 3);
+    // Somebody asks while a read is open: the next one begins 5 seconds after that one did.
+    let go = () => {};
+    const wait = new Promise<undefined>((done) => { go = () => done(undefined); });
+    w.github.instead = (what) => (what.endsWith('BoardFile') ? wait : undefined);
+    await w.pass(5_000);
+    w.source.refresh();
+    await settled();
+    w.source.refresh();
+    go();
+    await settled();
+    assert.equal(w.reads(), 4);
+    await w.pass(5_000);
+    assert.equal(w.reads(), 5);
+    w.github.left[counter] = 5000;
+    await w.pass(20 * 60_000);
+    assert.deepEqual([w.reads(), said()], [6, []]);
+    await w.pass(60_000);
+    assert.equal(w.reads(), 7, 'every minute again');
+  });
+});
+
+test('live source: with few requests left a person who asked is not forgotten, and a failed read is tried again after a minute', async (t) => {
+  const w = page(t);
+  w.github.left.graphql = 900;
+  await w.signedIn();
+  await w.pass(1_000);
+  w.source.refresh();
+  await w.show(false);
+  await w.show(true);
+  await w.pass(4_000);
+  assert.equal(w.reads(), 2, 'looking away does not take the question back');
+  w.github.instead = (what) => (what.endsWith('BoardFile') ? new Response('', { status: 502 }) : undefined);
+  await w.pass(300_000);
+  assert.deepEqual([w.reads(), code(w)], [3, 'github-down']);
+  w.github.instead = () => undefined;
+  await w.pass(60_000);
+  assert.deepEqual([w.reads(), code(w)], [4, undefined]);
+  await w.pass(60_000);
+  assert.equal(w.reads(), 4);
 });
 
 test('live source: a failed read keeps the old snapshot and says why, until one works again', async (t) => {
@@ -304,10 +328,4 @@ test('live source: a refused sign-in says nothing to somebody who is still signe
   assert.equal(await w.tab.open('/?code=his&state=his'), 'start-again');
   await w.load();
   assert.deepEqual([w.source.getViewer!()?.login, w.source.getProblem()!.text], ['mona', 'Which board do you want to open? Name the repository that has its file.']);
-});
-
-test('live source: nothing can be released yet', async (t) => {
-  const w = page(t);
-  await w.signedIn();
-  await assert.rejects(w.source.release({ items: [], inOrder: false, block: null }), (e) => e instanceof Refused && e.problem.code === 'not-built');
 });

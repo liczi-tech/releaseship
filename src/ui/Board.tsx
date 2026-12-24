@@ -1,7 +1,7 @@
 // The board. It draws a `Source` and owns what belongs to the page: the list, the search, open rows, the dialog, the address.
 import { useEffect, useLayoutEffect, useReducer, useRef, useState, useSyncExternalStore } from 'react';
 import { Refused, type App, type AppId, type Problem, type ReleaseRequest, type Run, type Snapshot, type Source, type Version, type Viewer } from '../contract.ts';
-import { fateOf, isRunFor, planList, returnedItems, SHOWS_UP_MS, splitByTarget, versionLabel, type LostStart } from '../model.ts';
+import { deployMode, fateOf, isRunFor, planList, releasedSince, returnedItems, SHOWS_UP_MS, splitByTarget, versionLabel, type LostStart } from '../model.ts';
 import { AppPage } from './AppPage.tsx';
 import { AskDialog } from './AskDialog.tsx';
 import { BoardContext, type BoardView, type Page, type Question } from './context.ts';
@@ -73,7 +73,7 @@ function useFocusKept() {
 
 /** A start that was accepted. Its run may show up later, and sometimes without an id to know it by. */
 interface Started { id: string | null; url: string | null; apps: AppId[]; known: Set<string>; at: number }
-const isRunOf = (s: Started, run: Run) => (s.id ? run.id === s.id : !s.known.has(run.id) && run.items.some((i) => s.apps.includes(i.app)));
+const isRunOf = (s: Started, run: Run) => (s.id ? run.id === s.id : !s.known.has(run.id) && run.items.some((i) => s.apps.includes(i.app) && (i.to === null || run.startedBy === 'board')));
 const isVisible = (s: Started, { runs }: Snapshot) => runs.some((r) => isRunOf(s, r));
 
 /** A board of its own for each person: the list, the search and what was said belong to who is signed in. */
@@ -123,6 +123,9 @@ function BoardOf({ source, viewer }: { source: Source; viewer: Viewer | null }) 
 
   const before = useRef<Snapshot | null>(null);
   const returned = useRef(new Set<string>());
+  const missed = useRef(new Set<string>());
+  /** The runs and deployments from before each start, by the run that GitHub named. */
+  const beforeRun = useRef(new Map<string, Set<string>>());
   /** Apps in a call that has no answer yet, and the list as it is now, for code that waited for an answer. */
   const calling = useRef(new Set<AppId>());
   const latest = useRef(list);
@@ -142,12 +145,38 @@ function BoardOf({ source, viewer }: { source: Source; viewer: Viewer | null }) 
     if (unsettled.length < lost.length) setLost(unsettled);
     const ran = lost.filter((s) => fateOf(snapshot, s) === 'ran').map((s) => s.app);
     if (ran.length) setList((now) => new Map([...now].filter(([id]) => !ran.includes(id)))); // it went out after all
+    for (const id of missed.current) if (!snapshot.runs.some((r) => r.id === id && r.missing)) missed.current.delete(id); // it showed up, and can go missing again
+    // GitHub took a start and never showed its run. That is as open as a start without an answer.
+    for (const run of snapshot.runs.filter((r) => r.missing && r.startedBy === 'board' && !r.dryRun && !missed.current.has(r.id))) {
+      missed.current.add(run.id);
+      const known = beforeRun.current.get(run.id) ?? new Set([...snapshot.runs, ...snapshot.deployments].map((x) => x.id).filter((id) => id !== run.id));
+      const starts = run.items.map((i): LostStart => ({ app: i.app, to: i.to!, call: run.items.map((x) => x.app), starts: 1, known, at: Date.now(), run: run.id })); // the page sent them, so it knows the versions
+      setLost((all) => [...all, ...starts.filter((s) => !all.some((x) => x.app === s.app))]);
+    }
+    // What production has now, or has left behind, was chosen for another moment. It must not come back by itself later.
+    setList((now) => {
+      const left = [...now].filter(([id, to]) => {
+        const here = snapshot.apps[id]?.[snapshot.config.environments.at(-1)!.id];
+        if (old && releasedSince(old, snapshot, id, to)) return false;
+        return ['deploy', null].includes(deployMode(snapshot.releases[id], here?.wanted ?? here?.version ?? null, to));
+      });
+      return left.length === now.size ? now : new Map(left);
+    });
     const ours = snapshot.runs.filter((r) => seen.has(r.id) || fresh.includes(r));
+    // What was chosen while nothing could happen must not go out for real with the same click.
+    if (old?.dryRun && !snapshot.dryRun && latest.current.size) {
+      setList(new Map());
+      setRefusals([{ code: 'moved', text: 'The trial is over: what you approve from now on is deployed. The list was emptied, so choose again.' }]);
+      setSheet(true);
+    }
 
-    for (const run of ours.filter((r) => r.status !== 'running' && !returned.current.has(r.id))) {
+    // Only what this page started: the list of somebody else must not come into the one that is about to be approved.
+    for (const run of ours.filter((r) => r.startedBy === 'board' && r.status !== 'running' && !r.missing && !returned.current.has(r.id))) {
       returned.current.add(run.id);
-      // A rollback was never in the list, so it does not go back there.
-      const back = returnedItems({ items: run.items.filter((i) => i.mode !== 'rollback' && i.mode !== 'redeploy') });
+      if (run.dryRun && !snapshot.dryRun) continue;
+      const newer = snapshot.runs.slice(0, snapshot.runs.indexOf(run)).flatMap((r) => r.items.map((i) => i.app));
+      // A rollback was never in the list, so it does not go back there. Nor does an app that another run has overtaken.
+      const back = returnedItems({ items: run.items.filter((i) => i.mode !== 'rollback' && i.mode !== 'redeploy' && !newer.includes(i.app)) });
       setList((now) => new Map([...back, ...now]));
     }
     if (!old || old === snapshot) return;
@@ -222,8 +251,8 @@ function BoardOf({ source, viewer }: { source: Source; viewer: Viewer | null }) 
   const plan = planList(config, snapshot, list).filter((i) => !busy(i.app));
 
   /** One call to the source. Never repeated: when no answer came back, it may have started, and its apps are held.
-      `anyway`: the person confirmed that a held app may run twice. */
-  async function send(request: ReleaseRequest, anyway = false): Promise<Problem | null> {
+      `anyway`: the person confirmed that a held app may run twice. `seen`: what was on the screen, which can be older than what the source has now. */
+  async function send(request: ReleaseRequest, anyway = false, seen: Snapshot = snapshot!): Promise<Problem | null> {
     const ended = source.getProblem();
     if (ended?.code === 'signed-out') return ended;
     const apps = request.items.map((i) => i.app);
@@ -233,10 +262,11 @@ function BoardOf({ source, viewer }: { source: Source; viewer: Viewer | null }) 
     const unsure = anyway ? undefined : apps.find(pending.current.held);
     if (unsure) return { code: 'maybe-started', text: `An earlier start of ${nameOf(unsure)} got no answer. Confirm first that it may run twice.`, app: unsure };
     for (const id of apps) calling.current.add(id);
-    const { runs, deployments } = source.getSnapshot()!;
+    const { runs, deployments } = source.getSnapshot() ?? seen; // the board can be gone since
     const known = new Set([...runs, ...deployments].map((x) => x.id));
     try {
-      const { runId, url } = await source.release(request);
+      const { runId, url } = await source.release(request, seen);
+      if (runId) beforeRun.current.set(runId, known);
       const start: Started = { id: runId, url, apps, known, at: Date.now() };
       setStarted((all) => [...all, start]);
       setLost((all) => all.filter((s) => !apps.includes(s.app)));
@@ -294,7 +324,7 @@ function BoardOf({ source, viewer }: { source: Source; viewer: Viewer | null }) 
     ask: (a, to, pick = false) => {
       const here = snapshot.apps[a.id]?.[config.environments.at(-1)!.id];
       const from = here?.wanted ?? here?.version;
-      if (from) setQuestion({ app: a, from, to, pick });
+      if (from) setQuestion({ app: a, from, to, pick, seen: snapshot });
     },
     unblock: (a, version) => { source.unblock?.(a.id, version); say(`${a.name} ${versionLabel(snapshot, a.id, version)} is no longer blocked`); },
   };
@@ -319,7 +349,10 @@ function BoardOf({ source, viewer }: { source: Source; viewer: Viewer | null }) 
             clear={sent.some((s) => Date.now() - s.at < SHOWS_UP_MS) ? null : () => { setSeen(new Set()); setStarted([]); setRefusals([]); setSheet(false); }} />
         </>,
       )}
-      {question ? <AskDialog question={question} send={send} close={() => setQuestion(null)} refuse={(p) => refuse([p])} /> : null}
+      {/* The dialog keeps showing the board from when it was opened, because that is what the person approves. */}
+      {question ? <BoardContext value={{ ...view, snapshot: question.seen, config: question.seen.config, label: (id, version) => versionLabel(question.seen, id, version) }}>
+        <AskDialog question={question} send={(request, anyway) => send(request, anyway, question.seen)} close={() => setQuestion(null)} refuse={(p) => refuse([p])} />
+      </BoardContext> : null}
     </BoardContext>
   );
 }

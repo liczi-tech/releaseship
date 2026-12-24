@@ -1,6 +1,6 @@
 // The simulated source: invented data, and deployments that take three phases and can be made to fail.
 import { Refused, type AppId, type Place, type Problem, type ProblemCode, type ReleaseRequest, type Run, type RunItem, type Snapshot, type Source, type Version } from '../contract.ts';
-import { deployMode, releaseAction, type Why } from '../model.ts';
+import { deployMode, releaseAction, WHY_NOT } from '../model.ts';
 import { config, state } from './data.ts';
 
 const LAST = config.environments.at(-1)!.id;
@@ -36,18 +36,6 @@ export function finishDeployment(s: Snapshot, { app, to, by, at }: { app: AppId;
   };
 }
 
-const CODE: Record<Why, ProblemCode> = { unknown: 'unknown-version', 'never-ran': 'never-ran', blocked: 'blocked', current: 'current', 'not-tested': 'not-tested', unhealthy: 'unhealthy', unconfirmed: 'unconfirmed', 'by-hand': 'not-releasable' };
-const TEXT: Record<Why, string> = {
-  unknown: 'is not a version the board knows. Pick another one.',
-  'never-ran': 'never ran on production, so there is nothing to go back to. Pick a version that did.',
-  blocked: 'is blocked. Unblock it first, or pick another version.',
-  current: 'is what Git already asks for. There is nothing to do.',
-  'not-tested': 'was not on test yet. Wait until it is healthy there.',
-  unhealthy: 'is not healthy on test. Fix it there, or pick another version.',
-  unconfirmed: 'has no result on test yet. Wait for it.',
-  'by-hand': 'goes to production another way.',
-};
-
 const isOpen = (i: RunItem) => i.state === 'waiting' || i.state === 'running';
 
 /** Why one item cannot start now, or null. A run does not stand in its own way. */
@@ -61,7 +49,7 @@ function objection(s: Snapshot, item: Pick<RunItem, 'app' | 'from' | 'to'>, ownR
   const asked = here.wanted ?? here.version;
   if (asked !== item.from) return no('moved', `Git now asks for ${app.name} ${asked}. Look at the board again before you release.`);
   const { action, why = 'unknown' } = releaseAction(s.config, app, s, item.to ?? '');
-  return action ? null : no(CODE[why], `${app.name} ${item.to} ${TEXT[why]}`);
+  return action ? null : no(WHY_NOT[why].code, `${app.name} ${item.to} ${WHY_NOT[why].text}`);
 }
 
 export function createDemoSource({ now = Date.now, phaseMs = 1300 }: { now?: () => number; phaseMs?: number } = {}): Source {

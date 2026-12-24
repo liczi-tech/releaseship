@@ -199,6 +199,44 @@ test.describe('what is not known', () => {
     await expect(page.getByRole('status')).toHaveText('The workflow refused the list');
   });
 
+  test('a script that broke: its text as it is, in the plan and at an app, which is not back in the list', async ({ page }) => {
+    await dashboard(page, 'running');
+    await show(page, 'plan-broken');
+    await expect(panel(page).getByText('BROKEN: TypeError in plan, line 877 of release-prod.py. Nothing was released. The log says more', { exact: true })).toBeVisible();
+    await page.goto('about:blank');
+    await dashboard(page, 'running');
+    await show(page, 'app-broken');
+    await expect(panel(page).getByText(/^BROKEN: KeyError in release, line 912/)).toBeVisible();
+    await expect(panel(page).getByText('catalog FAILED: the pods do not start', { exact: true })).toBeVisible();
+    await expect(panel(page).getByRole('link', { name: 'No result. Look in GitHub before you try again.' })).toBeVisible();
+    await expect.poll(() => order(page)).toEqual([]);
+  });
+
+  test('at 360 px a long refusal and a long message at an app can be read to the end', async ({ page }) => {
+    await page.setViewportSize({ width: 360, height: 740 });
+    for (const [state, start, end] of [['refused-long', /^Refused: checkout: sha-/, 1600], ['app-broken', /^BROKEN: KeyError/, 300]] as const) {
+      await page.goto('about:blank');
+      await dashboard(page, 'running');
+      await show(page, state);
+      if (state === 'app-broken') await panel(page).getByRole('button', { name: /^(Show|Review)$/ }).click(); // a refusal opens by itself
+      const text = panel(page).getByText(start);
+      await expect(text).toBeVisible();
+      expect((await text.textContent())!.length).toBeGreaterThanOrEqual(end);
+      const box = await text.evaluate(async (el) => {
+        const range = document.createRange();
+        range.selectNodeContents(el);
+        el.scrollIntoView({ block: 'end' });
+        const lines = [...range.getClientRects()];
+        const last = lines.at(-1)!;
+        const list = el.closest('.list-body')!.getBoundingClientRect();
+        return { left: Math.min(...lines.map((r) => r.left)), right: Math.max(...lines.map((r) => r.right)), end: last.bottom <= list.bottom + 1 && last.top >= list.top - 1, clipped: el.scrollWidth > el.clientWidth + 1, page: document.documentElement.scrollWidth };
+      });
+      expect(box, state).toEqual({ left: expect.any(Number), right: expect.any(Number), end: true, clipped: false, page: 360 });
+      expect(box.left).toBeGreaterThanOrEqual(0);
+      expect(box.right, state).toBeLessThanOrEqual(360);
+    }
+  });
+
   for (const [state, href] of [['run-unknown', RUN], ['item-unknown', `${RUN}/job/7`]] as const) {
     test(`${state === 'run-unknown' ? 'a run' : 'an item'} without a result: "No result. Look in GitHub before you try again."`, async ({ page }) => {
       await dashboard(page, 'running');
@@ -497,6 +535,113 @@ test.describe('approving on a live source', () => {
     await expect(approve(page)).toHaveCount(0);
   });
 
+  test('a start that GitHub took, but whose run it never shows: held like one without an answer', async ({ page }) => {
+    await dashboard(page, 'live');
+    await pick(page, 'Checkout').check();
+    await page.evaluate(() => { window.script.answers = [{ runId: 'run-1' }]; });
+    await approve(page).click();
+    await show(page, 'run-missing');
+    const note = heldNote(page, 'GitHub took the start of Checkout 2.8.1, but shows no run of it, so it may have started.');
+    await expect(note).toBeVisible();
+    await expect(pick(page, 'Checkout')).toHaveCount(0);
+    await show(page, 'run-missing');
+    await show(page, 'running'); // there it is
+    await expect(note).toHaveCount(0);
+    await expect(pick(page, 'Checkout')).toHaveCount(0);
+    await show(page, 'refused');
+    await expect.poll(() => order(page)).toEqual(['checkout']); // and it ended without a start
+    expect(await asked(page)).toHaveLength(1);
+  });
+
+  test('a start whose run never shows can be tried again only when the person allows it', async ({ page }) => {
+    await dashboard(page, 'live');
+    await pick(page, 'Checkout').check();
+    await page.evaluate(() => { window.script.answers = [{ runId: 'run-1' }]; });
+    await approve(page).click();
+    await show(page, 'run-missing');
+    await allow(page, 'Checkout').click();
+    await show(page, 'run-missing'); // the next read does not hold it again
+    await pick(page, 'Checkout').check();
+    await approve(page).click();
+    await expect.poll(async () => (await asked(page)).length).toBe(2);
+  });
+
+  test('a run that shows up and goes missing again is held again, also while somebody else starts the same app', async ({ page }) => {
+    await dashboard(page, 'live');
+    await pick(page, 'Checkout').check();
+    await page.evaluate(() => { window.script.answers = [{ runId: 'run-1' }]; });
+    await approve(page).click();
+    await show(page, 'run-missing');
+    const note = heldNote(page, 'GitHub took the start of Checkout 2.8.1');
+    await expect(note).toBeVisible();
+    await show(page, 'run-missing-and-other');
+    await expect(panel(page)).toContainText('GitHub took the start of Checkout 2.8.1');
+    await expect(pick(page, 'Checkout')).toHaveCount(0);
+    await show(page, 'running');
+    await expect(note).toHaveCount(0);
+    await show(page, 'run-missing');
+    await expect(note).toBeVisible();
+    await expect(pick(page, 'Checkout')).toHaveCount(0);
+  });
+
+  test('a start whose run never shows, but whose version Git has: the app is free for the next one', async ({ page }) => {
+    await dashboard(page, 'live');
+    await pick(page, 'Checkout').check();
+    await page.evaluate(() => { window.script.answers = [{ runId: 'run-1' }]; });
+    await approve(page).click();
+    await show(page, 'run-missing-deployed');
+    await expect(pick(page, 'Checkout')).toBeVisible();
+    await expect(heldNote(page, 'Checkout')).toHaveCount(0);
+  });
+
+  test('a version that somebody released and took back between two reads leaves the list', async ({ page }) => {
+    await dashboard(page, 'live');
+    await pick(page, 'Checkout').check();
+    await pick(page, 'Catalog').check();
+    await show(page, 'there-and-back');
+    await expect.poll(() => order(page)).toEqual(['catalog']);
+    await pick(page, 'Checkout').check(); // chosen again, with this on the screen
+    await show(page, 'there-and-back');
+    await expect.poll(() => order(page)).toEqual(['catalog', 'checkout']);
+  });
+
+  test('what somebody else released meanwhile does not come back into the list when they take it back', async ({ page }) => {
+    await dashboard(page, 'live');
+    await pick(page, 'Checkout').check();
+    await show(page, 'syncing'); // production gets 2.8.1
+    await expect.poll(() => order(page)).toEqual([]);
+    await show(page, 'live'); // and goes back to 2.6.0
+    await pick(page, 'Catalog').check();
+    await expect.poll(() => order(page)).toEqual(['catalog']);
+    // What only cannot be read for a moment stays chosen.
+    await pick(page, 'Checkout').check();
+    await show(page, 'no-place');
+    await expect.poll(() => order(page)).toEqual(['catalog']);
+    await show(page, 'live');
+    await expect.poll(() => order(page)).toEqual(['catalog', 'checkout']);
+  });
+
+  test('two workflows, and the board is gone for a moment: the page can still approve and roll back', async ({ page }) => {
+    await dashboard(page, 'live');
+    await pick(page, 'Search').check();
+    await pick(page, 'Checkout').check();
+    await approve(page).click();
+    await expect.poll(async () => (await asked(page)).length).toBe(1);
+    await page.evaluate(() => {
+      window.script.show('nothing');
+      window.script.problem({ code: 'no-board', text: 'There is no board.' });
+      window.script.answers = [{ refuse: { code: 'no-board', text: 'There is no board. Nothing was started.' } }];
+      window.script.answer({ refuse: { code: 'no-board', text: 'There is no board. Nothing was started.' } });
+    });
+    await expect.poll(async () => (await asked(page)).length).toBe(2);
+    await page.evaluate(() => { window.script.problem(null); window.script.show('live'); });
+    await expect(approve(page)).toBeEnabled();
+    await page.evaluate(() => { window.script.answers = [{ runId: 'run-8' }]; location.hash = '#/apps/checkout'; });
+    await page.getByRole('button', { name: 'Roll back Checkout to 2.5.0' }).click();
+    await page.getByRole('dialog').getByRole('button', { name: 'Roll back to 2.5.0' }).click();
+    await expect.poll(async () => (await asked(page)).length).toBe(3);
+  });
+
   test('of two apps the held one stays behind, until the person allows another try', async ({ page }) => {
     await dashboard(page, 'live');
     await lose(page, 'Checkout');
@@ -667,6 +812,95 @@ test.describe('approving on a live source', () => {
     await page.keyboard.press('Escape');
     await page.evaluate(() => window.script.answer({ refuse: { code: 'busy', text: 'Checkout is still deploying.', app: 'checkout' } }));
     await expect(panel(page).getByText('Checkout is still deploying.')).toBeFocused(); // closed too early, still told
+  });
+
+  test('what somebody else started does not come into the list', async ({ page }) => {
+    await dashboard(page, 'elsewhere-running');
+    await pick(page, 'Checkout').check();
+    await show(page, 'elsewhere-refused');
+    await expect(panel(page)).toContainText('The workflow refused the list');
+    await expect.poll(() => order(page)).toEqual(['checkout']);
+    await expect(panel(page).getByRole('button', { name: 'Approve and deploy 1 app' })).toBeVisible();
+  });
+
+  test('a start goes along with the board that was on the screen, not with one that arrived since', async ({ page }) => {
+    const trials = () => page.evaluate(() => window.script.trials);
+    // The second workflow of one approval.
+    await dashboard(page, 'live');
+    await pick(page, 'Checkout').check();
+    await pick(page, 'Search').check();
+    await panel(page).getByRole('button', { name: 'Approve and deploy 2 apps' }).click();
+    await expect.poll(trials).toEqual([false]);
+    await show(page, 'trial');
+    await expect(main(page)).toContainText('Trial: nothing is deployed');
+    await page.evaluate(() => window.script.answer({ runId: 'run-9' }));
+    await expect.poll(trials).toEqual([false, false]);
+  });
+
+  test('a list from a trial does not go out for real: when the trial ends it is emptied, and the page says so', async ({ page }) => {
+    await dashboard(page, 'trial');
+    await pick(page, 'Checkout').check();
+    await pick(page, 'Search').check();
+    await panel(page).getByRole('button', { name: 'Approve and deploy 2 apps' }).click();
+    await expect.poll(async () => (await asked(page)).length).toBe(1);
+    await show(page, 'live');
+    await expect(panel(page).getByText('The trial is over')).toBeFocused();
+    await expect.poll(() => order(page)).toEqual([]);
+    await page.evaluate(() => window.script.answer({ runId: 'run-9' }));
+    await expect(panel(page)).toContainText('Sent: Checkout');
+    expect(await asked(page)).toHaveLength(1); // Search was chosen in the trial
+    await show(page, 'live');
+    await pick(page, 'Search').check(); // chosen again
+    await expect(panel(page).getByRole('button', { name: 'Approve and deploy 1 app' })).toBeEnabled();
+  });
+
+  test('an open rollback keeps saying and sending the same, also when the history is gone from the next read', async ({ page }) => {
+    await checkout(page, 'live');
+    await page.getByRole('button', { name: 'Roll back Checkout to 2.5.0' }).click();
+    await page.getByRole('textbox', { name: 'Reason for blocking' }).fill('Broken');
+    await show(page, 'no-history');
+    await page.getByRole('dialog').getByRole('button', { name: 'Roll back to 2.5.0' }).click();
+    await expect.poll(() => asked(page)).toEqual([{ items: [{ app: 'checkout', from: '0260'.repeat(10), to: '0250'.repeat(10) }], inOrder: false, block: 'Broken' }]);
+  });
+
+  test('an app that was rolled back meanwhile does not come back into the list', async ({ page }) => {
+    await dashboard(page, 'order-running');
+    await show(page, 'order-overtaken');
+    await expect(panel(page)).toContainText('Failed');
+    await expect.poll(() => order(page)).toEqual([]);
+  });
+
+  test('while a row is dragged nothing can be approved, because the order is not settled', async ({ page }) => {
+    await dashboard(page, 'live');
+    await pick(page, 'Checkout').check();
+    await pick(page, 'Catalog').check();
+    const approve = panel(page).getByRole('button', { name: 'Approve and deploy 2 apps' });
+    const box = (await grip(page, 'Checkout').boundingBox())!;
+    await page.mouse.move(box.x + 5, box.y + 5);
+    await page.mouse.down();
+    await page.mouse.move(box.x + 5, box.y + 90, { steps: 5 });
+    await expect(approve).toBeDisabled();
+    await page.mouse.up();
+    await expect(approve).toBeEnabled();
+  });
+
+  test('a dialog that was open all the time goes along with the board from when it was opened', async ({ page }) => {
+    const trials = () => page.evaluate(() => window.script.trials);
+    await checkout(page, 'trial');
+    await page.getByRole('button', { name: 'Roll back Checkout to 2.5.0' }).click();
+    await show(page, 'live');
+    await page.getByRole('dialog').getByRole('button', { name: 'Roll back to 2.5.0' }).click();
+    await expect.poll(trials).toEqual([true]);
+  });
+
+  test('once a rollback is on its way, the dialog can be closed but does not say "Cancel"', async ({ page }) => {
+    await checkout(page, 'live');
+    await page.getByRole('button', { name: 'Roll back Checkout to 2.5.0' }).click();
+    const dialog = page.getByRole('dialog');
+    await expect(dialog.getByRole('button', { name: 'Cancel' })).toBeVisible();
+    await dialog.getByRole('button', { name: 'Roll back to 2.5.0' }).click();
+    await expect(dialog.getByRole('button', { name: 'Close' })).toBeVisible();
+    await expect(dialog.getByRole('button', { name: 'Cancel' })).toHaveCount(0);
   });
 
   test('what a run did not start goes back into the list once', async ({ page }) => {

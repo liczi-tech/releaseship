@@ -9,9 +9,8 @@ We aim to answer within 5 working days.
 ## Today
 
 The repository holds a demo on invented data, which sends no requests to other hosts, and the page and the function
-described here. The page signs people in and reads GitHub. It cannot start a release yet
-([task 04](docs/tasks/04-start-releases.md)). It is not on the internet yet either, and nobody has signed in to the
-real GitHub with it.
+described here. The page signs people in, reads GitHub and starts the release workflow. It is not on the internet yet,
+and nobody has signed in to the real GitHub or started a real workflow with it.
 
 ## Threat model for the live board
 
@@ -28,6 +27,8 @@ A release board can put code on production. These rules are fixed before it is w
 | A link opens a board made by a stranger | its file can only name workflows of its own repository and repositories of the same owner. It comes from a branch of that repository, never from a commit or a pull request. The page shows whose it is |
 | The next person at the same computer | signing out clears the page, the memory and the storage, and ends the token. A page that the browser brings back with Back signs out too |
 | The board shows one version and ships another | the request carries exact versions; the page and the workflow check them again |
+| A start goes to somebody else's repository, because the old name of a renamed one leads there | the board's file is read without following a rename, and a start is not redirected |
+| A lost answer leads to a second start | a start is sent once. Without an answer its apps are held until a read shows the run, or the person allows another try |
 | Two people start the same app | the workflow refuses what changed since the person looked ([design](docs/design.md#two-people-at-the-same-moment)) |
 | Nobody knows who shipped | the workflow run belongs to the person, and the release commit names them |
 | Text from commits runs as code in the page | everything is inserted as text, and the browser refuses anything else |

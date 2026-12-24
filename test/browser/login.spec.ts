@@ -78,6 +78,14 @@ test('attack: the token goes elsewhere, or the refresh token gets into the page'
   await page.reload();
   await expect(title(page)).toHaveText('Checkout');
   await look();
+  // A release too, and what the workflow says about it.
+  await page.evaluate(() => { location.hash = '#/'; });
+  await row(page, 'Catalog').getByRole('checkbox').check();
+  await page.getByRole('button', { name: 'Approve and deploy 1 app' }).click();
+  await expect(page.getByRole('complementary', { name: /^To deploy/ })).toContainText('Waits for its turn');
+  await look();
+  expect(shop.github.dispatched).toHaveLength(1);
+  expect(JSON.stringify(shop.github.dispatched)).not.toContain('must_not_leak');
   await page.getByRole('button', { name: 'Sign out' }).click();
   await expect(main(page)).toContainText('You are signed out.');
   await look();
@@ -93,7 +101,7 @@ test('attack: the token goes elsewhere, or the refresh token gets into the page'
     expect(headers.referer, url).toBeUndefined();
   }
   expect([...places].sort()).toEqual(['authorization to https://api.github.com', 'body of POST /api/end']);
-  expect(seen.map((text) => text.split(token).length - 1)).toEqual([1, 1, 0]); // in sessionStorage, and nowhere after the sign-out
+  expect(seen.map((text) => text.split(token).length - 1)).toEqual([1, 1, 1, 0]); // in sessionStorage, and nowhere after the sign-out
   expect(seen[0]!.replace(JSON.stringify({ session: kept }), '')).not.toContain(token);
   expect(seen.join() + shop.said.join()).not.toMatch(/ghr_|refresh_token/);
   expect(shop.said.join()).not.toContain('must_not_leak');

@@ -1,7 +1,7 @@
 # Design
 
-What is planned, what has been tried, and what is still open. The page signs people in and reads GitHub. It does not
-start releases yet.
+What is planned, what has been tried, and what is still open. The page signs people in, reads GitHub and starts
+releases, so far only against a GitHub that the tests play.
 
 ## Parts
 
@@ -22,10 +22,13 @@ Tech for the public, and whoever wants to with an App of their own.
 Both come from GitHub, with no database:
 
 - **Earlier versions** are the commits that changed the app's version file, and the image tag in each.
-- **A changelog** is the comparison of two versions. In a monorepo it is cut down to the commits that
-  touch the app's `paths`: the comparison itself does not say which commit changed which file, so the
-  page also lists the commits per path and keeps those in both. It does that from each release's own commit:
-  after a merge, Git can leave out of a path's history a commit that an older release has.
+- **A changelog** is every commit that the newer version has and the older one has not. The page reads the history of
+  the code once, at most the last 1,000 commits of the default branch, and tells it from there
+  ([how that is proven](#a-changelog-without-a-comparison)). What it cannot prove, GitHub compares.
+  In a monorepo the changelog is cut down to the commits that touch the app's `paths`: the history does not say which
+  commit changed which file, so the page also lists the commits per path and keeps those in both. It asks for that list
+  from the newest release, and again below each merge commit: after a merge, Git can leave out of a path's history a
+  commit that an older release has. It also asks again where the first 100 commits of the list end.
 - **When a change reached test** comes from the same place: the commits that changed the version file of the
   test environment.
 - **Failed releases** never show up in the version file as such. They need the results that Argo CD
@@ -34,6 +37,20 @@ Both come from GitHub, with no database:
 We checked the first two by hand on a private repository that deploys from tags: they gave its
 production versions and the commits waiting on test. An image tag must name a commit or a Git tag;
 otherwise the page says the changes are unknown instead of showing none.
+
+### A changelog without a comparison
+
+A wrong list is worse than a slow page, so a list counts only when nothing can be missing and nothing can be too much
+(`src/github/history.ts`):
+
+- **Nothing is missing.** The page walks from the newer version to its parents, and stops at what the older version
+  also has. If it meets a commit that was not read, it gives up and GitHub compares the two. The same happens when one
+  of the two versions is not in what was read, for example because it is on another branch.
+- **Nothing is too much.** Without a merge commit every commit is built on the older version, so the older one cannot
+  have it. With one, a merged commit can be in the older version through a commit that was not read: when two have the
+  same time, or a clock was wrong. So GitHub is asked how many commits the first and the last version of a row of
+  releases have. If the lists together are exactly as long as the difference, all of them are right. If not, GitHub
+  compares.
 
 ## Signing in
 
@@ -86,21 +103,27 @@ and says as we do that it protects less than a server in between. The exact step
 GitHub counts [REST requests](https://docs.github.com/en/rest/using-the-rest-api/rate-limits-for-the-rest-api) and
 [GraphQL points](https://docs.github.com/en/graphql/overview/rate-limits-and-query-limits-for-the-graphql-api)
 apart, 5,000 an hour each, **per person** and together with `gh` and every other App they use. For 30 apps of 30
-versions in one repository, measured on a fake GitHub:
+versions in one repository, measured on a fake GitHub (`test/requests.test.ts`):
 
-| | Today | After [09](tasks/09-fewer-requests.md) (calculated) |
+| | Before [09](tasks/09-fewer-requests.md) | Now |
 | --- | --- | --- |
-| First read, and every reload | 870 REST and 206 GraphQL | 25 to 200 GraphQL |
+| First read, and every reload | 870 REST and 206 GraphQL | 23 GraphQL, or 198 with merge commits between all releases |
 | So in one hour | 5 reloads | 25 or more |
-| Looking at it, per visible tab | 8 a minute, about 500 an hour | the same |
-| While a release runs, per tab | 2 to 3 REST every 10 seconds, about 1,000 an hour | the same |
+| Looking at it, per visible tab | 8 a minute, about 500 an hour | the same, and 1 REST a minute for the runs of each workflow |
+| While a release runs, per tab | 2 to 3 REST every 10 seconds, about 1,000 an hour | the same; every 30 seconds with few left |
 
 - **Several tabs** each read for themselves, and a hidden one reads nothing. Five visible ones are fine while nobody
   releases. During a release each of them also uses about 1,000 REST requests an hour, so five would reach the
   limit.
 - **What is kept in the browser:** the sign-in until the tab is closed, the choice of light or dark, and nothing
   else. What was read is in memory only. An answer that never changes is asked for once per tab.
-- Below 1,000 left the board reads every 5 minutes. A start is still possible: it needs about 10.
+- **More requests than that** are needed for a release that the history cannot prove: one comparison each, as before.
+  That is one older than the last 1,000 commits of the code, a version that is not on its default branch, or a merge
+  whose branch was not read completely. If the history cannot be read at all, a read costs as much as before 09.
+- Below 1,000 left of either counter the board says so and reads every 5 minutes. After a read that failed it tries again
+  after a minute. A person who asks for a read gets it, and a start is still possible: it needs about 10, and its read is
+  never shortened. A release that runs is asked for every 30 seconds instead of every 10, because somebody waits for it.
+  The page knows each counter from the last answer that used it, and every read uses both.
 
 ## Approved together, deployed apart
 
@@ -123,13 +146,20 @@ Each app is a job that writes the version and waits for the result Argo CD repor
 it. So an order needs those results, production that syncs by itself, and one workflow for all apps in it.
 What that takes is in [requirements.md](requirements.md).
 
-The list lives in the page. It is not shared with other people, and the demo loses it on reload.
-Every version is checked again on approval; one that is no longer allowed drops out.
+The list lives in the page. It is not shared with other people, and the demo loses it on reload. When the file of the
+board stops being a trial, the page empties the list and says so: what was chosen while nothing could happen must not go
+out with the same click.
+Every version is checked again on approval; one that is no longer allowed drops out. So does one that somebody released
+and took back since the page last read: whoever still wants it has to choose it again. A rollback is never refused for that.
 
 If no answer comes back, the start may have gone through. Its apps are then held: the board does not send them again
 until a later read shows the run or its deployment. A read that shows neither counts when it is at least two minutes
 younger than the start, because GitHub may show a run late. A person can end the hold earlier, or roll back at once,
 by confirming that both starts may run. The hold lives in the page, so a reload forgets it.
+
+GitHub can also take a start, name its run, and then not show that run. For a minute the page says that it runs. After
+that it says that nobody knows, keeps asking, and holds the apps in the same way, until this run shows up, Git has the
+deployment, or a person allows another try.
 
 Deploying starts a workflow that writes one version into one file, the app's production Kustomization.
 Argo CD syncs that app. The mode follows from the order of releases, as in
@@ -142,8 +172,9 @@ There is no server that both have in common. What they share is Git, and only th
 makes a clash unlikely, and the workflow refuses it.
 
 **Right before a start the page reads again:** the file of the board, the versions and results, the blocked
-versions, and the last runs of the workflow. It refuses if production changed since the person looked, if the app is
-in a run, or if a run just started whose list is not known yet. Between that read and the start is usually about a
+versions, and the last runs of the workflow. It refuses if the file or production changed since the person looked, if
+the app is in a run, or if a run just started whose list is not known yet. "Looked" means what was on the screen at the
+click, also when newer data has arrived since, for example behind an open dialog. Between that read and the start is usually about a
 second, and more when GitHub is slow to answer: the page waits up to 20.
 
 **The workflow** remembers which commit was the newest at the start (`GITHUB_SHA`) and refuses when production's
@@ -187,7 +218,8 @@ and read badly. The matrix answers "what runs where" faster.
 
 - **What you can go back to:** versions that ran on production. A release that was skipped there never
   proved itself, so it is not offered. One that production has left stays on offer after a failed rollback to it; if
-  no result shows that it ran well, the board says so.
+  no result shows that it ran well, the board says so. A blocked version is not offered: after a rollback the previous
+  version is the broken one, and the workflow refuses it anyway.
 - **It is the same write:** the older version goes into the file, so Git keeps saying what runs.
 - **After a failure** the old version usually still runs while Git asks for the new one. Going back means
   correcting Git. The live board cannot know which version still runs, and says so.
@@ -202,7 +234,6 @@ and read badly. The matrix answers "what runs where" faster.
 
 ## Open questions
 
-- **What the person saw, as an input of the workflow** ([why](#two-people-at-the-same-moment)).
 - **Version numbers.** The board needs a Git tag per release for "2.8.1". Without one it shows the commit.
 - **Sync status on the board.** Results arrive as commit statuses. Drift does not yet, because Git alone cannot
   tell that a cluster differs from it.

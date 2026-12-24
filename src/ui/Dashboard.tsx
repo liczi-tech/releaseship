@@ -28,7 +28,7 @@ export function Reason({ app, st }: { app: App; st: Status }) {
     case 'failed': return here?.version === null ? <AfterFailure app={app.id} here={here} /> : <>{to} did not start</>;
     case 'drift': return <>The cluster differs from Git</>;
     case 'newest-unknown': return <>{NOT_VISIBLE}</>;
-    case 'by-hand': return <>{app.target === null ? 'Goes to production another way' : byTag(app, config.targets) ? 'Releases by tag are not built yet' : 'The board cannot start this release yet'}</>;
+    case 'by-hand': return <>{app.target === null ? 'Goes to production another way' : byTag(app, config.targets) ? 'Releases by tag are not built yet' : 'The App may not start this release'}</>;
     case 'same': case 'not-shipped': return null;
     default: {
       const missing = [last.id, gate].filter((id) => id && !snapshot.apps[app.id]?.[id]).map((id) => gap(app, id!) ?? 'Version not readable');

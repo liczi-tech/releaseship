@@ -2,8 +2,9 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
+import { readFileSync } from 'node:fs';
 import { CLIENT, FakeGitHub } from './fake-github.ts';
-import { harborShop, SHOP } from './fixtures/harbor-shop.ts';
+import { file, harborShop, INFRA, readyShop, SHOP } from './fixtures/harbor-shop.ts';
 
 const CALLBACK = 'http://127.0.0.1:8791/';
 const VERIFIER = 'v'.repeat(43);
@@ -110,4 +111,88 @@ test('fake GitHub: a repository that is hidden from one person is there for the 
   };
   assert.deepEqual(await see('mona'), [{ __typename: 'Repository' }, 200]);
   assert.deepEqual(await see('hubert'), [null, 404]);
+});
+
+// ---- the release workflow
+const recorded = JSON.parse(readFileSync(new URL('./fixtures/runs.json', import.meta.url), 'utf8'));
+/** The ready shop and somebody who starts its workflow by hand. */
+function workflow() {
+  const w = readyShop();
+  const { github, infra, commits: { now, next } } = w;
+  const ask = async (path: string) => (await github.fetch(`https://api.github.com/repos/${INFRA}/${path}`, { method: 'GET', headers: { Authorization: 'Bearer gh' } })).json() as Promise<any>;
+  return {
+    ...w, ask,
+    start: (inputs: Record<string, string>, ref = 'main') => github.dispatch(INFRA, 'promote.yml', { ref, inputs: { app: 'checkout', several: `checkout@${next}`, in_order: 'false', seen: `checkout@${now}`, block: '', dry_run: 'false', ...inputs } }, github.people.mona!),
+    on: (app: string) => /newTag: (.*)/.exec(infra.commits.get(infra.branches.main!)!.files[file('prod', app)]!)![1],
+    why: () => github.runs.at(-1)!.jobs.flatMap((j) => j.annotations.map((a) => a.message)),
+  };
+}
+
+test('fake workflow: it tells about a run in the shape that GitHub was seen to use', async () => {
+  const { github, start, ask, set, commits: { before } } = workflow();
+  start({ dry_run: 'true' });
+  github.finish();
+  set('prod', before);
+  start({ dry_run: 'true' });
+  github.finish();
+  for (const [name, id] of [['dry run, accepted', 1001], ['dry run, refused by the plan', 1002]] as const) {
+    const real = recorded[name];
+    const run = await ask(`actions/runs/${id}`);
+    const { jobs } = await ask(`actions/runs/${id}/jobs`);
+    assert.deepEqual(Object.keys(real.run).filter((k) => !(k in run)), [], name);
+    const plain = (j: any) => [j.name, j.status, j.conclusion, j.steps.length > 0];
+    assert.deepEqual(jobs.map(plain), real.jobs.map(plain), name);
+    for (const key of ['id', 'html_url', 'check_run_url', 'run_attempt']) assert.ok(key in jobs[0], key);
+    const notes = await ask(`check-runs/${jobs[0].id}/annotations`);
+    assert.deepEqual(notes.map((a: any) => Object.keys(a).sort()), real['annotations of plan'].map((a: any) => Object.keys(a).sort()), name);
+  }
+});
+
+test('fake workflow: it writes one version after the other, reports each, and stops an order at a failure', () => {
+  const { github, start, on, commits: { now, next } } = workflow();
+  const all = (v: string) => ['checkout', 'catalog', 'mailer'].map((id) => `${id}@${v}`).join(', ');
+  github.failing.add('catalog');
+  start({ several: all(next), seen: all(now), in_order: 'true' });
+  github.finish();
+  assert.deepEqual(github.runs[0]!.jobs.map((j) => [j.name, j.conclusion, j.steps.length > 0]), [['plan', 'success', true], ['checkout', 'success', true], ['catalog', 'failure', true], ['mailer', 'cancelled', false]]);
+  assert.deepEqual([on('checkout'), on('catalog'), on('mailer')], [`sha-${next}`, `sha-${next}`, `sha-${now}`]);
+});
+
+test('fake workflow: it refuses what production does not run any more, and a list that does not fit', () => {
+  const { github, start, why, set, on, commits: { before, now, next } } = workflow();
+  const refused = (inputs: Record<string, string>, reason: RegExp) => { start(inputs); github.finish(); assert.match(why().join('\n'), reason); assert.equal(github.runs.at(-1)!.jobs.length, 2, 'only the plan ran'); };
+  refused({ seen: `checkout@${before}` }, new RegExp(`Refused: checkout changed on prod since you looked: you saw ${before}, prod now runs sha-${now}\\. Look again`));
+  refused({ seen: `checkout@${now}, catalog@${now}` }, /Refused: seen: /);
+  refused({ seen: `catalog@${now}` }, /Refused: seen: /);
+  refused({ seen: `checkout@"${now}"` }, /Refused: seen: /);
+  refused({ several: `checkout@${next}, checkout@${now}` }, /twice/);
+  refused({ several: 'checkout@6a31a3d, checkout@1111111' }, /no image of 6a31a3d/);
+  set('prod', '1.5.0', ['checkout']);
+  refused({ seen: 'checkout@1.5.1' }, /you saw 1\.5\.1, prod now runs 1\.5\.0/);
+  start({ seen: 'checkout@1.5.0', several: `checkout@sha-${next.slice(0, 7)}` });
+  github.finish();
+  assert.equal(on('checkout'), `sha-${next}`);
+});
+
+test('fake workflow: two at the same moment, one writes. A version that is already there is green and writes nothing', () => {
+  const { github, infra, start, why, commits: { before, now } } = workflow();
+  start({});
+  start({ several: `checkout@${before}` });
+  github.finish();
+  assert.deepEqual(github.runs.map((r) => r.conclusion), ['success', 'failure']);
+  assert.match(why().join(), /changed on prod since this run started/);
+  const tip = infra.branches.main;
+  start({ seen: `checkout@${now}` }); // whatever was seen
+  github.finish();
+  assert.deepEqual([github.runs[2]!.conclusion, infra.branches.main], ['success', tip]);
+});
+
+test('fake workflow: a start that GitHub does not take', () => {
+  const { github, start } = workflow();
+  assert.equal(start({}, 'gone').status, 422);
+  assert.equal(start({ wrong: 'x' }).status, 422);
+  assert.equal(start({ app: 'other' }).status, 422);
+  assert.equal(github.dispatch(INFRA, 'other.yml', { ref: 'main' }, github.people.mona!).status, 404);
+  assert.equal(github.dispatch(INFRA, 'promote.yml', { ref: 'main' }, { ...github.people.mona!, readOnly: true }).status, 403);
+  assert.equal(github.runs.length, 0);
 });

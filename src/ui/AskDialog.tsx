@@ -91,7 +91,7 @@ export function AskDialog({ question: { app, from, to, pick }, send, close, refu
             <label><input type="checkbox" required checked={sure} onChange={(e) => setSure(e.target.checked)} />Start this anyway. An earlier start of {app.name} got no answer: both may run, and the one that writes last decides what runs on {last.name}.</label></div>
         ) : null}
         {problem ? <p className="advice warn" ref={answer} tabIndex={-1}>{problem.text}</p> : null}
-        <div className="buttons"><button type="button" className="btn quiet" onClick={() => dialog.current!.close()}>Cancel</button>
+        <div className="buttons"><button type="button" className="btn quiet" onClick={() => dialog.current!.close()}>{sending ? 'Close' : 'Cancel'}</button>
           <button type="submit" disabled={sending} className={`btn ${back ? 'danger' : 'primary'}`}>{back ? `Roll back to ${next}` : sync ? `Sync ${next} again` : `Deploy ${next} again`}</button></div>
       </form>
     </dialog>

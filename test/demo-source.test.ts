@@ -22,7 +22,7 @@ function demo(t: TestContext) {
 }
 const item = { catalog: { app: 'catalog', from: '1.13.0', to: '1.14.1' }, checkout: { app: 'checkout', from: '2.6.0', to: '2.8.1' }, storefront: { app: 'storefront', from: '6.2.0', to: '6.3.1' } };
 const back = { app: 'checkout', from: '2.6.0', to: '2.4.0' };
-const send = (source: Source, items: ReleaseRequest['items'], more?: Partial<ReleaseRequest>) => source.release({ items, inOrder: false, block: null, ...more });
+const send = (source: Source, items: ReleaseRequest['items'], more?: Partial<ReleaseRequest>) => source.release({ items, inOrder: false, block: null, ...more }, source.getSnapshot()!);
 const refused = (code: string, app?: string) => (e: unknown) => {
   assert.ok(e instanceof Refused);
   assert.deepEqual([e.problem.code, e.problem.app], [code, app]);

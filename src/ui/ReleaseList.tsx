@@ -11,8 +11,8 @@ interface Props {
   runs: Run[];
   /** Starts that GitHub accepted, but whose run is not visible yet. */
   sent: { url: string | null; apps: AppId[] }[];
-  /** Apps whose last start got no answer. */
-  held: { app: AppId; to: Version }[];
+  /** Apps whose last start got no answer, or whose run never showed up. */
+  held: { app: AppId; to: Version; run?: string }[];
   /** The person allows another start of a held app. */
   allow: (app: AppId) => void;
   refusals: Problem[];
@@ -30,10 +30,11 @@ type Item = PlanItem<Release>;
 
 const Refusal = ({ problem }: { problem: Problem }) => <p className="advice warn" data-refusal={problem.code} tabIndex={-1}>{problem.text}</p>;
 /** A start without an answer. It has the focus like a refusal, and says what another try can do. */
-function Held({ app, to, allow }: { app: App; to: Version; allow: () => void }) {
+function Held({ app, to, accepted, allow }: { app: App; to: Version; /** GitHub named its run. */ accepted: boolean; allow: () => void }) {
+  const what = <>{app.name} <Ver app={app.id} v={to} /></>;
   return (
     <div className="advice warn" data-refusal="maybe-started" tabIndex={-1}>
-      <p>No answer came back for {app.name} <Ver app={app.id} v={to} />, so it may have started. <LookInGitHub app={app} />. If it did start and you allow another try, it can be deployed twice.</p>
+      <p>{accepted ? <>GitHub took the start of {what}, but shows no run of it</> : <>No answer came back for {what}</>}, so it may have started. <LookInGitHub app={app} />. If it did start and you allow another try, it can be deployed twice.</p>
       <p><button className="btn quiet" aria-label={`Allow another try: ${app.name}`} onClick={allow}>Allow another try</button></p>
     </div>
   );
@@ -117,6 +118,7 @@ function RunLine({ run, item, app }: { run: Run; item: RunItem; app: App }) {
                 : state === 'done' ? run.dryRun ? 'Nothing was deployed' : `Runs on ${last.name}`
                   : <Outside href={item.url ?? run.url}>{NO_ANSWER}</Outside>}
         </div>
+        {item.notes?.map((text) => <p key={text} className="sub lines">{text}</p>)}
       </div>
       {failedNow && here.version !== null && mayAsk(app) && releaseAction(snapshot.config, app, snapshot, here.version).action
         ? <button className="btn quiet" aria-label={`Put back… ${app.name}`} onClick={() => ask(app, here.version!)}>Put back…</button> : null}
@@ -197,7 +199,7 @@ export function ReleaseList({ inOrder, setInOrder, open, setOpen, sending, appro
           <section>
             <div className="list-sub"><h3>{going ? 'Deploying' : plain ? 'Finished' : 'Last runs'}</h3>{going || !clear || !over ? null : <button className="link" onClick={clear}>Clear</button>}</div>
             {general.map((p, i) => <Refusal key={i} problem={p} />)}
-            {unanswered.map(({ app: id, to }) => { const app = config.apps.find((a) => a.id === id); return app ? <Held key={id} app={app} to={to} allow={() => allow(id)} /> : null; })}
+            {unanswered.map(({ app: id, to, run }) => { const app = config.apps.find((a) => a.id === id); return app ? <Held key={id} app={app} to={to} accepted={run !== undefined} allow={() => allow(id)} /> : null; })}
             {sent.map((s) => <p key={s.apps.join()} className="advice">Sent: {s.apps.map((id) => config.apps.find((a) => a.id === id)?.name).join(', ')}. <Outside href={s.url}>Waiting for GitHub to show the run.</Outside></p>)}
             {story.map(({ run, lines, back }) => (
               <div key={run.id}>
@@ -235,7 +237,7 @@ export function ReleaseList({ inOrder, setInOrder, open, setOpen, sending, appro
       {plan.length ? (
         <div className="list-foot">
           {plan.length > 1 ? <div className="themes two" role="group" aria-label="How to deploy">{orderButton(false, 'All at once')}{orderButton(true, 'In this order')}</div> : null}
-          <button className="btn primary" disabled={sending} onClick={approve}>Approve and deploy {plural(plan.length, 'app')}</button>
+          <button className="btn primary" disabled={sending || held !== null} onClick={approve}>Approve and deploy {plural(plan.length, 'app')}</button>
           {plan.length > 1 ? <p className="sub">{apart ? 'Different workflows release these apps, so they cannot wait for each other. If one fails, the others carry on.'
             : inOrder ? 'Each app starts when the one above it is healthy. If one fails, the rest does not start.' : 'All start together. If one fails, the others carry on. Drag to set an order.'}</p> : null}
           <details><summary>Do it in GitHub instead</summary><ManualSteps items={plan} inOrder={ordered} /></details>
