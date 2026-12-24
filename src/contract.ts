@@ -65,6 +65,8 @@ export interface RunItem {
   /** Which of the three steps, when the source knows it (demo). */
   phase: 0 | 1 | 2 | null;
   url: string | null;
+  /** What the workflow said when it went wrong here, in its own words. */
+  notes?: string[];
 }
 export interface Run {
   /** `target`: a key in `targets`. Missing: the source does not say (demo). */

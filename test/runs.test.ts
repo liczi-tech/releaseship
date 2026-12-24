@@ -39,7 +39,7 @@ function gitHub(first: { run: any; jobs?: any[] | null; notes?: any[] | Response
     const other = w.instead(path);
     if (other) return other;
     if (path === 'actions/workflows/promote.yml/runs') {
-      assert.deepEqual(Object.fromEntries(searchParams), { event: 'workflow_dispatch', branch: 'main', per_page: '10' });
+      assert.deepEqual(Object.fromEntries(searchParams), { event: 'workflow_dispatch', branch: 'main', per_page: '30' });
       return Response.json({ total_count: w.all.length, workflow_runs: w.all.map((r) => r.run) });
     }
     const mine = w.all.find((r) => path.startsWith(`actions/runs/${r.run.id}`) || (r.jobs ?? []).some((j) => path === `check-runs/${/\d+$/.exec(j.check_run_url)?.[0]}/annotations`));
@@ -136,6 +136,33 @@ test('runs, a refusal: every sentence of the workflow, and nothing else', async 
   for (const none of [[], [note('Process completed with exit code 1.')], new Response('', { status: 403 }), new Response('<html>'), Response.json({ message: 'x' })]) assert.deepEqual(await why(none), [[], `1001/job/${refusedPlan.id}`]);
 });
 
+test('runs, an app that went wrong: what the workflow says about it, and a script that broke leaves it unknown', async () => {
+  const note = (message: string, annotation_level = 'failure') => ({ annotation_level, title: '', message, path: '.github' });
+  const said = async (message: string, deployments: Deployment[] = [], more: object = {}) => {
+    const bad = job('checkout', { conclusion: 'failure', check_run_url: 'https://api.github.com/repos/x/y/check-runs/7008', ...more });
+    const [r] = await gitHub([{ run: run(), jobs: [bad], notes: [note('Process completed with exit code 1.'), note('Node 20 is old', 'warning'), note(message)] }]).show(deployments);
+    return [r!.status, r!.items[0]!.state, r!.items[0]!.notes];
+  };
+  const failure = [deployed('checkout', 'failed')];
+  const broken = 'BROKEN: KeyError in release, line 912 of release-prod.py. Look at Argo CD: it may be released. The log says more';
+  assert.deepEqual(await said(broken), ['unknown', 'unknown', [broken]]);
+  assert.deepEqual(await said(broken, failure), ['unknown', 'unknown', [broken]], 'also when Argo CD said something, maybe about an earlier try');
+  assert.deepEqual(await said('checkout FAILED: the pods do not start', failure), ['failed', 'failed', ['checkout FAILED: the pods do not start']]);
+  assert.deepEqual(await said('checkout is UNKNOWN: no answer in 20 minutes'), ['unknown', 'unknown', ['checkout is UNKNOWN: no answer in 20 minutes']]);
+  const [unread] = await gitHub([{ run: run(), jobs: [job('checkout', { conclusion: 'failure' })], notes: new Response('', { status: 403 }) }]).show(failure);
+  assert.deepEqual([unread!.status, 'notes' in unread!.items[0]!], ['failed', false]);
+  const plan = await one({}, [refusedPlan, skipped], [], [note('BROKEN: TypeError in plan, line 877 of release-prod.py. Nothing was released. The log says more')]);
+  assert.deepEqual([plan.status, plan.items[0]!.state, plan.refusal], ['refused', 'not-started', ['BROKEN: TypeError in plan, line 877 of release-prod.py. Nothing was released. The log says more']]);
+});
+
+test('runs: what a job says is read once, also while the rest of the run goes on', async () => {
+  const bad = job('checkout', { conclusion: 'failure', check_run_url: 'x/7008' });
+  const w = gitHub([{ run: run({ display_title: `Release checkout@${TWO}, catalog@${TWO}`, status: 'in_progress', conclusion: null }), jobs: [planned, bad], notes: [{ annotation_level: 'failure', message: 'checkout is UNKNOWN: x' }] }]);
+  for (let i = 0; i < 3; i++) await w.show();
+  assert.equal(w.asked.filter((x) => x.endsWith('/annotations')).length, 1);
+  assert.deepEqual((await w.show())[0]!.items.map((i) => i.notes), [['checkout is UNKNOWN: x'], undefined]);
+});
+
 test('attack: the address of a check run leads elsewhere, and only its number is used', async () => {
   for (const [check_run_url, expected] of [['https://evil.example/repos/evil/x/check-runs/5011', ['check-runs/5011/annotations']], ['https://api.github.com/repos/evil/x/check-runs/5011?x=/../../user', []], ['', []]] as const) {
     const w = gitHub([{ run: run(), jobs: [{ ...refusedPlan, check_run_url }] }]);
@@ -156,6 +183,11 @@ test('runs, started elsewhere: the apps come from the name of the run', async ()
   // Without a list in the name, the jobs say which apps, but not which versions.
   assert.deepEqual(await items('Release to production', [planned, job('checkout'), job('evil'), skipped]), ['elsewhere', false, ['checkout', null, null, null]]);
   for (const nothing of ['Release to production', 'Release prod', '', 'Release my-checkout, x.catalog']) for (const jobs of [[], [planned]]) assert.deepEqual(await items(nothing, jobs), ['elsewhere', false], `${nothing}: its apps are not known yet`);
+  for (const [title, dryRun] of [['Release something refused', false], ['Show something refused', true]] as const) {
+    assert.deepEqual(await items(title), ['elsewhere', dryRun], 'it names no app');
+    const [refused] = await gitHub([{ run: run({ display_title: title }), jobs: [refusedPlan, skipped], notes: [{ annotation_level: 'failure', message: 'Refused: x' }] }]).show();
+    assert.deepEqual([refused!.status, refused!.items, refused!.refusal], ['refused', [], ['Refused: x']]);
+  }
   assert.deepEqual(await items(`Release other@${ONE}`), ['elsewhere', false], 'nobody knows before the plan is done');
   assert.equal(await items(`Release other@${ONE}`, [planned, job('other')]), undefined, 'only apps of somebody else');
   assert.deepEqual(listIn('_checkout@1, a.checkout@2 checkout@3!'), { whole: false, apps: [{ app: 'a.checkout', to: '2' }, { app: 'checkout', to: '3' }] });
@@ -208,8 +240,18 @@ test('runs: a start of this tab is there before GitHub shows it, and one that ne
   w.runs.started({ id: '1001', target: 'cluster', items: [{ app: 'checkout', from: TWO, to: ONE, mode: 'rollback' }], inOrder: false, dryRun: false, before: new Set() }, INFRA);
   const [first] = await w.show();
   assert.deepEqual([first!.status, first!.startedBy, first!.items[0]], ['running', 'board', { app: 'checkout', from: TWO, to: ONE, mode: 'rollback', state: 'waiting', phase: null, url: null }]);
-  w.now += 120_001;
+  // Asked for by its number, GitHub says 404 for a few seconds.
+  w.now += 60_000;
+  assert.equal(await w.runs.watch(), false);
+  assert.deepEqual((await w.show()).map((r) => [r.status, ...states(r)]), [['running', 'checkout waiting']]);
+  w.now += 1;
   assert.deepEqual((await w.show()).map((r) => [r.status, ...states(r)]), [['unknown', 'checkout unknown']]);
+  // It is still asked for, so a late answer counts.
+  w.asked.length = 0;
+  w.all = [{ run: run({ id: 1001, status: 'in_progress', conclusion: null }), jobs: [planned, job('checkout', { status: 'in_progress', conclusion: null })] }];
+  w.instead = (path) => (path.endsWith('.yml/runs') ? Response.json({ workflow_runs: [] }) : undefined);
+  assert.deepEqual((await w.show()).map((r) => [r.status, ...states(r)]), [['running', 'checkout running']]);
+  assert.ok(w.asked.includes('actions/runs/1001'));
   // Its name does not matter, because this tab knows what it started.
   const shown = gitHub([{ run: run({ display_title: 'Release evil@1' }), jobs: [planned, job('checkout')] }]);
   shown.runs.started({ id: '1001', target: 'cluster', items: [{ app: 'checkout', from: TWO, to: ONE, mode: 'rollback' }], inOrder: false, dryRun: false, before: new Set() }, INFRA);

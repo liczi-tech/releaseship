@@ -49,6 +49,7 @@ const live = (): Snapshot => ({
   blocked: {}, runs: [], gaps: [],
 });
 
+export const LONG = `Refused: checkout: ${'sha-9f31c2e0a41d7f3c08e5f717ac9d26d0f7aa3be1 is not healthy on test, '.repeat(23)}${'k8s/test/checkout/'.repeat(4)}. Look again`;
 const checkout = (s: Snapshot) => s.config.apps[0]!;
 const ROWS: Record<string, (s: Snapshot) => void> = {
   live: () => {},
@@ -90,6 +91,10 @@ const ROWS: Record<string, (s: Snapshot) => void> = {
   'order-running': (s) => { s.runs = [run({ inOrder: true, items: [item({}), item({ app: 'catalog', from: 'catalog-2', to: 'catalog-3', state: 'waiting' })] })]; },
   'order-overtaken': (s) => { s.runs = [run({ id: 'run-2', status: 'done', items: [item({ app: 'catalog', from: 'catalog-2', to: 'catalog-1', mode: 'rollback', state: 'done' })] }), run({ inOrder: true, status: 'failed', items: [item({ state: 'failed' }), item({ app: 'catalog', from: 'catalog-2', to: 'catalog-3', state: 'not-started' })] })]; },
   'no-history': (s) => { s.releases.checkout = s.releases.checkout!.slice(0, 1); },
+  // One line of 1,600 characters with commits in it, as the promotion check writes it.
+  'refused-long': (s) => { s.runs = [run({ status: 'refused', refusal: [LONG], items: [item({ state: 'not-started' })] })]; },
+  'plan-broken': (s) => { s.runs = [run({ status: 'refused', refusal: ['BROKEN: TypeError in plan, line 877 of release-prod.py. Nothing was released. The log says more'], items: [item({ state: 'not-started' })] })]; },
+  'app-broken': (s) => { s.runs = [run({ status: 'unknown', items: [item({ state: 'unknown', url: 'https://github.com/harbor-shop/infra/actions/runs/1/job/7', notes: [`BROKEN: KeyError in release, line 912 of release-prod.py. Look at Argo CD: it may be released. The log says more ${'x'.repeat(200)}`] }), item({ app: 'catalog', from: 'catalog-2', to: 'catalog-3', state: 'failed', notes: ['catalog FAILED: the pods do not start'] })] })]; },
   old: (s) => { s.readAt = before(12); },
   trial: (s) => { s.dryRun = true; },
   'trial-done': (s) => { s.dryRun = true; s.runs = [run({ status: 'done', dryRun: true, items: [item({ state: 'not-started' })] })]; },

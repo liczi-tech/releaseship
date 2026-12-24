@@ -224,6 +224,8 @@ export class FakeGitHub {
   dispatched: any[] = [];
   /** Apps whose next deployment fails, as Argo CD reports it. */
   failing = new Set<string>();
+  /** Jobs whose script breaks: `plan`, or an app after it was written. */
+  breaking = new Set<string>();
   /** The start arrives, and its answer does not. */
   losesAnswers = false;
   /** Old names of repositories. GitHub leads from there to the new one. */
@@ -346,7 +348,7 @@ export class FakeGitHub {
     const plan = run.jobs[0] ?? (run.jobs = [this.#job('plan')])[0]!;
     if (plan.status === 'queued') return this.#begin(plan);
     if (plan.status === 'in_progress') {
-      const no = this.#plan(run);
+      const no = this.breaking.delete('plan') ? ['BROKEN: TypeError in plan, line 877 of release-prod.py. Nothing was released. The log says more'] : this.#plan(run);
       this.#end(plan, no.length ? 'failure' : 'success', no);
       if (no.length || run.inputs.dry_run === 'true') {
         const skipped = this.#job('matrix.release.app'); // the raw name: the matrix was never made
@@ -372,9 +374,14 @@ export class FakeGitHub {
         infra.status(job.wrote, context, 'PENDING', at);
         continue;
       }
+      if (this.breaking.delete(app.id)) {
+        this.#end(job, 'failure', ['BROKEN: KeyError in release, line 912 of release-prod.py. Look at Argo CD: it may be released. The log says more']);
+        if (run.inputs.in_order === 'true') for (const rest of open()) this.#end(rest, 'cancelled');
+        continue;
+      }
       const bad = this.failing.delete(app.id);
       infra.status(job.wrote, context, bad ? 'FAILURE' : 'SUCCESS', at);
-      this.#end(job, bad ? 'failure' : 'success');
+      this.#end(job, bad ? 'failure' : 'success', bad ? [`${app.id} FAILED: Argo CD reports a failure for ${written(to)}`] : []);
       if (bad && run.inputs.in_order === 'true') for (const rest of open()) this.#end(rest, 'cancelled'); // fail-fast
     }
     if (open().length === 0) [run.status, run.conclusion] = ['completed', run.jobs.every((j) => j.conclusion === 'success') ? 'success' : 'failure'];

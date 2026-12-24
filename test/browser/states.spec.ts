@@ -199,6 +199,44 @@ test.describe('what is not known', () => {
     await expect(page.getByRole('status')).toHaveText('The workflow refused the list');
   });
 
+  test('a script that broke: its text as it is, in the plan and at an app, which is not back in the list', async ({ page }) => {
+    await dashboard(page, 'running');
+    await show(page, 'plan-broken');
+    await expect(panel(page).getByText('BROKEN: TypeError in plan, line 877 of release-prod.py. Nothing was released. The log says more', { exact: true })).toBeVisible();
+    await page.goto('about:blank');
+    await dashboard(page, 'running');
+    await show(page, 'app-broken');
+    await expect(panel(page).getByText(/^BROKEN: KeyError in release, line 912/)).toBeVisible();
+    await expect(panel(page).getByText('catalog FAILED: the pods do not start', { exact: true })).toBeVisible();
+    await expect(panel(page).getByRole('link', { name: 'No result. Look in GitHub before you try again.' })).toBeVisible();
+    await expect.poll(() => order(page)).toEqual([]);
+  });
+
+  test('at 360 px a long refusal and a long message at an app can be read to the end', async ({ page }) => {
+    await page.setViewportSize({ width: 360, height: 740 });
+    for (const [state, start, end] of [['refused-long', /^Refused: checkout: sha-/, 1600], ['app-broken', /^BROKEN: KeyError/, 300]] as const) {
+      await page.goto('about:blank');
+      await dashboard(page, 'running');
+      await show(page, state);
+      if (state === 'app-broken') await panel(page).getByRole('button', { name: /^(Show|Review)$/ }).click(); // a refusal opens by itself
+      const text = panel(page).getByText(start);
+      await expect(text).toBeVisible();
+      expect((await text.textContent())!.length).toBeGreaterThanOrEqual(end);
+      const box = await text.evaluate(async (el) => {
+        const range = document.createRange();
+        range.selectNodeContents(el);
+        el.scrollIntoView({ block: 'end' });
+        const lines = [...range.getClientRects()];
+        const last = lines.at(-1)!;
+        const list = el.closest('.list-body')!.getBoundingClientRect();
+        return { left: Math.min(...lines.map((r) => r.left)), right: Math.max(...lines.map((r) => r.right)), end: last.bottom <= list.bottom + 1 && last.top >= list.top - 1, clipped: el.scrollWidth > el.clientWidth + 1, page: document.documentElement.scrollWidth };
+      });
+      expect(box, state).toEqual({ left: expect.any(Number), right: expect.any(Number), end: true, clipped: false, page: 360 });
+      expect(box.left).toBeGreaterThanOrEqual(0);
+      expect(box.right, state).toBeLessThanOrEqual(360);
+    }
+  });
+
   for (const [state, href] of [['run-unknown', RUN], ['item-unknown', `${RUN}/job/7`]] as const) {
     test(`${state === 'run-unknown' ? 'a run' : 'an item'} without a result: "No result. Look in GitHub before you try again."`, async ({ page }) => {
       await dashboard(page, 'running');

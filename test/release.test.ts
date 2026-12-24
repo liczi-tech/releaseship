@@ -248,6 +248,17 @@ test('check 10, busy: a run whose apps nobody knows yet holds every app of its t
   assert.equal(w.starts(), 2);
 });
 
+test('check 10, busy: an active run behind 29 newer ones is seen by a page that was just loaded', async (t) => {
+  const w = await ready(t);
+  const hubert = (app: string) => w.github.dispatch(INFRA, 'promote.yml', { ref: 'main', inputs: { app, several: `${app}@${w.commits.next}`, dry_run: String(app !== 'checkout') } }, w.github.people.hubert!);
+  hubert('checkout');
+  for (let i = 0; i < 29; i++) hubert('mailer');
+  w.github.finish(w.github.runs.slice(1));
+  w.github.dispatched.length = 0;
+  await w.load();
+  await refused(w, w.deploy(), 'busy', { app: 'checkout' });
+});
+
 test('check 10, busy: when the runs cannot be read, only a rollback starts', async (t) => {
   const w = await ready(t);
   w.github.instead = (what) => (what.endsWith('/runs') ? new Response('', { status: 500 }) : undefined);
@@ -588,7 +599,7 @@ test('two people at the same moment, and both lists were already accepted: one w
   await mona.pass(10_000);
   const [run] = hubert.source.getSnapshot()!.runs;
   assert.deepEqual([run!.id, run!.status, run!.items[0]!.state], ['1002', 'unknown', 'unknown']);
-  assert.match(run!.items[0]!.url!, /\/actions\/runs\/1002\/job\/\d+$/, 'the reason is there');
+  assert.match(run!.items[0]!.notes!.join(), /^Refused: checkout changed on prod since this run started/);
   assert.equal(hubert.source.getSnapshot()!.apps.checkout!.prod!.version, mona.commits.next);
 });
 
@@ -620,6 +631,55 @@ test('approve three in an order, the second fails: the third is not started, and
   // What failed can be tried again, and what did not start too.
   await w.release({ items: [{ app: 'catalog', from: next, to: next }, { app: 'mailer', from: now, to: next }], inOrder: false, block: null });
   assert.equal(w.github.dispatched.length, 2);
+});
+
+test('a run that was just started can answer 404: the page keeps what it knows, holds the app, and goes on asking', async (t) => {
+  const w = await ready(t);
+  let hidden = true;
+  w.github.instead = (what) => (!hidden ? undefined : what.endsWith('/actions/runs/1001') ? Response.json({ message: 'Not Found' }, { status: 404 }) : what.endsWith('.yml/runs') ? Response.json({ total_count: 0, workflow_runs: [] }) : undefined);
+  await w.release(w.deploy());
+  for (let i = 0; i < 5; i++) {
+    await w.pass(10_000);
+    assert.deepEqual(w.runs(), [['running', 'checkout waiting']]);
+  }
+  assert.equal(w.github.seen.filter((x) => x.endsWith('/actions/runs/1001')).length, 5);
+  assert.equal((await problemOf(w.release(w.deploy()))).code, 'busy');
+  hidden = false;
+  w.github.step(3);
+  await w.pass(10_000);
+  assert.deepEqual(w.runs(), [['running', 'checkout running']]);
+  assert.equal(w.starts(), 1);
+  await t.test('and one that stays away is unknown after a minute, until it shows up', async (t) => {
+    const w = await ready(t);
+    let hidden = true;
+    w.github.instead = (what) => (hidden && /\/actions\/(runs\/1001|workflows\/promote\.yml\/runs)$/.test(what) ? Response.json({ workflow_runs: [], total_count: 0 }, { status: what.endsWith('.yml/runs') ? 200 : 404 }) : undefined);
+    await w.release(w.deploy());
+    await w.pass(60_000);
+    assert.deepEqual(w.runs(), [['running', 'checkout waiting']]);
+    await w.pass(10_000);
+    assert.deepEqual(w.runs(), [['unknown', 'checkout unknown']]);
+    hidden = false;
+    w.github.step(3);
+    assert.equal((await problemOf(w.release(w.deploy()))).code, 'busy', 'the read before a start asks for it again');
+    assert.deepEqual([w.runs(), w.starts()], [[['running', 'checkout running']], 1]);
+  });
+});
+
+test('the script of the workflow breaks: in the plan nothing was released, at an app nobody knows, and the rest is not started', async (t) => {
+  const w = await ready(t);
+  w.github.breaking.add('plan');
+  await w.release(w.deploy());
+  w.github.finish();
+  await w.pass(10_000);
+  const [plan] = w.source.getSnapshot()!.runs;
+  assert.deepEqual([plan!.status, plan!.items[0]!.state, plan!.refusal], ['refused', 'not-started', ['BROKEN: TypeError in plan, line 877 of release-prod.py. Nothing was released. The log says more']]);
+  w.github.breaking.add('catalog');
+  await w.release({ ...w.deploy('catalog', 'mailer'), inOrder: true });
+  w.github.finish();
+  await w.pass(10_000);
+  const [run] = w.source.getSnapshot()!.runs;
+  assert.deepEqual([run!.status, ...run!.items.map((i) => i.state)], ['unknown', 'unknown', 'not-started']);
+  assert.match(run!.items[0]!.notes!.join(), /^BROKEN: .*Look at Argo CD: it may be released\. The log says more$/);
 });
 
 test('a rollback with a block: the version that left is blocked in Git', async (t) => {

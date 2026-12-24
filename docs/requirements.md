@@ -51,7 +51,10 @@ How it should behave:
 - **Name the jobs so that the board can read them:** `plan` checks the list, and each other job has the id of its app as
   its name. Any other job is ignored, so an app cannot be called `plan`.
 - **Say why you refuse:** each reason as its own line `::error::Refused: …` in the job `plan`, at most 10. The board shows
-  them as they are. Without them it only links to the job.
+  them as they are. Without them it only links to the job. The same works in the job of an app, for example
+  `::error::checkout FAILED: …` or `::error::checkout is UNKNOWN: …`.
+- **Say when the script itself broke:** `::error::BROKEN: …`. In the job `plan` nothing was released. In the job of an app
+  nobody knows, so the board shows that app as unknown, whatever else is reported.
 - **Treat every input as hostile.** Whoever may start the workflow can put anything into it, also without the board.
   Pass inputs to a script through `env:`, never as `${{ }}` inside `run:`, because GitHub pastes the text into the
   script

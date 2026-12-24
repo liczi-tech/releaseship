@@ -117,6 +117,7 @@ function RunLine({ run, item, app }: { run: Run; item: RunItem; app: App }) {
                 : state === 'done' ? run.dryRun ? 'Nothing was deployed' : `Runs on ${last.name}`
                   : <Outside href={item.url ?? run.url}>{NO_ANSWER}</Outside>}
         </div>
+        {item.notes?.map((text) => <p key={text} className="sub lines">{text}</p>)}
       </div>
       {failedNow && here.version !== null && mayAsk(app) && releaseAction(snapshot.config, app, snapshot, here.version).action
         ? <button className="btn quiet" aria-label={`Put back… ${app.name}`} onClick={() => ask(app, here.version!)}>Put back…</button> : null}
