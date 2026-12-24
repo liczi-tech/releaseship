@@ -11,10 +11,11 @@ export const boardName = ({ repo, branch }: BoardId) => (branch === null ? repo 
 const noBoard = (text: string): Problem => ({ code: 'no-board', text });
 
 /**
- * Only the name of a branch, as `git check-ref-format` allows it, without signs that look like a space. A commit or a pull
- * request is none: GitHub also finds those of forks, which strangers write.
+ * Only the name of a branch, as `git check-ref-format` allows it, without signs that look like a space or
+ * that nobody sees: "main" with one of those is another branch. A commit or a pull request is none: GitHub also finds
+ * those of forks, which strangers write.
  */
-const isBranchName = (text: string) => isBranch(text) && text.length <= 255 && !/[~^?*[\\\p{C}\u2800\u3164\u115f\u1160\uffa0]|@\{|\/\/|^\/|\/$|(^|\/)\.|\.$|\.lock(\/|$)/u.test(text)
+const isBranchName = (text: string) => isBranch(text) && text.length <= 255 && !/[~^?*[\\\p{C}\u2800\p{DI}]|@\{|\/\/|^\/|\/$|(^|\/)\.|\.$|\.lock(\/|$)/u.test(text)
   && !/^(refs\/.*|HEAD|@|[0-9a-fA-F]{40}|[0-9a-fA-F]{64})$/.test(text);
 
 /** The board that `/?board=owner/name&branch=name` means, or what a person can do instead. */

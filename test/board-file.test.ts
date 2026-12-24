@@ -54,6 +54,10 @@ test('attack: a branch name with more in it, such as ":" or ".."', () => {
     'a..b', '..', 'x:y', 'main:secret', ':', 'a b', ' ', 'a\u00a0b', 'a\tb', 'a\nb', 'a\u0000b', 'a\u007fb', 'a\u202eb', 'a\u200bb', 'your\u2800account', 'a\u3164b', '', '/a', 'a/', 'a//b', '.a', 'a/.b', 'a.', 'a.lock', 'a?', 'a*', 'a[b', 'a\\b', 'a'.repeat(256)]);
 });
 
+test('attack: a branch that looks like another one, because a sign in its name is not drawn', () => {
+  refusesBranches(['main\ufe0f', 'main\u034f', 'ma\u180bin', 'main\u{e0100}', '\u115fmain', 'main\u1160', 'main\uffa0', 'main\u3164']);
+});
+
 test('the file is read from the default branch, or from the branch in the address', async () => {
   const w = shop();
   assert.deepEqual(await w.read(), JSON.parse(JSON.stringify(w.config)));

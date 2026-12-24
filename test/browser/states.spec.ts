@@ -684,6 +684,37 @@ test.describe('approving on a live source', () => {
     expect((await asked(page)).map((r) => r.items.map((i) => i.app))).toEqual([['search'], ['checkout']]);
   });
 
+  test('a double click on "Allow another try" allows one app, and not the one that moves up', async ({ page }) => {
+    await dashboard(page, 'live');
+    await lose(page, 'Checkout', 'Catalog');
+    const box = (await allow(page, 'Checkout').boundingBox())!;
+    const at = [box.x + box.width / 2, box.y + box.height / 2] as const;
+    await page.mouse.click(...at);
+    await expect(allow(page, 'Checkout')).toHaveCount(0);
+    await page.mouse.down({ clickCount: 2 });
+    await page.mouse.up({ clickCount: 2 });
+    await expect(page.getByRole('status')).toHaveText('Checkout can be released again');
+    await expect(allow(page, 'Catalog')).toBeVisible();
+  });
+
+  test.describe('on a phone', () => {
+    test.use({ hasTouch: true });
+    test('a double tap counts as one, also in a browser that reports two first clicks', async ({ page }) => {
+      await dashboard(page, 'live');
+      await lose(page, 'Checkout', 'Catalog');
+      await page.evaluate(() => { Object.defineProperty(UIEvent.prototype, 'detail', { get: () => 1 }); }); // as Safari does for touch
+      const box = (await allow(page, 'Checkout').boundingBox())!;
+      const tap = () => page.touchscreen.tap(box.x + box.width / 2, box.y + box.height / 2);
+      await tap();
+      await tap();
+      await expect(page.getByRole('status')).toHaveText('Checkout can be released again');
+      await expect(allow(page, 'Catalog')).toBeVisible();
+      await page.waitForTimeout(600);
+      await tap(); // a new one, on what is there now
+      await expect(allow(page, 'Catalog')).toHaveCount(0);
+    });
+  });
+
   test('one lost call with two apps: each is held, and allowed, on its own', async ({ page }) => {
     await page.clock.install();
     await dashboard(page, 'live');
