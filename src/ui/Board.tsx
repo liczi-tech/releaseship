@@ -71,6 +71,18 @@ function useFocusKept() {
   });
 }
 
+/** One press does one thing. The repeats of a held Enter and the second click of a double click would press whatever the
+    first one opened, moved or brought back, and that can start something nobody has read. Space presses when it is let go. */
+function useOnePress() {
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => { if (e.repeat && e.key === 'Enter') e.preventDefault(); };
+    const onClick = (e: MouseEvent) => { if (e.detail > 1) { e.preventDefault(); e.stopPropagation(); } };
+    addEventListener('keydown', onKey, true);
+    addEventListener('click', onClick, true);
+    return () => { removeEventListener('keydown', onKey, true); removeEventListener('click', onClick, true); };
+  }, []);
+}
+
 /** A start that was accepted. Its run may show up later, and sometimes without an id to know it by. */
 interface Started { id: string | null; url: string | null; apps: AppId[]; known: Set<string>; at: number }
 const isRunOf = (s: Started, run: Run) => (s.id ? run.id === s.id : !s.known.has(run.id) && run.items.some((i) => s.apps.includes(i.app) && (i.to === null || run.startedBy === 'board')));
@@ -80,6 +92,7 @@ const TRIAL_OVER: Problem = { code: 'moved', text: 'The trial is over: what you 
 
 /** A board of its own for each person: the list, the search and what was said belong to who is signed in. */
 export function Board({ source }: { source: Source }) {
+  useOnePress();
   const viewer = useSyncExternalStore(source.subscribe, () => source.getViewer?.() ?? null);
   return <BoardOf key={viewer?.id} source={source} viewer={viewer} />;
 }

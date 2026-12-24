@@ -1,6 +1,6 @@
 // The live page in a browser, signed in as mona: what it shows of GitHub. How a person gets there is in login.spec.ts.
 import { readFile } from 'node:fs/promises';
-import { expect, test as base, type Page } from '@playwright/test';
+import { expect, test as base, type Locator, type Page } from '@playwright/test';
 import type { BoardConfig } from '../../src/contract.ts';
 import { file, harborShop, INFRA, kustomization, readyShop } from '../fixtures/harbor-shop.ts';
 import { FILE, main, NOW, openShop, row, signIn, type Played, type Shop } from './shop.ts';
@@ -578,6 +578,116 @@ ready('with the keyboard only: from the dashboard to an approved list in an orde
   github.finish();
   await pass(10_000);
   await expect(page.getByRole('status')).toContainText(`Checkout ${short(next)} runs on Production`);
+});
+
+// ---- one press does one thing: what it opens, moves or redraws is not pressed by the same key or double click.
+/** A key that is held down, as the browser reports it: pressed again and again, and not let go yet. */
+const hold = async (page: Page, key: string) => { for (let i = 0; i < 6; i++) { await page.keyboard.down(key); await page.waitForTimeout(60); } };
+/** A double click whose second click comes `after` something. Both land on the same place, whatever is there by then. */
+async function clickTwice(page: Page, on: Locator, after: (at: { x: number; y: number }) => Promise<void>) {
+  const box = (await on.boundingBox())!;
+  const at = { x: box.x + box.width / 2, y: box.y + box.height / 2 };
+  await page.mouse.click(at.x, at.y);
+  await after(at);
+  await page.mouse.down({ clickCount: 2 });
+  await page.mouse.up({ clickCount: 2 });
+}
+const liesAt = (what: Locator, at: { x: number; y: number }) => what.evaluate((el, p) => el.contains(document.elementFromPoint(p.x, p.y)), at);
+
+interface Way { from: string; hash: string; opens: RegExp; confirms: RegExp; /** How the newest version went to production before. */ next?: 'SUCCESS' | 'FAILURE' }
+const WAYS: Way[] = [
+  { from: 'the row of a release', hash: '#/apps/checkout', opens: /^Roll back Checkout to/, confirms: /^Roll back to/ },
+  { from: 'the card of production, with a choice of versions', hash: '#/apps/checkout', opens: /^Roll back Checkout$/, confirms: /^Roll back to/, next: 'SUCCESS' },
+  { from: '"Try again…"', hash: '#/apps/checkout', opens: /^Try again… Checkout/, confirms: /^Deploy .* again$/, next: 'FAILURE' },
+  { from: 'Deployments', hash: '#/deployments', opens: /^Roll back Checkout to/, confirms: /^Roll back to/ },
+];
+for (const { from, hash, opens, confirms, next } of WAYS) {
+  ready(`holding Enter opens the dialog and does not answer it: ${from}`, async ({ page, live: { shop: { github, set, commits }, pass } }) => {
+    if (next) { set('prod', commits.next, ['checkout'], next); await pass(MINUTE); }
+    await go(page, hash);
+    await page.getByRole('button', { name: opens }).focus();
+    await hold(page, 'Enter');
+    const dialog = page.getByRole('dialog');
+    const confirm = dialog.getByRole('button', { name: confirms });
+    await expect(confirm).toBeEnabled({ timeout: 2_000 }); // it is disabled while it sends, and gone after that
+    await page.keyboard.up('Enter');
+    await expect(confirm).toBeEnabled();
+    expect(github.dispatched).toEqual([]);
+    await page.keyboard.press('Enter');
+    await expect(dialog).toBeHidden();
+    expect(github.dispatched).toHaveLength(1);
+  });
+}
+
+ready('holding Enter on "Cancel" closes the dialog, and does not open and answer it again', async ({ page, live: { shop: { github } } }) => {
+  await go(page, '#/apps/checkout');
+  const opener = page.getByRole('button', { name: /^Roll back Checkout to/ });
+  await opener.press('Enter');
+  await page.getByRole('dialog').getByRole('button', { name: 'Cancel' }).focus();
+  await hold(page, 'Enter');
+  await page.keyboard.up('Enter');
+  await expect(opener).toBeFocused({ timeout: 2_000 });
+  await expect(page.getByRole('dialog')).toHaveCount(0);
+  expect(github.dispatched).toEqual([]);
+});
+
+ready('holding Enter or Space on "Approve and deploy" starts the list once, and Space on "Roll back…" only opens the dialog', async ({ page, live: { shop: { github } } }) => {
+  for (const [n, key, name] of [[1, 'Enter', 'Catalog'], [2, 'Space', 'Mailer']] as const) {
+    await pick(page, name).check();
+    await approve(page).focus();
+    await hold(page, key);
+    await page.keyboard.up(key);
+    await expect(approved(page, name)).toContainText('Waits for its turn');
+    expect(github.dispatched).toHaveLength(n);
+  }
+  await go(page, '#/apps/checkout');
+  await page.getByRole('button', { name: /^Roll back Checkout to/ }).focus();
+  await hold(page, 'Space');
+  await page.keyboard.up('Space');
+  await expect(page.getByRole('dialog').getByRole('button', { name: /^Roll back to/ })).toBeEnabled();
+  expect(github.dispatched).toHaveLength(2);
+});
+
+ready('a double click on "Roll back…" does not answer the dialog that opens under the pointer', async ({ page, live: { shop: { github } } }) => {
+  await go(page, '#/apps/checkout');
+  const opener = page.getByRole('button', { name: /^Roll back Checkout to/ });
+  const confirm = page.getByRole('dialog').getByRole('button', { name: /^Roll back to/ });
+  const middle = async (of: Locator) => { const { y, height } = (await of.boundingBox())!; return y + height / 2; };
+  const row = await middle(opener);
+  await opener.press('Enter');
+  const apart = row - await middle(confirm);
+  await page.keyboard.press('Escape');
+  await page.setViewportSize({ width: 1280, height: Math.round(800 + 2 * apart) }); // the dialog is in the middle of the window
+  await clickTwice(page, opener, async (at) => {
+    await expect(confirm).toBeVisible();
+    expect(await liesAt(confirm, at), 'the button is under the pointer').toBe(true);
+  });
+  await expect(confirm).toBeEnabled({ timeout: 2_000 });
+  expect(github.dispatched).toEqual([]);
+  await confirm.click();
+  await expect(page.getByRole('dialog')).toHaveCount(0);
+  expect(github.dispatched).toHaveLength(1);
+});
+
+ready('a double click on "Approve and deploy": when the first one is refused, the second does not approve what is new on the screen', async ({ page, live: { shop: { github, set, commits: { before } } } }) => {
+  await page.setViewportSize({ width: 1000, height: 500 }); // the list stands on the lower edge here, so its button stays where it is
+  await pick(page, 'Checkout').check();
+  await panel(page).getByRole('button', { name: 'Review' }).click();
+  set('prod', before, ['checkout']);
+  await clickTwice(page, approve(page), async (at) => {
+    await expect(panel(page)).toContainText('Look at the board again before you release.');
+    await expect(approve(page)).toBeEnabled();
+    expect(await liesAt(approve(page), at), 'the button is under the pointer').toBe(true);
+  });
+  await expect(approve(page)).toBeEnabled({ timeout: 2_000 });
+  expect(github.dispatched).toEqual([]);
+});
+
+ready('a double click on "Remove" takes out one app, and not the one that moves up', async ({ page }) => {
+  for (const name of ['Catalog', 'Checkout', 'Mailer']) await pick(page, name).check();
+  await clickTwice(page, panel(page).getByRole('button', { name: 'Remove Catalog' }), () => expect.poll(() => order(page)).toEqual(['checkout', 'mailer']));
+  await expect(page.getByRole('status')).toHaveText('Catalog removed from the list');
+  expect(await order(page)).toEqual(['checkout', 'mailer']);
 });
 
 ready('the board of the example, and GitHub shows none of its repositories: every app says what cannot be read', async ({ page, live: { shop: { github, origin, expected } } }) => {

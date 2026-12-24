@@ -684,6 +684,19 @@ test.describe('approving on a live source', () => {
     expect((await asked(page)).map((r) => r.items.map((i) => i.app))).toEqual([['search'], ['checkout']]);
   });
 
+  test('a double click on "Allow another try" allows one app, and not the one that moves up', async ({ page }) => {
+    await dashboard(page, 'live');
+    await lose(page, 'Checkout', 'Catalog');
+    const box = (await allow(page, 'Checkout').boundingBox())!;
+    const at = [box.x + box.width / 2, box.y + box.height / 2] as const;
+    await page.mouse.click(...at);
+    await expect(allow(page, 'Checkout')).toHaveCount(0);
+    await page.mouse.down({ clickCount: 2 });
+    await page.mouse.up({ clickCount: 2 });
+    await expect(page.getByRole('status')).toHaveText('Checkout can be released again');
+    await expect(allow(page, 'Catalog')).toBeVisible();
+  });
+
   test('one lost call with two apps: each is held, and allowed, on its own', async ({ page }) => {
     await page.clock.install();
     await dashboard(page, 'live');
