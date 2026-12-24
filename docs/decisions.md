@@ -149,3 +149,10 @@ follows from them and stands unless the owner changes it.
 35. **What was read stays in memory** (06, 09), for one person, one board and one tab. A reload reads again, so the
     first read has to be cheap: a goal of 40 to 250 requests instead of 1,076 (09). *Rejected:* keeping the answers
     in the browser's storage, which would leave the commits of customers on the disk of every computer.
+    **One exception, decided by the owner on 24 December 2026** (11): the list of boards, so that a person sees at once what
+    they can open. It is one entry in `localStorage`, for the person who is signed in. In it are only names of accounts and
+    repositories, whether there is a board, or that this is not known, its title, the last 10 boards that were opened, with
+    their branch, and times. It is a list of links: nothing is decided from it, and no start uses it. Signing out deletes it,
+    and so does the sign-in of another person. What is older than 7 days is not used and is deleted. **The price:** who
+    closes the tab without signing out leaves these names on that computer. *Rejected:* a list only in memory, which every
+    tab would have to wait for.

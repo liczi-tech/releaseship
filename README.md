@@ -68,7 +68,8 @@ Tick **Make the next deployment fail** and approve a list, to see how an app get
 4. **A trial.** With `"dryRun": true` in the file the workflow only shows its plan. The way from there to the first real
    release: [docs/trial.md](docs/trial.md).
 
-Then open `https://<address>/?board=harbor-shop/infra`. What the page can do with your token, and what could go wrong:
+Then open the page and sign in. It lists the boards you can open; one of them is also
+`https://<address>/?board=harbor-shop/infra`. What the page can do with your token, and what could go wrong:
 [SECURITY.md](SECURITY.md). To develop it, see [CONTRIBUTING.md](CONTRIBUTING.md#the-live-page-on-your-computer).
 
 ## How it works

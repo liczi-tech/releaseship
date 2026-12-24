@@ -31,7 +31,7 @@ hold is built, and has tests. **What your workflow holds is only there if [your 
 | Another website uses our function | the right `Origin` and `Sec-Fetch-Site`, a JSON body, and no header that lets another site read the answer | function |
 | Our server leaks a customer's data | it never has any: the browser talks to GitHub itself | page, function |
 | A link opens a board made by a stranger | its file can only name workflows of its own repository and repositories of the same owner. It comes from a branch of that repository, never from a commit or a pull request. The page shows whose it is, and refuses a branch name with signs that nobody sees. It does not notice a letter of another alphabet that looks the same, such as a Cyrillic "а" in "main" | page |
-| The next person at the same computer | signing out clears the page, the memory and the storage, and ends the token. A page that the browser brings back with Back signs out too | page, function |
+| The next person at the same computer | signing out clears the page, the memory and the storage, and ends the token. A page that the browser brings back with Back signs out too. Without signing out, [the list of boards](#the-list-of-boards-stays-in-the-browser) stays | page, function |
 | The board shows one version and ships another | the request carries exact versions; the page and the workflow check them again | page, your workflow |
 | A start goes to somebody else's repository, because the old name of a renamed one leads there | the board's file is read without following a rename, and a start is not redirected | page |
 | A lost answer leads to a second start | a start is sent once. Without an answer its apps are held until a read shows the run, or the person allows another try | page |
@@ -71,6 +71,21 @@ and every reload would need a new sign-in and leave one more token alive. The pr
 reads the files of your browser may find it there, for up to 8 hours, and a tab that you duplicate gets a copy.
 Browser extensions that may read the page can take it as well. If you close the tab in the second in which a sign-in
 finishes, its token was never stored, so nothing can end it before its 8 hours are over.
+
+### The list of boards stays in the browser
+
+So that the list is there at once the next time, the page keeps one entry in `localStorage`, for the person who signed in
+last. In it are names of accounts and repositories, whether there is a board, its title, the last 10 boards that were opened,
+with their branch, the number of the person at GitHub, and times. Never the token, a file, a commit, a version or a person's
+name. The name of an account can be the login of a person, also yours.
+
+**The price: who closes the tab without signing out leaves names of private repositories on that computer for up to 7
+days.** The page shows them only to the same person, but somebody who can use that browser profile or read its files finds
+them. After 7 days the page does not use them any more. It can delete them only when somebody opens it again, so on a computer
+where nobody does they stay on the disk. **On a computer that is not yours, sign out.** That deletes the entry at once.
+
+Nothing is decided from this list, and no start uses it. Another person's sign-in deletes it. When GitHub ends the
+sign-in, it stays for the same person.
 
 ### The function
 

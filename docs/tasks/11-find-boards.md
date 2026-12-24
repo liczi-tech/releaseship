@@ -19,7 +19,7 @@ with one click, without typing. The next time the list is there at once.
    `object(expression: "HEAD:.github/releaseship.json") { ... on Blob { text isTruncated } }`
 
 100 repositories of one account cost at most 4 requests, plus the installations. A deleted or hidden repository is a
-`null` node and an error, next to good ones. The id of the App for "Install on GitHub" comes from our own `/api/app`.
+`null` node and an error, next to good ones. The name of the App for "Install on GitHub" comes from our own `/api/app`.
 **Nothing else is new at GitHub,** and `server/`, `functions/` and `public/_headers` stay as they are.
 
 ## What the page shows
@@ -59,12 +59,18 @@ Decided by the owner. It is the one exception to "nothing from GitHub is written
   once. If that fails, the old list stays and says so.
 - **Nothing is decided from it.** It is a list of links. Opening a board reads its file and the rights again, and no
   start uses it.
-- Signing out deletes it. So does the sign-in of another person, and after 7 days its age. Another person never sees
-  it. When GitHub ends the sign-in (401) it stays, for the same person only.
+- Signing out deletes it, and so does the sign-in of another person. What is older than 7 days is deleted too, when the
+  page is opened. Another person never sees it. When GitHub ends the sign-in (401) it stays, for the same person only.
 - **Only a sign-in begins an entry, and a page writes only into the entry of its own person.** So an answer that is late,
   in this tab or in another one, does not bring back what a sign-out deleted.
 - What is read from the storage is checked like text from a stranger. A wrong shape, too long or too many: deleted and
   ignored. A storage that is off or full only means no cache.
+
+## Back
+
+A page that Back brings out of the browser's memory signs the person out ([design](../design.md#signing-in)). So the way
+from the list to a board and back stays in one document (Navigation API). The board that was left is closed: it reads, keeps
+and starts nothing any more.
 
 ## Attacks it must refuse
 

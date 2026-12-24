@@ -91,13 +91,30 @@ sequenceDiagram
 - **One tab, one sign-in.** The token is in `sessionStorage`. A reload keeps it, a new tab asks again.
 - **Back can sign you out.** A browser can keep a whole page in its memory and bring it back, together with the storage
   it had then, and so with the token of somebody who signed out since (seen in Chromium 161). So a page that comes back
-  signs out, says so, and loads again.
+  signs out, says so, and loads again. The list of boards and a board are one page to the browser, so Back between them
+  signs nobody out. In a browser without the
+  [Navigation API](https://developer.mozilla.org/en-US/docs/Web/API/Navigation_API) they are two, and there it can.
 
 What this costs, compared with a server that keeps the token, is in
 [SECURITY.md](../SECURITY.md#the-token-is-in-the-page). The IETF describes the pattern as a
 [token-mediating backend](https://datatracker.ietf.org/doc/html/draft-ietf-oauth-browser-based-apps#section-6.2),
 and says as we do that it protects less than a server in between. The exact steps are in
 [task 06](tasks/06-static-page.md#the-sign-in).
+
+## The list of boards
+
+Without a board in the address the page asks GitHub where the App is installed, which repositories there the person has
+access to, and for the file of a board on their default branches. For 100 repositories of one account that is one request
+for the accounts and 3 more. It stops at 1,000 repositories. What could not be read is "not known", never "no board file".
+
+The page keeps this list in the browser (decision 35), together with the last 10 boards that were opened, because the
+search does not find a board on another branch. The next time it is there at once, with its age, while the page asks again.
+If that fails, also in a part, the old list stays and says so. **It is only a list of links.** Opening a board reads its file
+and the rights again.
+
+One rule keeps it from coming back after a sign-out: only a sign-in begins an entry, and a page writes only into the entry
+of its own person. Without one, for example because another tab signed out, it keeps nothing until the next sign-in. Leaving
+a board forgets its list and a start without an answer, as a reload does, so the link "All boards" asks first.
 
 ## Requests, reloads and several tabs
 
@@ -119,8 +136,9 @@ seconds, and 220 and 40 before 09. GitHub accepted every query. So the page says
 - **Several tabs** each read for themselves, and a hidden one reads nothing. Five visible ones are fine while nobody
   releases. During a release each of them also uses about 1,000 REST requests an hour, so five would reach the
   limit.
-- **What is kept in the browser:** the sign-in until the tab is closed, the choice of light or dark, and nothing
-  else. What was read is in memory only. An answer that never changes is asked for once per tab.
+- **What is kept in the browser:** the sign-in until the tab is closed, the choice of light or dark,
+  [the list of boards](#the-list-of-boards), and nothing else. What was read of a board is in memory only. An answer that
+  never changes is asked for once per tab.
 - **More requests than that** are needed for a release that the history cannot prove: one comparison each, as before.
   That is one older than the last 1,000 commits of the code, a version that is not on its default branch, or a merge
   whose branch was not read completely. If the history cannot be read at all, a read costs as much as before 09.

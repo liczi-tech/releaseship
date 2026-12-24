@@ -14,7 +14,7 @@ sees their own projects, or runs the same page with an App of their own.
 ## Where it stands
 
 - **Works:** the board in React, as a demo on invented data and as a live page. It signs people in with GitHub, reads
-  GitHub by itself and starts releases. The whole way, from the sign-in to a rollback, is tested in a browser against a
+  GitHub by itself, lists the boards a person can open, and starts releases. The whole way, from the sign-in to a rollback, is tested in a browser against a
   fake GitHub. Reading was also tried on the real one, with a real board and the runs of a real workflow.
 - **Tried, outside this repository:** the workflow that releases, and Argo CD reporting results to GitHub.
 - **Missing:** the first sign-in at the real GitHub (E), and the first start of a real workflow (B).
