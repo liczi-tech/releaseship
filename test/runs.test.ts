@@ -110,11 +110,14 @@ test('runs, the state of a run: every line of the table', async () => {
     ['an app failed, and nobody knows how', {}, [planned, job('checkout'), bad], [], ['unknown', 'checkout done', 'catalog unknown']],
     ['a failure in the middle of an order', {}, [planned, job('checkout', { conclusion: 'failure' }), job('catalog', { conclusion: 'cancelled', steps: [] })], [deployed('checkout', 'failed')], ['failed', 'checkout failed', 'catalog not-started']],
     ['nothing started, although it is no trial', {}, [planned, skipped], [], ['unknown', 'checkout unknown', 'catalog unknown']],
+    ['every app was skipped, although it is no trial', {}, [planned, job('checkout', { conclusion: 'skipped', steps: [] }), job('catalog', { conclusion: 'skipped', steps: [] })], [], ['unknown', 'checkout not-started', 'catalog not-started']],
+    ['nobody knows which apps it had', { display_title: 'Release to production' }, [planned, skipped], [], ['unknown']],
     ['plan was cancelled', {}, [job('plan', { conclusion: 'cancelled' }), skipped], [], ['unknown', 'checkout unknown', 'catalog unknown']],
     ['plan failed in a second try, after an app had begun', {}, [refusedPlan, job('checkout')], [], ['unknown', 'checkout done', 'catalog unknown']],
     ['no jobs at all', {}, [], [], ['unknown', 'checkout unknown', 'catalog unknown']],
     ['the jobs cannot be read', {}, null, [], ['unknown', 'checkout unknown', 'catalog unknown']],
     ['it ended, and its last job does not say so yet', {}, [planned, job('checkout'), job('catalog', { status: 'in_progress', conclusion: null })], [], ['running', 'checkout done', 'catalog running']],
+    ['plan refused a second try, and nobody knows what the first one did', { run_attempt: 2 }, [refusedPlan, skipped], [], ['unknown', 'checkout unknown', 'catalog unknown']],
   ] as [string, object, any[] | null, Deployment[], string[]][]) {
     const found = await one({ ...title, ...more }, jobs, deployments);
     assert.deepEqual([found.status, ...states(found)], expected, name);
@@ -147,13 +150,15 @@ test('runs, started elsewhere: the apps come from the name of the run', async ()
   assert.deepEqual(await items('Release checkout@sha-2222222, catalog@v1.5.0'), ['elsewhere', false, ['checkout', null, TWO, null], ['catalog', null, 'v1.5.0', null]]);
   assert.deepEqual(await items('Release checkout, catalog: the previous prod version (roll back)'), ['elsewhere', false, ['checkout', null, null, null], ['catalog', null, null, null]], 'apps without a version');
   assert.deepEqual(await items(`Show checkout@${TWO}`), ['elsewhere', true, ['checkout', null, TWO, null]]);
+  assert.deepEqual(await items(`Release catalog@${TWO}`, [planned, job('catalog'), job('checkout')]), ['elsewhere', false, ['catalog', null, TWO, null], ['checkout', null, null, null]], 'a job says more than the name');
   assert.deepEqual(await items(`Release <img src=x onerror=1> checkout@${TWO}, evil@${ONE}, __proto__@${ONE}`), ['elsewhere', false, ['checkout', null, TWO, null]], 'markup and unknown apps');
   assert.deepEqual(await items(`Release checkout@${TWO}, checkout@${ONE}`), ['elsewhere', false, ['checkout', null, TWO, null]]);
   // Without a list in the name, the jobs say which apps, but not which versions.
   assert.deepEqual(await items('Release to production', [planned, job('checkout'), job('evil'), skipped]), ['elsewhere', false, ['checkout', null, null, null]]);
   for (const nothing of ['Release to production', 'Release prod', '', 'Release my-checkout, x.catalog']) assert.deepEqual(await items(nothing), ['elsewhere', false], `${nothing}: its apps are not known yet`);
-  assert.equal(await items(`Release other@${ONE}`), undefined, 'only apps of somebody else');
-  assert.deepEqual(listIn('_checkout@1, a.checkout@2 checkout@3!'), [{ app: 'a.checkout', to: '2' }, { app: 'checkout', to: '3' }]);
+  assert.deepEqual(await items(`Release other@${ONE}`), ['elsewhere', false], 'nobody knows before the plan is done');
+  assert.equal(await items(`Release other@${ONE}`, [planned, job('other')]), undefined, 'only apps of somebody else');
+  assert.deepEqual(listIn('_checkout@1, a.checkout@2 checkout@3!'), { whole: false, apps: [{ app: 'a.checkout', to: '2' }, { app: 'checkout', to: '3' }] });
 });
 
 test('runs: a second attempt is the same run, with its newest jobs', async () => {
@@ -219,6 +224,13 @@ test('runs: a start without an id takes only a new run of the same person with t
   assert.equal(await by({ display_title: 'Release checkout@sha-2222222' }), 'board');
   assert.equal(await by({}, ['1001']), 'elsewhere', 'it was there before');
   for (const other of [{ actor: { id: 2 } }, { actor: null }, { display_title: `Release checkout@${ONE}` }, { display_title: `Release checkout@${TWO}, catalog@${TWO}` }, { display_title: `Show checkout@${TWO}` }, { display_title: 'Release to production' }]) assert.equal(await by(other), 'elsewhere', JSON.stringify(other));
+  // A run that is known to be of another start of this tab is not taken twice.
+  const both = gitHub([{ run: run(mine), jobs: [] }]);
+  both.runs.started(start(), INFRA);
+  both.runs.started({ ...start(), id: '1001', items: [{ app: 'checkout', from: ONE, to: TWO, mode: 'redeploy' }] }, INFRA);
+  assert.deepEqual((await both.show()).map((r) => r.items[0]!.mode), ['redeploy']);
+  both.all.unshift({ run: run({ ...mine, id: 1002 }), jobs: [] });
+  assert.deepEqual((await both.show()).map((r) => r.items[0]!.mode), ['deploy', 'redeploy']);
   // Two such runs: the first one is ours, and one start takes one run.
   const w = gitHub([1003, 1002].map((id) => ({ run: run({ ...mine, id }), jobs: [] })));
   w.runs.started(start(), INFRA);

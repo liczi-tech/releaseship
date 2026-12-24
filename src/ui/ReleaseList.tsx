@@ -235,7 +235,7 @@ export function ReleaseList({ inOrder, setInOrder, open, setOpen, sending, appro
       {plan.length ? (
         <div className="list-foot">
           {plan.length > 1 ? <div className="themes two" role="group" aria-label="How to deploy">{orderButton(false, 'All at once')}{orderButton(true, 'In this order')}</div> : null}
-          <button className="btn primary" disabled={sending} onClick={approve}>Approve and deploy {plural(plan.length, 'app')}</button>
+          <button className="btn primary" disabled={sending || held !== null} onClick={approve}>Approve and deploy {plural(plan.length, 'app')}</button>
           {plan.length > 1 ? <p className="sub">{apart ? 'Different workflows release these apps, so they cannot wait for each other. If one fails, the others carry on.'
             : inOrder ? 'Each app starts when the one above it is healthy. If one fails, the rest does not start.' : 'All start together. If one fails, the others carry on. Drag to set an order.'}</p> : null}
           <details><summary>Do it in GitHub instead</summary><ManualSteps items={plan} inOrder={ordered} /></details>

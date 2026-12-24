@@ -1,6 +1,6 @@
 // Pure rules of the board: no DOM, no network, no clock. Covered by test/model.test.ts, rules.test.ts and config.test.ts.
 // Every app has a release cycle of its own: its versions, its deployments and its rollbacks touch no other app.
-import type { Abilities, App, AppId, BoardConfig, Deployment, EnvId, Gap, Mode, Place, Problem, ProblemCode, Release, ReleaseRequest, Run, RunItem, Snapshot, Target, Version } from './contract.ts';
+import type { Abilities, App, AppId, BoardConfig, Deployment, EnvId, Gap, Mode, Place, Problem, ProblemCode, Release, ReleaseRequest, Run, Snapshot, Target, Version } from './contract.ts';
 
 /** What the rules need to know. A `Snapshot` has it, and so has the data of the demo. */
 export interface Facts {
@@ -182,6 +182,7 @@ export function releaseAction(config: BoardConfig, app: App, state: Facts, versi
   const able = startable(config, app, state);
   if (!able && mode !== 'redeploy') return { action: null, why: 'by-hand' };
   if (here.wanted && version === here.version) return { action: mode }; // back to what still runs is always allowed
+  if (mode !== 'redeploy' && state.blocked[`${app.id}@${version}`]) return { action: null, why: 'blocked' };
   if (mode === 'rollback') {
     const ran = ranThere(state, app.id, version);
     if (ran === 'no') return { action: null, why: 'never-ran' };
@@ -237,8 +238,6 @@ export interface Approved { target: string; items: { app: AppId; from: Version; 
 export const samePlace = (a: Target | undefined, b: Target | undefined) => a?.type === 'pin' && b?.type === 'pin'
   && a.repo.toLowerCase() === b.repo.toLowerCase() && a.workflow === b.workflow && (a.branch ?? 'main') === (b.branch ?? 'main');
 export const isPin = (target: Target | undefined): target is Pin => target?.type === 'pin';
-/** An app in a run that has not ended is still on its way, also when nobody can tell how far it is. */
-export const isOnItsWay = (item: Pick<RunItem, 'state'>) => ['waiting', 'running', 'unknown'].includes(item.state);
 
 /** Checks 2 to 4 of a start, before anything is asked. They protect against mistakes; what must hold is checked by the workflow (decision 7). */
 export function checkRequest(config: BoardConfig, { items, block }: ReleaseRequest): Problem | null {
@@ -262,14 +261,14 @@ export function checkRequest(config: BoardConfig, { items, block }: ReleaseReque
 }
 
 /**
- * Checks 5 to 10, on a read that began after the click. `seen` is the file of the board on the person's screen: a source
- * gives the same object for the same text, so any other one is another file.
+ * Checks 5 to 10, on a read that began after the click. `seen` is what was on the person's screen. A source gives the same
+ * object for the same text of the board's file, so any other one is another file.
  */
-export function checkFresh({ items, block }: ReleaseRequest, seen: BoardConfig, fresh: Snapshot): Approved | Problem {
+export function checkFresh({ items, block }: ReleaseRequest, seen: Pick<Snapshot, 'config'> & Facts, fresh: Snapshot): Approved | Problem {
   const { config } = fresh;
   const last = lastEnv(config);
   if (!fresh.can.targets.includes('pin')) return { code: 'not-allowed', text: 'The App may not start workflows there. It needs "Actions: write", which an owner can grant in the settings of the App.', app: items[0]!.app };
-  if (config !== seen) return { code: 'moved', text: 'The file of the board changed since you looked, for example what is released and how. Look at the board again before you release.', app: items[0]!.app };
+  if (config !== seen.config) return { code: 'moved', text: 'The file of the board changed since you looked, for example what is released and how. Look at the board again before you release.', app: items[0]!.app };
   const all = items.map((item) => ({ ...item, app: config.apps.find((a) => a.id === item.app)!, here: fresh.apps[item.app]?.[last] }));
   const no = (app: App, code: ProblemCode, text: string): Problem => ({ code, text, app: app.id });
   for (const { app, from, here } of all) {
@@ -287,6 +286,8 @@ export function checkFresh({ items, block }: ReleaseRequest, seen: BoardConfig, 
   for (const [i, { app }] of all.entries()) {
     const { action, why = 'unknown' } = releaseAction(config, app, fresh, found[i]!.to);
     if (!action) return no(app, WHY_NOT[why].code, `${app.name} ${versionLabel(fresh, app.id, found[i]!.to)} ${WHY_NOT[why].text}`);
+    const before = releaseAction(config, app, seen, found[i]!.to).action;
+    if (before && before !== action) return no(app, 'moved', `What this would do to ${app.name} changed since you looked. Look at the board again before you release.`);
     found[i]!.mode = action;
   }
   if (block !== null && found[0]!.mode !== 'rollback') return no(all[0]!.app, 'bad-request', 'Only a rollback can block the version that production leaves.');
@@ -295,7 +296,7 @@ export function checkFresh({ items, block }: ReleaseRequest, seen: BoardConfig, 
     if (found[i]!.mode === 'rollback') continue; // in an incident nothing may stand in its way (decision 22)
     if (fresh.gaps.some((g) => g.what === 'runs')) return no(app, 'busy', `The runs of the workflow cannot be read, so nobody knows whether ${app.name} is deploying. Until then only a rollback can start.`);
     const active = fresh.runs.filter((r) => r.status === 'running');
-    if (active.some((r) => r.items.some((item) => item.app === app.id && isOnItsWay(item)))) return no(app, 'busy', `${app.name} is still deploying. Wait until it is done.`);
+    if (active.some((r) => r.items.some((item) => item.app === app.id && item.state !== 'done' && item.state !== 'failed'))) return no(app, 'busy', `${app.name} is still deploying. Wait until it is done.`);
     if (active.some((r) => r.items.length === 0 && samePlace(config.targets[r.target ?? ''], config.targets[target]))) return no(app, 'busy', 'Somebody started a release a moment ago. Wait until its list is known.');
   }
   return { target, items: found };
@@ -383,8 +384,8 @@ export interface LostStart {
   known: Set<string>;
   at: number;
 }
-/** Whether a run came after the start and has its app. One with another version is of somebody else. */
-export const isRunFor = ({ app, to, known }: Pick<LostStart, 'app' | 'to' | 'known'>, run: Run) => !known.has(run.id) && run.items.some((i) => i.app === app && (i.to === null || i.to === to));
+/** Whether a run came after the start and has its app. Where a run names its versions, the source knows whether this page started it. */
+export const isRunFor = ({ app, to, known }: Pick<LostStart, 'app' | 'to' | 'known'>, run: Run) => !known.has(run.id) && run.items.some((i) => i.app === app && (i.to === null || (i.to === to && run.startedBy === 'board')));
 /** What a read says about a start without an answer. `held`: it settles nothing, so the app must not be sent again by itself. */
 export function fateOf({ readAt, runs, deployments, gaps }: Pick<Snapshot, 'readAt' | 'runs' | 'deployments' | 'gaps'>, start: LostStart): 'held' | 'ran' | 'none' {
   // A run that ended may be gone from the list, but its deployment is in Git. One start can show up as both.

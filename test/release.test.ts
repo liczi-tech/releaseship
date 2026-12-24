@@ -54,6 +54,7 @@ test('check 1, signed-out: a sign-in that has ended starts nothing', async (t) =
   const seen = w.source.getSnapshot()!;
   w.clock.now += 8 * HOUR;
   await atOnce(w, w.deploy(), 'signed-out', { seen });
+  await atOnce(w, { ...w.deploy(), items: [] }, 'signed-out', { seen }); // before every other check
   assert.equal(w.source.getProblem()?.code, 'signed-out', 'and the page says so');
 });
 
@@ -241,8 +242,8 @@ test('check 10, busy: a run whose apps nobody knows yet holds every app of its t
   w.github.runs[0]!.title = 'Release to production';
   w.github.dispatched.length = 0;
   await refused(w, w.deploy(), 'busy', { app: 'checkout', text: /Somebody started a release a moment ago\. Wait until its list is known\./ });
-  w.github.step(2); // now it has a job for each app
-  await w.release(w.deploy('mailer'));
+  await w.release(w.deploy('mailer')); // another workflow
+  w.github.step(2, w.github.runs.slice(0, 1)); // now it has a job for each app
   await w.release(w.deploy());
   assert.equal(w.starts(), 2);
 });
@@ -272,7 +273,7 @@ test('the checks answer in their order', async (t) => {
   const request = { ...w.deploy('checkout', 'checkout'), block: 'x' };
   assert.equal(checkRequest(snapshot.config, request)?.code, 'bad-request');
   assert.equal(checkRequest(snapshot.config, { ...request, block: null })?.code, 'twice');
-  const later = (more: Partial<Snapshot>, r = w.deploy()) => { const found = checkFresh(r, snapshot.config, { ...snapshot, ...more }); return 'code' in found ? found.code : 'goes'; };
+  const later = (more: Partial<Snapshot>, r = w.deploy()) => { const found = checkFresh(r, snapshot, { ...snapshot, ...more }); return 'code' in found ? found.code : 'goes'; };
   const other = structuredClone(snapshot.config);
   assert.equal(later({}), 'goes');
   assert.equal(later({ config: other, can: { ...snapshot.can, targets: [] } }), 'not-allowed');
@@ -329,6 +330,67 @@ test('a repository that was renamed: GitHub would lead to its new owner, so noth
     assert.deepEqual([problem.code, w.github.dispatched], ['github-refused', []]);
     assert.match(problem.text, /renamed or moved.*Nothing was started\./);
   });
+});
+
+test('check 6, moved: what was a deployment on the screen would now be a rollback, which has other rules', async (t) => {
+  const w = await ready(t);
+  const seen = w.source.getSnapshot()!;
+  const turned = structuredClone(seen);
+  turned.config = seen.config;
+  turned.releases.checkout!.reverse(); // the order can change when a version arrives that is no commit
+  turned.deployments.push({ ...seen.deployments.find((d) => d.app === 'checkout')!, to: w.commits.next, status: 'done' });
+  const found = checkFresh(w.deploy(), seen, turned);
+  assert.deepEqual('code' in found && [found.code, found.app], ['moved', 'checkout']);
+});
+
+test('check 10, busy: one bad answer about a run does not make it over', async (t) => {
+  for (const status of [403, 404]) await t.test(String(status), async (t) => {
+    const w = await ready(t);
+    await w.release({ ...w.deploy('catalog', 'checkout'), inOrder: true });
+    w.github.step(3);
+    for (let i = 0; i < 18; i++) await w.pass(10_000);
+    w.github.instead = (what) => (what.endsWith('/runs/1001') ? new Response('', { status }) : undefined);
+    await w.pass(10_000);
+    w.github.instead = () => undefined;
+    assert.equal(w.source.getSnapshot()!.runs[0]!.status, 'running');
+    assert.equal((await problemOf(w.release(w.deploy()))).code, 'busy');
+    assert.equal(w.starts(), 1);
+  });
+});
+
+test('check 10, busy: somebody runs the failed jobs again, and those jobs cannot be read', async (t) => {
+  const w = await ready(t);
+  w.github.failing.add('catalog');
+  await w.release({ ...w.deploy('catalog', 'checkout'), inOrder: true });
+  w.github.finish();
+  await w.pass(10_000);
+  assert.deepEqual(w.runs(), [['failed', 'catalog failed', 'checkout not-started']]);
+  w.github.rerun(w.github.runs[0]!);
+  w.github.instead = (what) => (what.endsWith('/jobs') ? new Response('', { status: 502 }) : undefined);
+  assert.equal((await problemOf(w.release(w.deploy()))).code, 'busy');
+  assert.equal(w.starts(), 1);
+});
+
+test('check 10, busy: the jobs of a run count, whatever its name says', async (t) => {
+  for (const [title, steps] of [['Release by hubert@harbor.example', 2], ['Release Checkout@1234567', 2], ['Release Checkout@1234567', 0], ['Release catalog@1234567, che', 2], ['Release catalog@1234567 and checkout', 2]] as const) await t.test(`${title}, after ${steps} steps`, async (t) => {
+    const w = await ready(t);
+    w.github.dispatch(INFRA, 'promote.yml', { ref: 'main', inputs: { app: 'checkout' } }, w.github.people.hubert!);
+    w.github.runs[0]!.title = title;
+    w.github.step(steps);
+    w.github.dispatched.length = 0;
+    await refused(w, w.deploy(), 'busy', { app: 'checkout' });
+  });
+});
+
+test('check 10, busy: an app that has not started in a run that goes on is not free', async (t) => {
+  const w = await ready(t);
+  const snapshot = w.source.getSnapshot()!;
+  const code = (state: 'not-started' | 'done' | 'failed') => {
+    const item = { app: 'checkout', from: null, to: w.commits.next, mode: null, state, phase: null, url: null };
+    const found = checkFresh(w.deploy(), snapshot, { ...snapshot, runs: [{ id: '1', url: null, startedBy: 'elsewhere', at: '', inOrder: false, dryRun: false, status: 'running', refusal: [], items: [item] }] });
+    return 'code' in found ? found.code : 'goes';
+  };
+  assert.deepEqual([code('not-started'), code('done'), code('failed')], ['busy', 'goes', 'goes']);
 });
 
 // ---- the start

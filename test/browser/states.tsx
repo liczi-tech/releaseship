@@ -86,6 +86,10 @@ const ROWS: Record<string, (s: Snapshot) => void> = {
   'run-failed': (s) => { s.runs = [run({ status: 'failed', items: [item({ state: 'failed' }), item({ app: 'catalog', from: 'catalog-2', to: 'catalog-3', state: 'not-started' })] })]; s.apps.checkout!.prod = { version: null, wanted: V['2.8.1'], health: 'unknown', at: before(1) }; },
   'elsewhere-running': (s) => { s.runs = [run({ startedBy: 'elsewhere', items: [item({ app: 'catalog', from: null, to: 'catalog-3', mode: null })] })]; },
   'elsewhere-refused': (s) => { s.runs = [run({ startedBy: 'elsewhere', status: 'refused', items: [item({ app: 'catalog', from: null, to: 'catalog-3', mode: null, state: 'not-started' })] })]; },
+  // Two were sent in an order. The second one was rolled back while it waited, and then the first one failed.
+  'order-running': (s) => { s.runs = [run({ inOrder: true, items: [item({}), item({ app: 'catalog', from: 'catalog-2', to: 'catalog-3', state: 'waiting' })] })]; },
+  'order-overtaken': (s) => { s.runs = [run({ id: 'run-2', status: 'done', items: [item({ app: 'catalog', from: 'catalog-2', to: 'catalog-1', mode: 'rollback', state: 'done' })] }), run({ inOrder: true, status: 'failed', items: [item({ state: 'failed' }), item({ app: 'catalog', from: 'catalog-2', to: 'catalog-3', state: 'not-started' })] })]; },
+  'no-history': (s) => { s.releases.checkout = s.releases.checkout!.slice(0, 1); },
   old: (s) => { s.readAt = before(12); },
   trial: (s) => { s.dryRun = true; },
   'trial-done': (s) => { s.dryRun = true; s.runs = [run({ status: 'done', dryRun: true, items: [item({ state: 'not-started' })] })]; },

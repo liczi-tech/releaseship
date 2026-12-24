@@ -1,7 +1,7 @@
 // The board. It draws a `Source` and owns what belongs to the page: the list, the search, open rows, the dialog, the address.
 import { useEffect, useLayoutEffect, useReducer, useRef, useState, useSyncExternalStore } from 'react';
 import { Refused, type App, type AppId, type Problem, type ReleaseRequest, type Run, type Snapshot, type Source, type Version, type Viewer } from '../contract.ts';
-import { fateOf, isOnItsWay, isRunFor, planList, returnedItems, SHOWS_UP_MS, splitByTarget, versionLabel, type LostStart } from '../model.ts';
+import { fateOf, isRunFor, planList, returnedItems, SHOWS_UP_MS, splitByTarget, versionLabel, type LostStart } from '../model.ts';
 import { AppPage } from './AppPage.tsx';
 import { AskDialog } from './AskDialog.tsx';
 import { BoardContext, type BoardView, type Page, type Question } from './context.ts';
@@ -73,7 +73,7 @@ function useFocusKept() {
 
 /** A start that was accepted. Its run may show up later, and sometimes without an id to know it by. */
 interface Started { id: string | null; url: string | null; apps: AppId[]; known: Set<string>; at: number }
-const isRunOf = (s: Started, run: Run) => (s.id ? run.id === s.id : !s.known.has(run.id) && run.items.some((i) => s.apps.includes(i.app)));
+const isRunOf = (s: Started, run: Run) => (s.id ? run.id === s.id : !s.known.has(run.id) && run.items.some((i) => s.apps.includes(i.app) && (i.to === null || run.startedBy === 'board')));
 const isVisible = (s: Started, { runs }: Snapshot) => runs.some((r) => isRunOf(s, r));
 
 /** A board of its own for each person: the list, the search and what was said belong to who is signed in. */
@@ -143,12 +143,20 @@ function BoardOf({ source, viewer }: { source: Source; viewer: Viewer | null }) 
     const ran = lost.filter((s) => fateOf(snapshot, s) === 'ran').map((s) => s.app);
     if (ran.length) setList((now) => new Map([...now].filter(([id]) => !ran.includes(id)))); // it went out after all
     const ours = snapshot.runs.filter((r) => seen.has(r.id) || fresh.includes(r));
+    // What was chosen while nothing could happen must not go out for real with the same click.
+    if (old?.dryRun && !snapshot.dryRun && latest.current.size) {
+      setList(new Map());
+      setRefusals([{ code: 'moved', text: 'The trial is over: what you approve from now on is deployed. The list was emptied, so choose again.' }]);
+      setSheet(true);
+    }
 
     // Only what this page started: the list of somebody else must not come into the one that is about to be approved.
     for (const run of ours.filter((r) => r.startedBy === 'board' && r.status !== 'running' && !returned.current.has(r.id))) {
       returned.current.add(run.id);
-      // A rollback was never in the list, so it does not go back there.
-      const back = returnedItems({ items: run.items.filter((i) => i.mode !== 'rollback' && i.mode !== 'redeploy') });
+      if (run.dryRun && !snapshot.dryRun) continue;
+      const newer = snapshot.runs.slice(0, snapshot.runs.indexOf(run)).flatMap((r) => r.items.map((i) => i.app));
+      // A rollback was never in the list, so it does not go back there. Nor does an app that another run has overtaken.
+      const back = returnedItems({ items: run.items.filter((i) => i.mode !== 'rollback' && i.mode !== 'redeploy' && !newer.includes(i.app)) });
       setList((now) => new Map([...back, ...now]));
     }
     if (!old || old === snapshot) return;
@@ -208,7 +216,7 @@ function BoardOf({ source, viewer }: { source: Source; viewer: Viewer | null }) 
   const nameOf = (id: AppId) => config.apps.find((a) => a.id === id)?.name ?? id;
   const current: BoardView['current'] = ({ id }) => {
     for (const run of snapshot.runs) {
-      const item = run.status === 'running' ? run.items.find((i) => i.app === id && isOnItsWay(i)) : undefined;
+      const item = run.status === 'running' ? run.items.find((i) => i.app === id && ['waiting', 'running', 'unknown'].includes(i.state)) : undefined;
       if (item) return { run, item };
     }
     return null;
@@ -320,7 +328,10 @@ function BoardOf({ source, viewer }: { source: Source; viewer: Viewer | null }) 
             clear={sent.some((s) => Date.now() - s.at < SHOWS_UP_MS) ? null : () => { setSeen(new Set()); setStarted([]); setRefusals([]); setSheet(false); }} />
         </>,
       )}
-      {question ? <AskDialog question={question} send={(request, anyway) => send(request, anyway, question.seen)} close={() => setQuestion(null)} refuse={(p) => refuse([p])} /> : null}
+      {/* The dialog keeps showing the board from when it was opened, because that is what the person approves. */}
+      {question ? <BoardContext value={{ ...view, snapshot: question.seen, config: question.seen.config, label: (id, version) => versionLabel(question.seen, id, version) }}>
+        <AskDialog question={question} send={(request, anyway) => send(request, anyway, question.seen)} close={() => setQuestion(null)} refuse={(p) => refuse([p])} />
+      </BoardContext> : null}
     </BoardContext>
   );
 }

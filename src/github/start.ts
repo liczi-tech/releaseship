@@ -17,7 +17,7 @@ export async function startWorkflow(github: GitHub, { repo, workflow, branch = '
   const answer = await github.start(['repos', ...repo.split('/'), 'actions', 'workflows', workflow, 'dispatches'], {
     ref: branch,
     // `app` is a required choice in the workflow, which ignores it when `several` is set.
-    inputs: { app: items[0]!.app, several: list('to'), in_order: String(inOrder && items.length > 1), seen: list('from'), block: block ?? '', dry_run: String(dryRun) },
+    inputs: { app: items[0]!.app, several: list('to'), in_order: String(inOrder), seen: list('from'), block: block ?? '', dry_run: String(dryRun) },
   });
   if (!answer) throw new Refused({ code: 'maybe-started', text: 'GitHub did not answer. The release may have started. Look in GitHub before you try again.' });
   const { status, content } = answer;

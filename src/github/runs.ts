@@ -21,12 +21,13 @@ interface Known {
 interface Start extends Approved { /** Null while its run is not known. */ id: string | null; inOrder: boolean; dryRun: boolean; /** The runs from before it. */ before: Set<string> }
 
 const ENTRY = /^([A-Za-z0-9][\w.-]*)(?:@([\w.-]+))?$/;
-/** The apps and versions in the name of a run, "Release checkout@…, catalog@…". Null: it has no list. */
-export function listIn(title: string): { app: AppId; to: string | null }[] | null {
+/** The apps and versions in the name of a run, "Release checkout@…, catalog@…". `whole`: it is such a list and nothing else. */
+export function listIn(title: string): { whole: boolean; apps: { app: AppId; to: string | null }[] } {
   const list = /^(?:Release|Show) (.+?)(?:: .*)?$/s.exec(title)?.[1]?.split(/, */).map((e) => ENTRY.exec(e));
   // A name with other words in it still counts where it says "app@version".
-  const found = list?.every((e) => e !== null) ? list : [...title.matchAll(/(?<![\w.-])([A-Za-z0-9][\w.-]*)@([\w.-]+)/g)];
-  return found.length ? found.map(([, app, to]) => ({ app: app!, to: to ?? null })) : null;
+  const whole = list?.every((e) => e !== null) ?? false;
+  const found = whole ? list as RegExpExecArray[] : [...title.matchAll(/(?<![\w.-])([A-Za-z0-9][\w.-]*)@([\w.-]+)/g)];
+  return { whole, apps: found.map(([, app, to]) => ({ app: app!, to: to ?? null })) };
 }
 
 const isDone = (job: Job) => job.status === 'completed';
@@ -61,7 +62,7 @@ export function createRuns({ github, person, now }: { github: GitHub; /** Who is
       run.jobs = found;
       const plan = found.find((j) => j.name === 'plan');
       if (plan?.conclusion === 'failure') run.refusal = await orNull(reasons(repo, plan)) ?? [];
-    } else if (old?.jobs) return; // the next read tries again
+    } else if (old?.jobs && old.attempt === run.attempt) return; // the next read tries again
     const latest = known.get(id); // another read may have been faster
     if (!latest || !isOver(latest) || latest.attempt < run.attempt) known.set(id, run);
   }
@@ -79,8 +80,8 @@ export function createRuns({ github, person, now }: { github: GitHub; /** Who is
     } catch (e) {
       if (!(e instanceof Refused)) return;
       if (e.problem.code === 'signed-out') throw e;
-      // GitHub can need a moment to show a run. One that it never shows must not hold its apps for good.
-      if (e.problem.code === 'github-refused' && now() > Date.parse(run.at) + SHOWS_UP_MS) run.gone = true;
+      // GitHub can need a moment to show a run. One that it never showed must not hold its apps for good, but one bad answer ends no run.
+      if (run.attempt === 0 && e.problem.code === 'github-refused' && now() > Date.parse(run.at) + SHOWS_UP_MS) run.gone = true;
     }
   }
   const active = () => [...known.values()].filter((r) => !isOver(r) && (r.status !== 'completed' || r.jobs !== null));
@@ -91,7 +92,7 @@ export function createRuns({ github, person, now }: { github: GitHub; /** Who is
     for (const start of starts) {
       if (start.id !== null) continue;
       const mine = [...known.values()].filter((r) => r.actor === person && !start.before.has(r.id) && !starts.some((s) => s.id === r.id) && samePlace(config.targets[r.target], config.targets[start.target])
-        && isShow(r.title) === start.dryRun && text(listIn(r.title) ?? []) === text(start.items));
+        && isShow(r.title) === start.dryRun && text(listIn(r.title).apps) === text(start.items));
       start.id = mine.sort((a, b) => Number(a.id) - Number(b.id))[0]?.id ?? null;
     }
   }
@@ -101,15 +102,16 @@ export function createRuns({ github, person, now }: { github: GitHub; /** Who is
   function shape(run: Known, config: BoardConfig, { releases, deployments }: Pick<Snapshot, 'releases' | 'deployments'>): Run | null {
     const start = starts.find((s) => s.id === run.id);
     const isApp = (id: AppId) => config.apps.some((a) => a.id === id);
-    const named = listIn(run.title);
-    const listed = (named ?? []).filter((e, i, all) => isApp(e.app) && all.findIndex((x) => x.app === e.app) === i);
-    if (!start && named && listed.length === 0 && named.every((e) => e.to !== null)) return null;
+    const { whole, apps } = listIn(run.title);
+    const listed = apps.filter((e, i, all) => isApp(e.app) && all.findIndex((x) => x.app === e.app) === i);
     const jobs = run.jobs ?? [];
     const plan = jobs.find((j) => j.name === 'plan');
+    // The name can be cut, or say something else. An app with a job is in the run.
+    for (const { name } of jobs) if (name !== 'plan' && isApp(name) && !listed.some((e) => e.app === name)) listed.push({ app: name, to: null });
+    if (!start && listed.length === 0 && whole && apps.every((e) => e.to !== null) && (run.status === 'completed' || plan?.status === 'completed')) return null;
     const page = `https://github.com/${run.repo}/actions/runs/${run.id}`;
     const items: Pick<RunItem, 'app' | 'from' | 'to' | 'mode'>[] = start?.items
-      ?? (listed.length ? listed.map(({ app, to }) => ({ app, from: null, to: to && (fullVersion(releases[app], to) ?? to.replace(/^sha-(?=[0-9a-f]{40}$)/, '')), mode: null }))
-        : jobs.filter((j) => j !== plan && isApp(j.name)).map((j) => ({ app: j.name, from: null, to: null, mode: null })));
+      ?? listed.map(({ app, to }) => ({ app, from: null, to: to && (fullVersion(releases[app], to) ?? to.replace(/^sha-(?=[0-9a-f]{40}$)/, '')), mode: null }));
     /** What Argo CD reported for this version: by a deployment since the run began, or by the one Git asks for now. */
     const reported = (app: AppId, to: Version | null) => {
       const mine = deployments.filter((d) => d.app === app);
@@ -119,8 +121,8 @@ export function createRuns({ github, person, now }: { github: GitHub; /** Who is
     const ended = isOver(run) || (run.status === 'completed' && run.jobs === null);
     const jobOf = (app: AppId) => jobs.find((j) => j !== plan && j.name === app);
     const dryRun = start ? start.dryRun : isShow(run.title);
-    // Only when no app has begun: somebody can run a whole list again.
-    const refused = ended && plan?.conclusion === 'failure' && items.every((i) => { const job = jobOf(i.app); return !job || neverRan(job); });
+    // Only when no app has begun. A second try has only its own jobs, so nobody knows what the first one did.
+    const refused = ended && run.attempt <= 1 && plan?.conclusion === 'failure' && items.every((i) => { const job = jobOf(i.app); return !job || neverRan(job); });
     const stateOf = ({ app, to }: Pick<RunItem, 'app' | 'to'>): RunItem['state'] => {
       const job = jobOf(app);
       if (!job) return !ended ? 'waiting' : refused || (dryRun && plan?.conclusion === 'success') ? 'not-started' : 'unknown';

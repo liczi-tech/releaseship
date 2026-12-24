@@ -78,6 +78,10 @@ test('a blocked release is not offered again, an older or a newer one is', () =>
   s.blocked['checkout@2.8.1'] = 'Refunds fail';
   assert.deepEqual(act('checkout', '2.8.1', s), { action: null, why: 'blocked' });
   assert.equal(appStatus(config, app('checkout'), s).kind, 'blocked');
+  // Not as a way back either: "the previous version" must not be the broken one.
+  s.blocked['checkout@2.4.0'] = 'Prices are wrong';
+  assert.deepEqual(act('checkout', '2.4.0', s), { action: null, why: 'blocked' });
+  assert.ok(!earlierVersions(config, app('checkout'), s).includes('2.4.0'));
   assert.deepEqual(act('checkout', '2.8.0', s), { action: 'deploy' });
   assert.deepEqual(act('catalog', '1.14.1', s), { action: 'deploy' });
 });

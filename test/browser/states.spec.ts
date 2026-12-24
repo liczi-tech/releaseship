@@ -681,15 +681,62 @@ test.describe('approving on a live source', () => {
   test('a start goes along with the board that was on the screen, not with one that arrived since', async ({ page }) => {
     const trials = () => page.evaluate(() => window.script.trials);
     // The second workflow of one approval.
+    await dashboard(page, 'live');
+    await pick(page, 'Checkout').check();
+    await pick(page, 'Search').check();
+    await panel(page).getByRole('button', { name: 'Approve and deploy 2 apps' }).click();
+    await expect.poll(trials).toEqual([false]);
+    await show(page, 'trial');
+    await expect(main(page)).toContainText('Trial: nothing is deployed');
+    await page.evaluate(() => window.script.answer({ runId: 'run-9' }));
+    await expect.poll(trials).toEqual([false, false]);
+  });
+
+  test('a list from a trial does not go out for real: when the trial ends it is emptied, and the page says so', async ({ page }) => {
     await dashboard(page, 'trial');
     await pick(page, 'Checkout').check();
     await pick(page, 'Search').check();
     await panel(page).getByRole('button', { name: 'Approve and deploy 2 apps' }).click();
-    await expect.poll(trials).toEqual([true]);
+    await expect.poll(async () => (await asked(page)).length).toBe(1);
     await show(page, 'live');
-    await expect(main(page)).not.toContainText('Trial: nothing is deployed');
+    await expect(panel(page).getByText('The trial is over')).toBeFocused();
+    await expect.poll(() => order(page)).toEqual([]);
     await page.evaluate(() => window.script.answer({ runId: 'run-9' }));
-    await expect.poll(trials).toEqual([true, true]);
+    await expect(panel(page)).toContainText('Sent: Checkout');
+    expect(await asked(page)).toHaveLength(1); // Search was chosen in the trial
+    await show(page, 'live');
+    await pick(page, 'Search').check(); // chosen again
+    await expect(panel(page).getByRole('button', { name: 'Approve and deploy 1 app' })).toBeEnabled();
+  });
+
+  test('an open rollback keeps saying and sending the same, also when the history is gone from the next read', async ({ page }) => {
+    await checkout(page, 'live');
+    await page.getByRole('button', { name: 'Roll back Checkout to 2.5.0' }).click();
+    await page.getByRole('textbox', { name: 'Reason for blocking' }).fill('Broken');
+    await show(page, 'no-history');
+    await page.getByRole('dialog').getByRole('button', { name: 'Roll back to 2.5.0' }).click();
+    await expect.poll(() => asked(page)).toEqual([{ items: [{ app: 'checkout', from: '0260'.repeat(10), to: '0250'.repeat(10) }], inOrder: false, block: 'Broken' }]);
+  });
+
+  test('an app that was rolled back meanwhile does not come back into the list', async ({ page }) => {
+    await dashboard(page, 'order-running');
+    await show(page, 'order-overtaken');
+    await expect(panel(page)).toContainText('Failed');
+    await expect.poll(() => order(page)).toEqual([]);
+  });
+
+  test('while a row is dragged nothing can be approved, because the order is not settled', async ({ page }) => {
+    await dashboard(page, 'live');
+    await pick(page, 'Checkout').check();
+    await pick(page, 'Catalog').check();
+    const approve = panel(page).getByRole('button', { name: 'Approve and deploy 2 apps' });
+    const box = (await grip(page, 'Checkout').boundingBox())!;
+    await page.mouse.move(box.x + 5, box.y + 5);
+    await page.mouse.down();
+    await page.mouse.move(box.x + 5, box.y + 90, { steps: 5 });
+    await expect(approve).toBeDisabled();
+    await page.mouse.up();
+    await expect(approve).toBeEnabled();
   });
 
   test('a dialog that was open all the time goes along with the board from when it was opened', async ({ page }) => {

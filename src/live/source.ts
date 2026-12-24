@@ -135,14 +135,13 @@ export function createLiveSource({ login, trouble, board, fetch, now }: Options)
 
   /** Reads everything again, checks, and starts at once. Nothing here is ever tried a second time. */
   async function start(request: ReleaseRequest, seen: Snapshot): Promise<Started> {
-    if (isSignedOut() || 'code' in board) throw signedOut();
+    if ('code' in board) throw new Refused(board);
     const nothing = ({ text, ...rest }: Problem) => new Refused({ ...rest, text: `${text} Nothing was started.` });
     needNetwork();
     const my = begin(board);
     const fresh = await load(my, board);
     if (!('kind' in fresh)) throw nothing(fresh);
-    if (my !== mine) throw signedOut();
-    const approved = checkFresh(request, seen.config, fresh);
+    const approved = checkFresh(request, seen, fresh);
     if ('code' in approved) throw new Refused(approved);
     const target = fresh.config.targets[approved.target] as Pin; // check 4
     const how = { inOrder: request.inOrder && request.items.length > 1, block: request.block, dryRun: fresh.dryRun };
