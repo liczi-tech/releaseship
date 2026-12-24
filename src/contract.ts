@@ -26,6 +26,11 @@ export interface BoardConfig {
 }
 
 // ---- what the board shows
+/**
+ * What is not there yet. `loading`: it is being read, or will be when somebody opens it. `failed`: GitHub did not give it, and the
+ * next read tries again. The value beside it is null, "unknown" or missing, so it can never be taken for a good one.
+ */
+export type Unread = 'loading' | 'failed';
 /** One app on one environment. No entry at all means the version could not be read. */
 export interface Place {
   /** What Git asks for, unless `wanted` is set; then what still runs, or null when nobody can tell. */
@@ -42,6 +47,8 @@ export interface Place {
    * When that was reported. The gate counts it (decision 16), and it must not be shown as the health of now.
    */
   confirmedAt?: string;
+  /** Its result, or since when it is there, is not settled. A `health` other than unknown, and an `at`, are. */
+  unread?: Unread;
 }
 export interface Change { commit: string; title: string; by: string; migration: boolean | null }
 export interface Release {
@@ -59,6 +66,8 @@ export interface Release {
   tested?: 'healthy' | 'failed' | 'unknown';
   /** Commits it adds to the release before it. null: cannot be told. Missing: `title` says it all (demo). */
   changes?: Change[] | null;
+  /** `changes` and `migration` were not read, which is not the same as "cannot be told". */
+  unread?: Unread;
 }
 export interface Deployment {
   id: string; app: AppId; from: Version | null; to: Version; by: string | null; at: string;
@@ -90,7 +99,7 @@ export interface Gap {
   /** `access`: what the App or the person cannot reach. `limit`: the board reads less often. Their text is a whole sentence, and they have no app. */
   what: 'version' | 'newest' | 'history' | 'result' | 'changes' | 'migrations' | 'blocks' | 'runs' | 'access' | 'limit';
   text: string;
-  /** Of `runs`: the key in `targets` whose workflow it is. */
+  /** Of `runs` and `blocks`: the key in `targets` whose workflow or list it is. */
   target?: string;
   /** GitHub did not answer, so nobody knows whether there is something. */
   unread?: true;
@@ -116,6 +125,8 @@ export interface Snapshot {
   /** Newest first. */
   runs: Run[];
   gaps: Gap[];
+  /** Apps of which only `apps` counts by now. Their releases, deployments and blocks are not known, and the rules allow nothing. */
+  unread?: Record<AppId, Unread>;
 }
 
 // ---- what the board asks for
@@ -130,7 +141,7 @@ export interface Started { runId: string | null; url: string | null }
 export type ProblemCode =
   | 'signed-out' | 'no-board' | 'bad-config' | 'not-allowed' | 'bad-request'
   | 'unknown-app' | 'twice' | 'bad-version' | 'unknown-version' | 'not-releasable' | 'several-targets'
-  | 'moved' | 'blocked' | 'not-tested' | 'unhealthy' | 'unconfirmed' | 'never-ran' | 'current' | 'busy'
+  | 'moved' | 'blocked' | 'not-tested' | 'unhealthy' | 'unconfirmed' | 'never-ran' | 'current' | 'busy' | 'unread'
   | 'github-refused' | 'github-limit' | 'github-down' | 'maybe-started' | 'offline' | 'not-built';
 export interface Problem { code: ProblemCode; text: string; app?: AppId }
 /** What `release` rejects with. `text` is a sentence a person can act on. */
@@ -171,6 +182,8 @@ export interface Source {
   getBoards?(): BoardList | null;
   subscribe(listener: () => void): () => void;
   refresh(): void;
+  /** Somebody looks at so many of the newest releases of an app, so what they bring is read. Missing: everything is there. */
+  open?(app: AppId, rows: number): void;
   /** `seen`: what was on the screen when the person approved. What changed since then is refused. */
   release(request: ReleaseRequest, seen: Snapshot): Promise<Started>;
   /** Which board this is, in words: "harbor-shop/infra, branch trial/x". The title is only what its file claims. Missing: there is only one (demo). */

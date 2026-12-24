@@ -1,20 +1,28 @@
 // Pure rules of the board: no DOM, no network, no clock. Covered by test/model.test.ts, rules.test.ts and config.test.ts.
 // Every app has a release cycle of its own: its versions, its deployments and its rollbacks touch no other app.
-import type { Abilities, App, AppId, BoardConfig, Deployment, EnvId, Gap, Mode, Place, Problem, ProblemCode, Release, ReleaseRequest, Run, Snapshot, Target, Version } from './contract.ts';
+import type { Abilities, App, AppId, BoardConfig, Deployment, EnvId, Gap, Mode, Place, Problem, ProblemCode, Release, ReleaseRequest, Run, Snapshot, Target, Unread, Version } from './contract.ts';
 
 /** What the rules need to know. A `Snapshot` has it, and so has the data of the demo. */
 export interface Facts {
-  releases: Record<AppId, Pick<Release, 'version' | 'tested'>[]>;
-  apps: Record<AppId, Record<EnvId, Pick<Place, 'version' | 'wanted' | 'health' | 'sync' | 'confirmedAt'>>>;
+  releases: Record<AppId, Pick<Release, 'version' | 'tested' | 'unread'>[]>;
+  apps: Record<AppId, Record<EnvId, Pick<Place, 'version' | 'wanted' | 'health' | 'sync' | 'confirmedAt' | 'unread'>>>;
   deployments: Pick<Deployment, 'app' | 'from' | 'to' | 'status'>[];
   blocked: Record<string, string>;
   /** Missing: every kind of target can be started. */
   can?: Pick<Abilities, 'targets'>;
-  gaps?: Pick<Gap, 'app' | 'what'>[];
+  gaps?: Pick<Gap, 'app' | 'what' | 'target' | 'unread'>[];
+  unread?: Snapshot['unread'];
 }
-export type Why = 'unknown' | 'never-ran' | 'blocked' | 'current' | 'not-tested' | 'unhealthy' | 'unconfirmed' | 'by-hand';
+export type Why = 'unknown' | 'never-ran' | 'blocked' | 'current' | 'not-tested' | 'unhealthy' | 'unconfirmed' | 'by-hand' | 'unread';
 export interface Verdict { action: Mode | null; why?: Why; /** Nothing proves that this version ran well. */ unsure?: true }
-export interface Status { kind: 'not-shipped' | 'failed' | 'drift' | 'same' | 'newest-unknown' | 'ready' | Why; to?: Version; waiting?: number; direct?: boolean }
+type Kind = 'not-shipped' | 'failed' | 'drift' | 'same' | 'newest-unknown' | 'ready' | Why;
+export interface Status {
+  kind: Kind; to?: Version; waiting?: number; direct?: boolean;
+  /** Something about it is not read. */
+  unread?: Unread;
+  /** With the kind `unread`: what it looks like by now. It says where the app stands in a list, and nothing else. */
+  guess?: Kind;
+}
 
 export const TARGET_TYPES: Target['type'][] = ['pin', 'tag'];
 export const GATES: NonNullable<App['gate']>[] = ['healthy', 'none'];
@@ -173,10 +181,23 @@ function startable(config: BoardConfig, app: App, state: Facts): boolean {
   return target !== undefined && (state.can?.targets.includes(target.type) ?? true);
 }
 
-/** What can be done with one release on production, and if nothing, why. */
+/** What is missing of the releases between production and a version. */
+export function unreadTo(config: BoardConfig, app: App, state: Facts, version: Version): Unread | undefined {
+  const here = state.apps[app.id]?.[lastEnv(config)];
+  const between = here && releasesBetween(state.releases[app.id] ?? [], wanted(here), version);
+  return state.unread?.[app.id] ?? (['loading', 'failed'] as const).find((u) => between?.some((r) => r.unread === u));
+}
+
+/** What can be done with one release on production, and if nothing, why. Nothing goes out while somebody could not see all that it brings. */
 export function releaseAction(config: BoardConfig, app: App, state: Facts, version: Version): Verdict {
+  const found = verdict(config, app, state, version);
+  return found.action === 'deploy' && unreadTo(config, app, state, version) ? { action: null, why: 'unread' } : found;
+}
+/** The same by the facts alone, for the read after the click. What the release brings was on the screen (`checkSeen`). */
+function verdict(config: BoardConfig, app: App, state: Facts, version: Version): Verdict {
   const here = state.apps[app.id]?.[lastEnv(config)];
   if (!here) return { action: null, why: 'unknown' };
+  if (state.unread?.[app.id]) return { action: null, why: 'unread' };
   const mode = deployMode(state.releases[app.id], wanted(here), version);
   if (mode === null) return { action: null, why: 'unknown' };
   const able = startable(config, app, state);
@@ -190,6 +211,7 @@ export function releaseAction(config: BoardConfig, app: App, state: Facts, versi
   }
   if (state.blocked[`${app.id}@${version}`]) return { action: null, why: 'blocked' };
   if (mode === 'redeploy') return { action: able && (here.wanted || here.sync === 'out') ? mode : null, why: 'current' };
+  if (state.gaps?.some((g) => g.what === 'blocks' && g.unread && g.target === app.target)) return { action: null, why: 'unread' }; // it may be blocked
   const gate = gateEnv(config, app);
   const there = gate && state.apps[app.id]?.[gate];
   if (gate && app.gate !== 'none') {
@@ -216,6 +238,7 @@ export const WHY_NOT: Record<Why, { code: ProblemCode; text: string }> = {
   unhealthy: { code: 'unhealthy', text: 'is not healthy on test. Fix it there, or pick another version.' },
   unconfirmed: { code: 'unconfirmed', text: 'has no result on test yet. Wait for it.' },
   'by-hand': { code: 'not-releasable', text: 'goes to production another way.' },
+  unread: { code: 'unread', text: 'cannot be checked, because the board has not read everything about it. Try again in a minute.' },
 };
 
 /** A commit, whole or cut, as the tag of an image has it. */
@@ -240,7 +263,8 @@ export const isPin = (target: Target | undefined): target is Pin => target?.type
 /** Whether the runs of this target's workflow could not be read. A gap that names another workflow says nothing about this one. */
 const runsUnread = ({ config: { targets }, gaps }: Pick<Snapshot, 'config' | 'gaps'>, target: string | null | undefined) => gaps.some((g) => g.what === 'runs' && (!g.target || !target || samePlace(targets[g.target], targets[target])));
 /** Whether an app was given this version since an earlier read. When that is not what Git asks for now, somebody took it back. */
-export function releasedSince(before: Pick<Snapshot, 'deployments'>, now: Pick<Snapshot, 'deployments'>, app: AppId, version: Version): boolean {
+export function releasedSince(before: Pick<Snapshot, 'deployments' | 'unread'>, now: Pick<Snapshot, 'deployments'>, app: AppId, version: Version): boolean {
+  if (before.unread?.[app]) return false; // it had only the newest ones
   const old = before.deployments.filter((d) => d.app === app);
   return old.length > 0 && now.deployments.some((d) => d.app === app && d.to === version && !old.some((o) => o.id === d.id)); // none before: they could not be read
 }
@@ -266,11 +290,23 @@ export function checkRequest(config: BoardConfig, { items, block }: ReleaseReque
   return null;
 }
 
+/** Whether the person could see everything that a start changes. The page offers nothing else; this holds also when it is wrong. */
+export function checkSeen({ items }: ReleaseRequest, seen: Pick<Snapshot, 'config'> & Facts): Problem | null {
+  for (const { app: id, to } of items) {
+    const app = seen.config.apps.find((a) => a.id === id)!; // check 3
+    const version = fullVersion(seen.releases[id], to) ?? to;
+    // After a failure a rollback may go: the dialog said that nobody knows what it takes back.
+    if (releaseAction(seen.config, app, seen, version).why !== 'unread' && unreadTo(seen.config, app, seen, version) !== 'loading') continue;
+    return { code: 'unread', text: `The board had not read everything about ${app.name} when you looked. Nothing was started. Wait until it is there, then try again.`, app: id };
+  }
+  return null;
+}
+
 /**
  * Checks 5 to 10, on a read that began after the click. `seen` is what was on the person's screen. A source gives the same
  * object for the same text of the board's file, so any other one is another file.
  */
-export function checkFresh({ items, block }: ReleaseRequest, seen: Pick<Snapshot, 'config' | 'deployments'> & Facts, fresh: Snapshot): Approved | Problem {
+export function checkFresh({ items, block }: ReleaseRequest, seen: Pick<Snapshot, 'config' | 'deployments' | 'unread'> & Facts, fresh: Snapshot): Approved | Problem {
   const { config } = fresh;
   const last = lastEnv(config);
   if (!fresh.can.targets.includes('pin')) return { code: 'not-allowed', text: 'The App may not start workflows there. It needs "Actions: write", which an owner can grant in the settings of the App.', app: items[0]!.app };
@@ -290,7 +326,7 @@ export function checkFresh({ items, block }: ReleaseRequest, seen: Pick<Snapshot
     found.push({ app: app.id, from, to: version, mode: 'deploy' });
   }
   for (const [i, { app }] of all.entries()) {
-    const { action, why = 'unknown' } = releaseAction(config, app, fresh, found[i]!.to);
+    const { action, why = 'unknown' } = verdict(config, app, fresh, found[i]!.to);
     if (!action) return no(app, WHY_NOT[why].code, `${app.name} ${versionLabel(fresh, app.id, found[i]!.to)} ${WHY_NOT[why].text}`);
     const before = releaseAction(config, app, seen, found[i]!.to).action;
     if (before && before !== action) return no(app, 'moved', `What this would do to ${app.name} changed since you looked. Look at the board again before you release.`);
@@ -310,7 +346,19 @@ export function checkFresh({ items, block }: ReleaseRequest, seen: Pick<Snapshot
 }
 
 /** What the dashboard says about one app: the newest release it could get, and what stands in the way. */
-export function appStatus(config: BoardConfig, app: App, state: Facts): Status {
+export function appStatus(config: BoardConfig, app: App, { unread, ...state }: Facts): Status {
+  const st = statusOf(config, app, state);
+  const [here, there] = [lastEnv(config), gateEnv(config, app)].map((env) => (env ? state.apps[app.id]?.[env] : undefined));
+  if (unread?.[app.id]) {
+    // The versions of now are enough for these, whatever is read later.
+    if (['not-shipped', 'failed'].includes(st.kind) || !here || (gateEnv(config, app) && (!there || wanted(there) === here.version))) return st;
+    return { kind: 'unread', guess: st.kind === 'unconfirmed' && there?.unread ? 'ready' : st.kind, unread: unread[app.id]! };
+  }
+  if (st.kind === 'unread') return { ...st, guess: 'ready', unread: 'failed' }; // the blocked versions
+  const missing = st.waiting ? unreadTo(config, app, state, st.to!) : undefined;
+  return !missing ? st : { ...st, ...(st.kind === 'ready' ? { kind: 'unread', guess: 'ready' } : {}), unread: missing };
+}
+function statusOf(config: BoardConfig, app: App, state: Facts): Status {
   if (!(lastEnv(config) in app.versions)) return { kind: 'not-shipped' };
   const here = state.apps[app.id]?.[lastEnv(config)];
   const gate = gateEnv(config, app);
@@ -324,13 +372,31 @@ export function appStatus(config: BoardConfig, app: App, state: Facts): Status {
     if (here.sync === 'out') return { kind: 'drift' };
     return { kind: !gate && state.gaps?.some((g) => g.app === app.id && g.what === 'newest') ? 'newest-unknown' : 'same' };
   }
-  const { action, why } = releaseAction(config, app, state, next);
+  const { action, why } = verdict(config, app, state, next);
   return { kind: action ? 'ready' : why ?? 'unknown', to: next, waiting: releasesBetween(state.releases[app.id] ?? [], here.version, next)?.length, direct: gate === null };
 }
 
 /** The versions an app can go back to, newest first. After a failure the first one is what still runs. */
 export function earlierVersions(config: BoardConfig, app: App, state: Facts): Version[] {
   return (state.releases[app.id] ?? []).map((r) => r.version).filter((v) => releaseAction(config, app, state, v).action === 'rollback');
+}
+
+/** The version to offer first for a rollback: the newest that surely ran. An unsure one only when there is nothing better. */
+export function wayBack(config: BoardConfig, app: App, state: Facts): Version | undefined {
+  const earlier = earlierVersions(config, app, state);
+  return earlier.find((v) => !releaseAction(config, app, state, v).unsure) ?? earlier[0];
+}
+/** Of how many of its newest releases a person needs to know what they bring: of those that wait, and with those that a rollback takes back. */
+export function neededRows(config: BoardConfig, app: App, state: Facts): { waiting: number; back: number } {
+  const here = state.apps[app.id]?.[lastEnv(config)];
+  const at = (version: Version | null | undefined) => (version ? Math.max(0, place(state.releases[app.id], version)) : 0);
+  const waiting = Math.max(at(here?.version), at(here?.wanted));
+  return { waiting, back: Math.max(waiting, at(wayBack(config, app, state))) };
+}
+/** Whether two snapshots say the same about an app, leaving out what its releases bring. */
+export function sameFacts(a: Snapshot, b: Snapshot, app: AppId): boolean {
+  const facts = (s: Snapshot) => JSON.stringify([s.dryRun, s.can, s.unread?.[app], s.apps[app], s.releases[app]?.map((r) => [r.version, r.tested]), s.deployments.filter((d) => d.app === app).map((d) => [d.id, d.status]), Object.entries(s.blocked).filter(([key]) => key.startsWith(`${app}@`))]);
+  return a.config === b.config && facts(a) === facts(b);
 }
 
 /** The release that says most about a waiting version: one with a migration, else the newest that is more than a patch. */
