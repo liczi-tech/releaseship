@@ -238,6 +238,13 @@ export interface Approved { target: string; items: { app: AppId; from: Version; 
 export const samePlace = (a: Target | undefined, b: Target | undefined) => a?.type === 'pin' && b?.type === 'pin'
   && a.repo.toLowerCase() === b.repo.toLowerCase() && a.workflow === b.workflow && (a.branch ?? 'main') === (b.branch ?? 'main');
 export const isPin = (target: Target | undefined): target is Pin => target?.type === 'pin';
+/** Whether the runs of this target's workflow could not be read. A gap that names another workflow says nothing about this one. */
+const runsUnread = ({ config: { targets }, gaps }: Pick<Snapshot, 'config' | 'gaps'>, target: string | null | undefined) => gaps.some((g) => g.what === 'runs' && (!g.target || !target || samePlace(targets[g.target], targets[target])));
+/** Whether an app was given this version since an earlier read. When that is not what Git asks for now, somebody took it back. */
+export function releasedSince(before: Pick<Snapshot, 'deployments'>, now: Pick<Snapshot, 'deployments'>, app: AppId, version: Version): boolean {
+  const old = before.deployments.filter((d) => d.app === app);
+  return old.length > 0 && now.deployments.some((d) => d.app === app && d.to === version && !old.some((o) => o.id === d.id)); // none before: they could not be read
+}
 
 /** Checks 2 to 4 of a start, before anything is asked. They protect against mistakes; what must hold is checked by the workflow (decision 7). */
 export function checkRequest(config: BoardConfig, { items, block }: ReleaseRequest): Problem | null {
@@ -264,7 +271,7 @@ export function checkRequest(config: BoardConfig, { items, block }: ReleaseReque
  * Checks 5 to 10, on a read that began after the click. `seen` is what was on the person's screen. A source gives the same
  * object for the same text of the board's file, so any other one is another file.
  */
-export function checkFresh({ items, block }: ReleaseRequest, seen: Pick<Snapshot, 'config'> & Facts, fresh: Snapshot): Approved | Problem {
+export function checkFresh({ items, block }: ReleaseRequest, seen: Pick<Snapshot, 'config' | 'deployments'> & Facts, fresh: Snapshot): Approved | Problem {
   const { config } = fresh;
   const last = lastEnv(config);
   if (!fresh.can.targets.includes('pin')) return { code: 'not-allowed', text: 'The App may not start workflows there. It needs "Actions: write", which an owner can grant in the settings of the App.', app: items[0]!.app };
@@ -288,13 +295,14 @@ export function checkFresh({ items, block }: ReleaseRequest, seen: Pick<Snapshot
     if (!action) return no(app, WHY_NOT[why].code, `${app.name} ${versionLabel(fresh, app.id, found[i]!.to)} ${WHY_NOT[why].text}`);
     const before = releaseAction(config, app, seen, found[i]!.to).action;
     if (before && before !== action) return no(app, 'moved', `What this would do to ${app.name} changed since you looked. Look at the board again before you release.`);
+    if (action === 'deploy' && releasedSince(seen, fresh, app.id, found[i]!.to)) return no(app, 'moved', `${app.name} ${versionLabel(fresh, app.id, found[i]!.to)} was released and taken back since you looked. Look at the board again before you release.`);
     found[i]!.mode = action;
   }
   if (block !== null && found[0]!.mode !== 'rollback') return no(all[0]!.app, 'bad-request', 'Only a rollback can block the version that production leaves.');
   const target = all[0]!.app.target!;
   for (const [i, { app }] of all.entries()) {
     if (found[i]!.mode === 'rollback') continue; // in an incident nothing may stand in its way (decision 22)
-    if (fresh.gaps.some((g) => g.what === 'runs')) return no(app, 'busy', `The runs of the workflow cannot be read, so nobody knows whether ${app.name} is deploying. Until then only a rollback can start.`);
+    if (runsUnread(fresh, target)) return no(app, 'busy', `The runs of the workflow cannot be read, so nobody knows whether ${app.name} is deploying. Until then only a rollback can start.`);
     const active = fresh.runs.filter((r) => r.status === 'running');
     if (active.some((r) => r.items.some((item) => item.app === app.id && item.state !== 'done' && item.state !== 'failed'))) return no(app, 'busy', `${app.name} is still deploying. Wait until it is done.`);
     if (active.some((r) => r.items.length === 0 && samePlace(config.targets[r.target ?? ''], config.targets[target]))) return no(app, 'busy', 'Somebody started a release a moment ago. Wait until its list is known.');
@@ -383,17 +391,17 @@ export interface LostStart {
   /** The ids of the runs and deployments from before the first of them. */
   known: Set<string>;
   at: number;
-  /** GitHub took it, and then never showed its run. */
-  accepted?: true;
+  /** GitHub took it and named this run, but never showed it. */
+  run?: string;
 }
-/** Whether a run came after the start and has its app. Where a run names its versions, the source knows whether this page started it. */
-export const isRunFor = ({ app, to, known }: Pick<LostStart, 'app' | 'to' | 'known'>, run: Run) => !known.has(run.id) && !run.missing && run.items.some((i) => i.app === app && (i.to === null || (i.to === to && run.startedBy === 'board')));
+/** Whether a run came after the start and has its app. Where a run names its versions, the source knows whether this page started it. When GitHub named the run, it is that one and no other. */
+export const isRunFor = ({ app, to, known, run: id }: Pick<LostStart, 'app' | 'to' | 'known' | 'run'>, run: Run) => !known.has(run.id) && !run.missing && (id === undefined || id === run.id) && run.items.some((i) => i.app === app && (i.to === null || (i.to === to && run.startedBy === 'board')));
 /** What a read says about a start without an answer. `held`: it settles nothing, so the app must not be sent again by itself. */
-export function fateOf({ readAt, runs, deployments, gaps }: Pick<Snapshot, 'readAt' | 'runs' | 'deployments' | 'gaps'>, start: LostStart): 'held' | 'ran' | 'none' {
+export function fateOf({ config, readAt, runs, deployments, gaps }: Pick<Snapshot, 'config' | 'readAt' | 'runs' | 'deployments' | 'gaps'>, start: LostStart): 'held' | 'ran' | 'none' {
   // A run that ended may be gone from the list, but its deployment is in Git. One start can show up as both.
   const seen = Math.max(runs.filter((r) => isRunFor(start, r)).length, deployments.filter((d) => d.app === start.app && d.to === start.to && !start.known.has(d.id)).length);
   if (seen >= start.starts) return 'ran';
-  if (!(Date.parse(readAt) >= start.at + SHOWS_UP_MS) || gaps.some((g) => g.what === 'runs')) return 'held';
+  if (!(Date.parse(readAt) >= start.at + SHOWS_UP_MS) || runsUnread({ config, gaps }, config.apps.find((a) => a.id === start.app)?.target)) return 'held';
   const mayStillBeIt = (r: Run) => !start.known.has(r.id) && (r.status === 'running' || r.status === 'unknown') && (r.items.length === 0 || r.items.some((i) => start.call.includes(i.app)));
   return runs.some(mayStillBeIt) ? 'held' : seen ? 'ran' : 'none';
 }

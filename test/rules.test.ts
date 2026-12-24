@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import type { App, BoardConfig, Run, RunItem, Snapshot } from '../src/contract.ts';
 import { config, state } from '../src/demo/data.ts';
-import { appStatus, earlierVersions, fateOf, githubSteps, planList, releaseAction, returnedItems, splitByTarget, versionLabel, type Facts, type LostStart } from '../src/model.ts';
+import { appStatus, earlierVersions, fateOf, githubSteps, planList, releaseAction, releasedSince, returnedItems, splitByTarget, versionLabel, type Facts, type LostStart } from '../src/model.ts';
 
 // Checkout: 2.8.1 on test, 2.6.0 on production, and 2.4.0 was there before it.
 const app = (id: string): App => config.apps.find((a) => a.id === id)!;
@@ -139,13 +139,32 @@ test('a failure on production is named even when the version on test is not know
   assert.deepEqual(status(s), { kind: 'failed', to: '2.8.1' });
 });
 
+test('released since the last read: only a new deployment of this app to this version counts', () => {
+  const d = (id: string, app: string, to: string) => ({ id, app, to }) as Snapshot['deployments'][number];
+  const before = { deployments: [d('1', 'checkout', '2.6.0'), d('0', 'checkout', '2.8.1')] };
+  const since = (...more: Snapshot['deployments']) => releasedSince(before, { deployments: [...more, ...before.deployments] }, 'checkout', '2.8.1');
+  assert.deepEqual([since(), since(d('2', 'checkout', '2.8.1')), since(d('2', 'catalog', '2.8.1')), since(d('2', 'checkout', '2.8.0'))], [false, true, false, false]);
+  assert.equal(releasedSince({ deployments: [d('9', 'catalog', '1')] }, before, 'checkout', '2.8.1'), false, 'nothing could be read before, so nobody knows what is new');
+});
+
 test('a start without an answer: a read settles it only when it shows the run, or proves that there is none', () => {
   const at = Date.parse('2026-12-23T10:00:00Z');
   const run = (id: string, apps: string[], status: Run['status'] = 'running'): Run => ({ id, url: null, startedBy: 'elsewhere', at: '', inOrder: false, dryRun: false, status, refusal: [], items: apps.map((app) => ({ app, from: null, to: null, mode: null, state: 'running', phase: null, url: null })) });
   const deployed = (id: string, app: string, to: string): Snapshot['deployments'][number] => ({ id, app, from: null, to, by: null, at: '', mode: null, status: 'unknown', url: null });
   const start: LostStart = { app: 'checkout', to: '2.8.1', call: ['checkout', 'catalog'], starts: 1, known: new Set(['old', 'old-deployment']), at };
   const [soon, late] = ['2026-12-23T10:01:59Z', '2026-12-23T10:02:00Z'];
-  const fate = (readAt: string, more: Partial<Snapshot> = {}, of = start) => fateOf({ readAt, runs: [], deployments: [], gaps: [], ...more }, of);
+  const targets = { cluster: { type: 'pin', repo: 'a/b', workflow: 'x.yml' }, other: { type: 'pin', repo: 'a/b', workflow: 'y.yml' } } as const;
+  const config = { targets, apps: [{ id: 'checkout', target: 'cluster' }] } as unknown as Snapshot['config'];
+  const fate = (readAt: string, more: Partial<Snapshot> = {}, of = start) => fateOf({ config, readAt, runs: [], deployments: [], gaps: [], ...more }, of);
+  assert.equal(fate(late, { gaps: [{ app: null, env: null, what: 'runs', text: '', target: 'cluster' }] }), 'held');
+  assert.equal(fate(late, { gaps: [{ app: null, env: null, what: 'runs', text: '', target: 'other' }] }), 'none', 'the runs of another workflow');
+  // GitHub named the run, so no other one is it, and it is held while that one does not show.
+  const named = { ...start, run: '7' };
+  const missing: Run = { ...run('7', ['checkout'], 'unknown'), startedBy: 'board', missing: true };
+  assert.equal(fate(late, { runs: [missing] }, named), 'held');
+  assert.equal(fate(late, { runs: [run('8', ['checkout'], 'failed'), missing] }, named), 'held', 'somebody started it by hand');
+  assert.equal(fate(late, { runs: [run('7', ['checkout'])] }, named), 'ran');
+  assert.equal(fate(late, { runs: [missing], deployments: [deployed('new-deployment', 'checkout', '2.8.1')] }, named), 'ran');
   assert.equal(fate(late), 'none');
   assert.equal(fate('2026-12-23T09:59:00Z'), 'held', 'read before the start');
   assert.equal(fate(soon), 'held', 'GitHub may need a moment to show a run');

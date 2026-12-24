@@ -48,7 +48,9 @@ export function createGitHub({ token, fetch, now = Date.now }: { token: string; 
     const end = new Date(wait === null ? Number(headers.get('x-ratelimit-reset') ?? NaN) * 1000 : now() + Number(wait) * 1000);
     const known = !Number.isNaN(end.getTime());
     const when = known ? `after ${end.toISOString().slice(11, 16)} UTC` : 'later';
-    limit = { until: known ? end.getTime() : now() + 60_000, error: refused('github-limit', `GitHub answers no more requests for now. Try again ${when}.`) };
+    // GitHub counts by the hour. With a computer clock that is behind, its end would be hours away, also for a rollback.
+    const until = !known ? now() + 60_000 : wait === null ? Math.min(end.getTime(), now() + 3_600_000) : end.getTime();
+    limit = { until, error: refused('github-limit', `GitHub answers no more requests for now. Try again ${when}.`) };
     return limit.error;
   }
   const counters = new Map<string, { left: number; until: number }>();

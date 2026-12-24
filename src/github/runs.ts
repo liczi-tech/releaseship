@@ -114,10 +114,10 @@ export function createRuns({ github, person, now }: { github: GitHub; /** Who is
     const isApp = (id: AppId) => config.apps.some((a) => a.id === id);
     const { whole, apps } = listIn(run.title);
     const jobs = run.jobs ?? [];
-    // The name can be cut, or say something else. Until the apps have jobs, such a name may hide one of them.
-    const settled = run.status === 'completed' || jobs.some((j) => j.name !== 'plan');
-    const listed = settled || (whole && apps.every((e) => isApp(e.app))) ? apps.filter((e, i, all) => isApp(e.app) && all.findIndex((x) => x.app === e.app) === i) : [];
     const plan = jobs.find((j) => j.name === 'plan');
+    // The name can be cut, or say something else. Until the apps have jobs, such a name may hide one of them.
+    const settled = run.status === 'completed' || (jobs.some((j) => j.name !== 'plan') && (!plan || isDone(plan)));
+    const listed = settled || (whole && apps.every((e) => isApp(e.app))) ? apps.filter((e, i, all) => isApp(e.app) && all.findIndex((x) => x.app === e.app) === i) : [];
     // An app with a job is in the run.
     for (const { name } of jobs) if (name !== 'plan' && isApp(name) && !listed.some((e) => e.app === name)) listed.push({ app: name, to: null });
     if (!start && listed.length === 0 && whole && apps.every((e) => e.to !== null) && settled) return null;
@@ -180,7 +180,7 @@ export function createRuns({ github, person, now }: { github: GitHub; /** Who is
           await Promise.all(workflow_runs.map((run: unknown) => look(id, target.repo, run)));
         } catch (e) {
           if (e instanceof Refused && e.problem.code === 'signed-out') throw e;
-          gaps.push({ app: null, env: null, what: 'runs', text: `Runs are not visible for ${target.workflow}: ${e instanceof Refused ? e.problem.text : 'GitHub did not answer as expected.'}` });
+          gaps.push({ app: null, env: null, what: 'runs', target: id, text: `Runs are not visible for ${target.workflow}: ${e instanceof Refused ? e.problem.text : 'GitHub did not answer as expected.'}` });
         }
       }));
       await Promise.all(active().filter((r) => !listed.has(r.id)).map(again));

@@ -97,6 +97,18 @@ const ROWS: Record<string, (s: Snapshot) => void> = {
   'app-broken': (s) => { s.runs = [run({ status: 'unknown', items: [item({ state: 'unknown', url: 'https://github.com/harbor-shop/infra/actions/runs/1/job/7', notes: [`BROKEN: KeyError in release, line 912 of release-prod.py. Look at Argo CD: it may be released. The log says more ${'x'.repeat(200)}`] }), item({ app: 'catalog', from: 'catalog-2', to: 'catalog-3', state: 'failed', notes: ['catalog FAILED: the pods do not start'] })] })]; },
   // GitHub took the start, and has not shown its run for a minute.
   'run-missing': (s) => { s.runs = [run({ status: 'unknown', missing: true, items: [item({ state: 'unknown' })] })]; },
+  // As before, and somebody else started the same app by hand and ended it.
+  'run-missing-and-other': (s) => { s.runs = [run({ id: 'run-2', startedBy: 'elsewhere', status: 'unknown', items: [item({ from: null, to: null, mode: null, state: 'not-started' })] }), run({ status: 'unknown', missing: true, items: [item({ state: 'unknown' })] })]; },
+  // The run does not show, but Git has what it did, and there is a newer version.
+  'run-missing-deployed': (s) => {
+    s.runs = [run({ status: 'unknown', missing: true, items: [item({ state: 'unknown' })] })];
+    s.apps.checkout!.prod = { version: V['2.8.1'], health: 'healthy', at: before(1) };
+    s.deployments.unshift({ id: 'd', app: 'checkout', from: V['2.6.0'], to: V['2.8.1'], by: 'Mona', at: before(1), mode: 'deploy', status: 'done', url: null });
+    s.releases.checkout!.unshift(release(sha(290), '2.9.0', 1, 'Newer'));
+    s.apps.checkout!.test = { version: sha(290), health: 'healthy', at: before(1) };
+  },
+  // Between two reads somebody released 2.8.1 and went back.
+  'there-and-back': (s) => { s.deployments.unshift({ id: 'e', app: 'checkout', from: V['2.8.1'], to: V['2.6.0'], by: 'Tom', at: before(1), mode: 'rollback', status: 'done', url: null }, { id: 'd', app: 'checkout', from: V['2.6.0'], to: V['2.8.1'], by: 'Tom', at: before(2), mode: 'deploy', status: 'done', url: null }); },
   old: (s) => { s.readAt = before(12); },
   trial: (s) => { s.dryRun = true; },
   'trial-done': (s) => { s.dryRun = true; s.runs = [run({ status: 'done', dryRun: true, items: [item({ state: 'not-started' })] })]; },

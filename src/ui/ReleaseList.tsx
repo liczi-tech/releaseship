@@ -12,7 +12,7 @@ interface Props {
   /** Starts that GitHub accepted, but whose run is not visible yet. */
   sent: { url: string | null; apps: AppId[] }[];
   /** Apps whose last start got no answer, or whose run never showed up. */
-  held: { app: AppId; to: Version; accepted?: true }[];
+  held: { app: AppId; to: Version; run?: string }[];
   /** The person allows another start of a held app. */
   allow: (app: AppId) => void;
   refusals: Problem[];
@@ -30,7 +30,7 @@ type Item = PlanItem<Release>;
 
 const Refusal = ({ problem }: { problem: Problem }) => <p className="advice warn" data-refusal={problem.code} tabIndex={-1}>{problem.text}</p>;
 /** A start without an answer. It has the focus like a refusal, and says what another try can do. */
-function Held({ app, to, accepted, allow }: { app: App; to: Version; accepted?: true | undefined; allow: () => void }) {
+function Held({ app, to, accepted, allow }: { app: App; to: Version; /** GitHub named its run. */ accepted: boolean; allow: () => void }) {
   const what = <>{app.name} <Ver app={app.id} v={to} /></>;
   return (
     <div className="advice warn" data-refusal="maybe-started" tabIndex={-1}>
@@ -199,7 +199,7 @@ export function ReleaseList({ inOrder, setInOrder, open, setOpen, sending, appro
           <section>
             <div className="list-sub"><h3>{going ? 'Deploying' : plain ? 'Finished' : 'Last runs'}</h3>{going || !clear || !over ? null : <button className="link" onClick={clear}>Clear</button>}</div>
             {general.map((p, i) => <Refusal key={i} problem={p} />)}
-            {unanswered.map(({ app: id, to, accepted }) => { const app = config.apps.find((a) => a.id === id); return app ? <Held key={id} app={app} to={to} accepted={accepted} allow={() => allow(id)} /> : null; })}
+            {unanswered.map(({ app: id, to, run }) => { const app = config.apps.find((a) => a.id === id); return app ? <Held key={id} app={app} to={to} accepted={run !== undefined} allow={() => allow(id)} /> : null; })}
             {sent.map((s) => <p key={s.apps.join()} className="advice">Sent: {s.apps.map((id) => config.apps.find((a) => a.id === id)?.name).join(', ')}. <Outside href={s.url}>Waiting for GitHub to show the run.</Outside></p>)}
             {story.map(({ run, lines, back }) => (
               <div key={run.id}>

@@ -80,6 +80,19 @@ test('limits: the answer to a start is counted like every other, also one that r
   }
 });
 
+test('limits: with a computer clock that is hours behind, GitHub is asked again after an hour at the latest', async () => {
+  let [now, sent] = [0, 0];
+  const github = createGitHub({ token: TOKEN, fetch: async () => { sent++; return new Response('', { status: 403, headers: { 'x-ratelimit-remaining': '0', 'x-ratelimit-reset': String(4 * 3600) } }); }, now: () => now });
+  const ask = () => github.rest('GET', ['x']).catch(() => {});
+  await ask();
+  now = 3_599_999;
+  await ask();
+  assert.equal(sent, 1);
+  now = 3_600_000;
+  await ask();
+  assert.equal(sent, 2);
+});
+
 test('limits: what is left is the smaller of the two counters, until that one starts again', async () => {
   let now = 0;
   let headers: Record<string, string> = {};

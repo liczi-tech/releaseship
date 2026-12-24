@@ -81,6 +81,7 @@ export function createLiveSource({ login, trouble, board, fetch, now }: Options)
     clearTimeout(watching);
     if (!mine || listeners.size === 0 || document.hidden || !snapshot?.runs.some((r) => r.status === 'running')) return;
     const my = mine;
+    const often = few() ? OFTEN_WITH_FEW : OFTEN;
     watching = setTimeout(async () => {
       if (!login.session()) return void read();
       watched = now();
@@ -90,7 +91,7 @@ export function createLiveSource({ login, trouble, board, fetch, now }: Options)
       const runs = my.runs.shown(snapshot.config, snapshot);
       if (JSON.stringify(runs) !== JSON.stringify(snapshot.runs)) { snapshot = { ...snapshot, runs }; tell(); }
       watch();
-    }, Math.max(0, watched + (few() ? OFTEN_WITH_FEW : OFTEN) - now())); // a slow read in between does not make it later
+    }, Math.max(0, Math.min(often, watched + often - now()))); // neither a slow read in between nor a clock that is set back makes it later
   }
   /** The end of the sign-in, when it is one. The snapshot stays, with its age. */
   function isSignedOut(): boolean {

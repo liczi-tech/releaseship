@@ -149,7 +149,8 @@ What that takes is in [requirements.md](requirements.md).
 The list lives in the page. It is not shared with other people, and the demo loses it on reload. When the file of the
 board stops being a trial, the page empties the list and says so: what was chosen while nothing could happen must not go
 out with the same click.
-Every version is checked again on approval; one that is no longer allowed drops out.
+Every version is checked again on approval; one that is no longer allowed drops out. So does one that somebody released
+and took back since the page last read: whoever still wants it has to choose it again. A rollback is never refused for that.
 
 If no answer comes back, the start may have gone through. Its apps are then held: the board does not send them again
 until a later read shows the run or its deployment. A read that shows neither counts when it is at least two minutes
@@ -157,8 +158,8 @@ younger than the start, because GitHub may show a run late. A person can end the
 by confirming that both starts may run. The hold lives in the page, so a reload forgets it.
 
 GitHub can also take a start, name its run, and then not show that run. For a minute the page says that it runs. After
-that it says that nobody knows, keeps asking, and holds the apps in the same way, until the run shows up or a person
-allows another try.
+that it says that nobody knows, keeps asking, and holds the apps in the same way, until this run shows up, Git has the
+deployment, or a person allows another try.
 
 Deploying starts a workflow that writes one version into one file, the app's production Kustomization.
 Argo CD syncs that app. The mode follows from the order of releases, as in

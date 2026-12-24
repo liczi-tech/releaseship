@@ -228,6 +228,8 @@ test('runs, started elsewhere: the apps come from the name of the run', async ()
   }
   // A name that is cut, or has an app nobody knows, may hide one of ours until the jobs of the apps are there.
   for (const name of [`Release other@${ONE}`, `Release catalog@${TWO}, che`, `Release catalog@${TWO} and checkout`, `Release catalog@${TWO}, Checkout@${TWO}`]) for (const jobs of [[], [planned]]) assert.deepEqual(await items(name, jobs), ['elsewhere', false], name);
+  const planning = { ...planned, status: 'in_progress', conclusion: null };
+  assert.deepEqual(await items(`Release catalog@${TWO}, che`, [planning, job('lint')]), ['elsewhere', false], 'another job says nothing while the plan is not done');
   assert.equal(await items(`Release other@${ONE}`, [planned, job('other')]), undefined, 'only apps of somebody else');
   assert.deepEqual(listIn('_checkout@1, a.checkout@2 checkout@3!'), { whole: false, apps: [{ app: 'a.checkout', to: '2' }, { app: 'checkout', to: '3' }] });
 });
@@ -382,6 +384,16 @@ test('polling: with few requests left an active run is asked for every 30 second
     const pauses = times.slice(1).map((s, i) => s - times[i]!);
     assert.ok(pauses.length > 1 && Math.max(...pauses) === often, times.join());
   });
+});
+
+test('polling: a clock that is set back does not make the next look later', async (t) => {
+  const w = await releasing(t);
+  w.clock.now -= 3_600_000;
+  await w.show(false);
+  await w.show(true);
+  w.tab.asked.splice(0);
+  await w.pass(10_000);
+  assert.ok(w.tab.asked.some((x) => x.includes('/actions/runs/1001')));
 });
 
 test('polling: when the runs used up the requests since the last read, the page does not read less often before it says so', async (t) => {

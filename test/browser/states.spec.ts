@@ -566,6 +566,45 @@ test.describe('approving on a live source', () => {
     await expect.poll(async () => (await asked(page)).length).toBe(2);
   });
 
+  test('a run that shows up and goes missing again is held again, also while somebody else starts the same app', async ({ page }) => {
+    await dashboard(page, 'live');
+    await pick(page, 'Checkout').check();
+    await page.evaluate(() => { window.script.answers = [{ runId: 'run-1' }]; });
+    await approve(page).click();
+    await show(page, 'run-missing');
+    const note = heldNote(page, 'GitHub took the start of Checkout 2.8.1');
+    await expect(note).toBeVisible();
+    await show(page, 'run-missing-and-other');
+    await expect(panel(page)).toContainText('GitHub took the start of Checkout 2.8.1');
+    await expect(pick(page, 'Checkout')).toHaveCount(0);
+    await show(page, 'running');
+    await expect(note).toHaveCount(0);
+    await show(page, 'run-missing');
+    await expect(note).toBeVisible();
+    await expect(pick(page, 'Checkout')).toHaveCount(0);
+  });
+
+  test('a start whose run never shows, but whose version Git has: the app is free for the next one', async ({ page }) => {
+    await dashboard(page, 'live');
+    await pick(page, 'Checkout').check();
+    await page.evaluate(() => { window.script.answers = [{ runId: 'run-1' }]; });
+    await approve(page).click();
+    await show(page, 'run-missing-deployed');
+    await expect(pick(page, 'Checkout')).toBeVisible();
+    await expect(heldNote(page, 'Checkout')).toHaveCount(0);
+  });
+
+  test('a version that somebody released and took back between two reads leaves the list', async ({ page }) => {
+    await dashboard(page, 'live');
+    await pick(page, 'Checkout').check();
+    await pick(page, 'Catalog').check();
+    await show(page, 'there-and-back');
+    await expect.poll(() => order(page)).toEqual(['catalog']);
+    await pick(page, 'Checkout').check(); // chosen again, with this on the screen
+    await show(page, 'there-and-back');
+    await expect.poll(() => order(page)).toEqual(['catalog', 'checkout']);
+  });
+
   test('what somebody else released meanwhile does not come back into the list when they take it back', async ({ page }) => {
     await dashboard(page, 'live');
     await pick(page, 'Checkout').check();

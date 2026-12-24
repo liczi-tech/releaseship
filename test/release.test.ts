@@ -268,6 +268,39 @@ test('check 10, busy: when the runs cannot be read, only a rollback starts', asy
   assert.equal(w.starts(), 1);
 });
 
+test('check 10, busy: a workflow whose runs cannot be read holds its own apps, and not those of another one', async (t) => {
+  const w = await ready(t, (c) => { c.targets.other = { type: 'pin', repo: INFRA, workflow: 'other.yml' }; c.apps.find((a) => a.id === 'mailer')!.target = 'other'; });
+  w.github.instead = (what) => (what.endsWith('/other.yml/runs') ? Response.json({ message: 'Not Found' }, { status: 404 }) : undefined);
+  await refused(w, w.deploy('mailer'), 'busy', { app: 'mailer', text: /cannot be read/ });
+  await w.release(w.deploy());
+  assert.equal(w.starts(), 1);
+});
+
+test('check 10, busy: two names for the same workflow are one, also when its runs cannot be read', async (t) => {
+  const w = await ready(t, (c) => { c.targets.again = { ...c.targets.cluster! }; c.apps.find((a) => a.id === 'mailer')!.target = 'again'; });
+  w.github.instead = (what) => (what.endsWith('/runs') ? Response.json({ message: 'Not Found' }, { status: 404 }) : undefined);
+  for (const app of ['mailer', 'checkout']) await refused(w, w.deploy(app), 'busy', { app, text: /cannot be read/ });
+});
+
+test('check 6, moved: somebody released this version and took it back since the person looked, and a rollback goes all the same', async (t) => {
+  const w = await ready(t);
+  const seen = w.source.getSnapshot()!;
+  w.set('prod', w.commits.next, ['checkout']);
+  w.set('prod', w.commits.now, ['checkout']);
+  await refused(w, w.deploy(), 'moved', { app: 'checkout', seen, text: /was released and taken back since you looked/ });
+  await w.release(w.deploy('catalog'));
+  await w.release(w.deploy()); // now it was on the screen
+  assert.equal(w.starts(), 2);
+  await t.test('a rollback', async (t) => {
+    const w = await ready(t);
+    const seen = w.source.getSnapshot()!;
+    w.set('prod', w.commits.before, ['checkout']);
+    w.set('prod', w.commits.now, ['checkout']);
+    await w.source.release(w.back(), seen);
+    assert.equal(w.starts(), 1);
+  });
+});
+
 test('check 10, busy: the same app cannot be sent while it is being sent, not even back', async (t) => {
   const w = await ready(t);
   const first = w.release(w.deploy());
