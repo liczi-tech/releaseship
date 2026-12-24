@@ -1,7 +1,7 @@
 // The board. It draws a `Source` and owns what belongs to the page: the list, the search, open rows, the dialog, the address.
 import { useEffect, useLayoutEffect, useReducer, useRef, useState, useSyncExternalStore } from 'react';
 import { Refused, type App, type AppId, type Problem, type ReleaseRequest, type Run, type Snapshot, type Source, type Version, type Viewer } from '../contract.ts';
-import { deployMode, fateOf, isRunFor, planList, releasedSince, returnedItems, SHOWS_UP_MS, splitByTarget, versionLabel, type LostStart } from '../model.ts';
+import { appStatus, deployMode, fateOf, isRunFor, planList, releasedSince, returnedItems, sameFacts, SHOWS_UP_MS, splitByTarget, unreadTo, versionLabel, type LostStart } from '../model.ts';
 import { AppPage } from './AppPage.tsx';
 import { AskDialog } from './AskDialog.tsx';
 import { Boards } from './Boards.tsx';
@@ -182,6 +182,7 @@ function BoardOf({ source, viewer }: { source: Source; viewer: Viewer | null }) 
     setList((now) => {
       const left = [...now].filter(([id, to]) => {
         const here = snapshot.apps[id]?.[snapshot.config.environments.at(-1)!.id];
+        if (snapshot.unread?.[id]) return true; // nothing is known against it, and it does not go out meanwhile
         if (old && releasedSince(old, snapshot, id, to)) return false;
         return ['deploy', null].includes(deployMode(snapshot.releases[id], here?.wanted ?? here?.version ?? null, to));
       });
@@ -236,6 +237,19 @@ function BoardOf({ source, viewer }: { source: Source; viewer: Viewer | null }) 
   }, [snapshot, seen, started, lost]);
   useFocusKept();
 
+  /** Apps that cannot be released before the rest of the board is there. */
+  const reading = snapshot ? snapshot.config.apps.filter((a) => appStatus(snapshot.config, a, snapshot).unread === 'loading').length > 0 : false;
+  const wasReading = useRef(false);
+  useEffect(() => {
+    if (reading) say('What runs now is there. What waits is still loading.');
+    else if (wasReading.current) say('What waits is there.');
+    wasReading.current = reading;
+  }, [reading]);
+  /** More versions can come into an open dialog, as long as nothing that it says becomes another thing. */
+  useLayoutEffect(() => {
+    if (question && snapshot && question.seen !== snapshot && sameFacts(question.seen, snapshot, question.app.id)) setQuestion({ ...question, seen: snapshot });
+  }, [snapshot, question]);
+
   /** Nobody is signed in. After 8 hours the old data is still there. */
   const over = problem?.code === 'signed-out';
   const name = source.board ? <p className="sub where">{source.board}</p> : null;
@@ -260,7 +274,7 @@ function BoardOf({ source, viewer }: { source: Source; viewer: Viewer | null }) 
   );
   if (boards) return main(<Boards boards={boards} problem={problem} look={source.refresh} say={say} />);
   if (!snapshot) {
-    if (!problem) return main(<div className="content">{where}<p>Reading the versions… A large board can take half a minute.</p></div>);
+    if (!problem) return main(<div className="content">{where}<p>Reading what runs now…</p></div>);
     return main(<div className="content">{where}<h1 id="page-title" tabIndex={-1}>ReleaseShip</h1><p className="lines">{problem.text}</p>
       {problem.code !== 'no-board' || source.board ? <p><button className="btn quiet" onClick={() => source.refresh()}>Read again</button></p> : null}
       {problem.code === 'no-board' ? <OpenBoard /> : null}</div>);
@@ -360,9 +374,14 @@ function BoardOf({ source, viewer }: { source: Source; viewer: Viewer | null }) 
       const from = here?.wanted ?? here?.version;
       if (from) setQuestion({ app: a, from, to, pick, seen: snapshot });
     },
+    unreadTo: (a, version) => unreadTo(config, a, snapshot, version),
+    open: (id, rows) => source.open?.(id, rows),
+    again: () => source.refresh(),
     unblock: (a, version) => { source.unblock?.(a.id, version); say(`${a.name} ${versionLabel(snapshot, a.id, version)} is no longer blocked`); },
   };
-  const general = snapshot.gaps.filter((g) => g.app === null);
+  // Which older results are missing is known late, so it is told below.
+  const [late, general] = [true, false].map((yes) => snapshot.gaps.filter((g) => g.app === null && (g.what === 'result') === yes)) as [typeof snapshot.gaps, typeof snapshot.gaps];
+  const missing = (app ? [app] : config.apps).filter((a) => appStatus(config, a, snapshot).unread === 'failed' || Object.values(snapshot.apps[a.id] ?? {}).some((p) => p.unread === 'failed') || (app && snapshot.releases[a.id]?.some((r) => r.unread === 'failed')));
   return (
     <BoardContext value={view}>
       {main(
@@ -376,6 +395,9 @@ function BoardOf({ source, viewer }: { source: Source; viewer: Viewer | null }) 
             {app ? <AppPage key={app.id} app={app} from={route.page} arrived={arrived === app.id} />
               : page === 'deployments' ? <Deployments about={about} setAbout={setAbout} />
                 : <Dashboard find={find} setFind={setFind} open={open} toggle={(id) => setOpen((now) => { const next = new Set(now); if (!next.delete(id)) next.add(id); return next; })} />}
+            {missing.length && !problem ? <div className="alert soft"><div className="grow"><p className="top">GitHub did not give everything about {missing.map((a) => a.name).join(', ')}</p><p>The rest of the board is right. The board tries again with the next read.</p></div>
+              <button className="btn quiet" onClick={() => source.refresh()}>Read again</button></div> : null}
+            {late.length ? <ul className="alert soft">{late.map((g) => <li key={g.text}>{g.text}</li>)}</ul> : null}
           </div>
           <ReleaseList runs={snapshot.runs.filter((r) => seen.has(r.id) || started.some((s) => isRunOf(s, r)))} sent={sent} held={held} refusals={refusals} inOrder={inOrder} setInOrder={setInOrder}
             open={sheet} setOpen={setSheet} sending={sending || over} approve={() => void approve()} say={say}
@@ -384,7 +406,7 @@ function BoardOf({ source, viewer }: { source: Source; viewer: Viewer | null }) 
         </>,
       )}
       {/* The dialog keeps showing the board from when it was opened, because that is what the person approves. */}
-      {question ? <BoardContext value={{ ...view, snapshot: question.seen, config: question.seen.config, label: (id, version) => versionLabel(question.seen, id, version) }}>
+      {question ? <BoardContext value={{ ...view, snapshot: question.seen, config: question.seen.config, label: (id, version) => versionLabel(question.seen, id, version), unreadTo: (a, version) => unreadTo(question.seen.config, a, question.seen, version) }}>
         <AskDialog question={question} send={(request, anyway) => send(request, anyway, question.seen)} close={() => setQuestion(null)} refuse={(p) => refuse([p])} />
       </BoardContext> : null}
     </BoardContext>

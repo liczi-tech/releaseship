@@ -1,10 +1,10 @@
 // The question before a rollback or another sync.
-import { useLayoutEffect, useRef, useState } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import type { Problem, ReleaseRequest } from '../contract.ts';
 import { deployMode, earlierVersions, releaseAction, releasesBetween } from '../model.ts';
 import { useBoard, type Question } from './context.ts';
 import { Arrow } from './marks.tsx';
-import { LookInGitHub, NOT_CHECKED, plural, uncheckedMigrations, Ver, What } from './parts.tsx';
+import { LookInGitHub, plural, uncheckedMigrations, Ver, What } from './parts.tsx';
 
 interface Props {
   question: Question;
@@ -16,7 +16,7 @@ interface Props {
 }
 
 export function AskDialog({ question: { app, from, to, pick }, send, close, refuse }: Props) {
-  const { config, snapshot, last, label, held } = useBoard();
+  const { config, snapshot, last, label, held, unreadTo, open } = useBoard();
   const [version, setVersion] = useState(to);
   const [block, setBlock] = useState(true);
   const [why, setWhy] = useState('');
@@ -34,7 +34,14 @@ export function AskDialog({ question: { app, from, to, pick }, send, close, refu
   const sync = !back && !failed;
   const moved = releasesBetween(releases, from, version) ?? [];
   const risky = moved.filter((r) => r.migration).map((r) => r.label);
-  const options = back ? earlierVersions(config, app, snapshot) : [];
+  const unchecked = uncheckedMigrations(moved);
+  // Only what a person can judge: the versions of which it was read, or tried, what they take back. More are read while the dialog is open.
+  const all = back ? earlierVersions(config, app, snapshot) : [];
+  const options = all.filter((v) => unreadTo(app, v) !== 'loading');
+  const more = options.length < all.length;
+  const reached = releases.findIndex((r) => r.unread === 'loading');
+  useEffect(() => { if (more) open(app.id, reached + 10); }, [more, reached]);
+  const [choice] = useState(all.length > 1);
   const [old, next] = [label(app.id, from), label(app.id, version)];
   const target = app.target ? config.targets[app.target] : undefined;
   // Without a file for blocked versions the workflow has nowhere to write a block.
@@ -42,7 +49,7 @@ export function AskDialog({ question: { app, from, to, pick }, send, close, refu
 
   useLayoutEffect(() => {
     dialog.current!.showModal();
-    dialog.current!.querySelector<HTMLElement>(pick && options.length > 1 ? 'select' : '.buttons :last-child')!.focus();
+    dialog.current!.querySelector<HTMLElement>(pick && choice ? 'select' : '.buttons :last-child')!.focus();
   }, []);
   useLayoutEffect(() => { answer.current?.focus(); }, [problem]);
 
@@ -67,17 +74,18 @@ export function AskDialog({ question: { app, from, to, pick }, send, close, refu
         <h2 id="ask-title">{back ? `Roll back ${app.name}` : `${sync ? 'Sync' : 'Deploy'} ${app.name} again`}</h2>
         <div className="change-box">
           <div><span className="sub">{failed ? 'Git asks for' : `${last.name} now`}</span><strong><Ver app={app.id} v={from} /></strong></div><Arrow />
-          <div><span className="sub">{back ? 'Back to' : 'After'}</span>{options.length > 1
+          <div><span className="sub">{back ? 'Back to' : 'After'}</span>{choice
             ? <select aria-label="Version to go back to" value={version} onChange={(e) => setVersion(e.target.value)}>{options.map((v) => <option key={v} value={v}>{label(app.id, v)}</option>)}</select>
             : <strong><Ver app={app.id} v={version} /></strong>}</div>
         </div>
+        {choice ? <p className="sub">{more ? 'Loading older versions…' : `${plural(options.length, 'version')} to choose from`}</p> : null}
         {releaseAction(config, app, snapshot, version).unsure ? <p className="advice warn">{snapshot.deployments.some((d) => d.app === app.id && d.to === version && d.status === 'failed') ? 'A deployment of this version failed, and no other result shows that it ran well.' : 'No result was recorded for this version, so nobody knows whether it ran.'}</p> : null}
         {back ? (
           <>
             <h3>Takes back {plural(moved.length, 'release')}</h3>
             <ul className="releases">{moved.map((r) => <li key={r.version}><strong><Ver app={app.id} v={r.version} /></strong><span><What r={r} /></span></li>)}</ul>
             {risky.length ? <p className="advice warn">The database stays as it is. The migration from {risky.join(' and ')} is not undone, so check that {next} works with it.</p> : null}
-            {uncheckedMigrations(moved) ? <p className="advice warn">{NOT_CHECKED}. Look for them before you go back, because they are not undone.</p>
+            {unchecked ? <p className="advice warn">{unchecked}. Look for them before you go back, because they are not undone.</p>
               : risky.length ? null : <p className="advice">No database migration in between.</p>}
           </>
         ) : null}

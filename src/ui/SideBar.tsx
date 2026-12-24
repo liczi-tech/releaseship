@@ -21,7 +21,9 @@ function Themes() {
 
 /** The colour of the dot, and what it says to a screen reader. */
 function dot(snapshot: Snapshot, app: Snapshot['config']['apps'][number]): [string, string] {
-  switch (appStatus(snapshot.config, app, snapshot).kind) {
+  const st = appStatus(snapshot.config, app, snapshot);
+  switch (st.kind) {
+    case 'unread': return ['', st.unread === 'loading' ? 'still loading' : 'not everything could be read'];
     case 'ready': return ['new', 'has releases waiting'];
     case 'same': case 'not-shipped': case 'by-hand': case 'newest-unknown': return ['', ''];
     case 'unconfirmed': return ['odd', 'waits for a result'];

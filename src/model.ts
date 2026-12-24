@@ -391,10 +391,12 @@ export function neededRows(config: BoardConfig, app: App, state: Facts): { waiti
   const waiting = Math.max(at(here?.version), at(here?.wanted));
   return { waiting, back: Math.max(waiting, at(wayBack(config, app, state))) };
 }
-/** Whether two snapshots say the same about an app, leaving out what its releases bring. */
+/** Whether a later snapshot says the same about an app, and at most more of what was still loading. */
 export function sameFacts(a: Snapshot, b: Snapshot, app: AppId): boolean {
   const facts = (s: Snapshot) => JSON.stringify([s.dryRun, s.can, s.unread?.[app], s.apps[app], s.releases[app]?.map((r) => [r.version, r.tested]), s.deployments.filter((d) => d.app === app).map((d) => [d.id, d.status]), Object.entries(s.blocked).filter(([key]) => key.startsWith(`${app}@`))]);
-  return a.config === b.config && facts(a) === facts(b);
+  /** What was there already stays as it is, so nothing that a person reads changes. */
+  const kept = (a.releases[app] ?? []).every((r, i) => r.unread === 'loading' || JSON.stringify(r) === JSON.stringify(b.releases[app]?.[i]));
+  return a.config === b.config && facts(a) === facts(b) && kept;
 }
 
 /** The release that says most about a waiting version: one with a migration, else the newest that is more than a patch. */

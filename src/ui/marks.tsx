@@ -1,5 +1,5 @@
 // The small drawn parts: status marks and icons.
-export type MarkKind = 'ok' | 'bad' | 'run' | 'back' | 'none' | 'drift' | 'build';
+export type MarkKind = 'ok' | 'bad' | 'run' | 'back' | 'none' | 'drift' | 'build' | 'load';
 
 const GLYPH: Record<MarkKind, string> = {
   ok: 'M8 12.4l2.8 2.8L16 9.6',
@@ -7,6 +7,7 @@ const GLYPH: Record<MarkKind, string> = {
   run: 'M12 16V8.4M8.8 11.4L12 8.2l3.2 3.2',
   back: 'M15.6 15.4a4 4 0 0 0-3.8-5.6H8.6M10.8 7.4L8.4 9.8l2.4 2.4',
   none: 'M9 12h6',
+  load: 'M8.2 12h.01M12 12h.01M15.8 12h.01',
   drift: 'M8 10.2h7.6l-1.8-1.8M16 13.8H8.4l1.8 1.8',
   build: 'M9.4 9.9a1.3 1.3 0 1 0 0-2.6a1.3 1.3 0 1 0 0 2.6M14.6 9.9a1.3 1.3 0 1 0 0-2.6a1.3 1.3 0 1 0 0 2.6M9.4 16.7a1.3 1.3 0 1 0 0-2.6a1.3 1.3 0 1 0 0 2.6M9.4 9.9v4.2M14.6 9.9c0 2.6-5.2 1.6-5.2 4.2',
 };
