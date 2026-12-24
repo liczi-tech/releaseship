@@ -13,7 +13,7 @@ const PAGES = 5; // of 100 commits, for the results of a branch
 const CODE_PAGES = 10; // of 100 commits, for the history of the code
 
 /** How a gap begins, by what is missing and never by the reason: the reason depends on who asks. The page uses the same words. */
-const FIRST_WORDS: Record<Exclude<Gap['what'], 'access'>, string> = {
+const FIRST_WORDS: Record<Exclude<Gap['what'], 'access' | 'limit'>, string> = {
   version: 'Version not readable', newest: 'New builds are not visible', history: 'Older versions are missing', result: 'No result',
   changes: 'Changes unknown', migrations: 'Migrations are not checked', blocks: 'Blocked versions are not known', runs: 'Runs are not visible',
 };

@@ -110,6 +110,46 @@ test('live source: a person who asks gets a read at most every 5 seconds, and th
   assert.equal(w.reads(), 5, 'who asked in between gets a fresh one');
 });
 
+test('live source: below 1,000 requests it reads every 5 minutes and says so, but a person who asks gets a read', async (t) => {
+  for (const counter of ['core', 'graphql'] as const) await t.test(counter, async (t) => {
+    const w = page(t);
+    const said = () => w.source.getSnapshot()!.gaps.filter((g) => g.what === 'limit').map((g) => g.text);
+    w.github.resets = w.clock.now + 20 * 60_000;
+    w.github.left[counter] = 900;
+    await w.signedIn();
+    assert.deepEqual(said(), ['Few requests to GitHub are left for your account this hour, so the board reads every 5 minutes instead of every minute. Other tabs and tools that use GitHub count too.']);
+    await w.pass(299_999);
+    assert.equal(w.reads(), 1);
+    await w.pass(1);
+    assert.equal(w.reads(), 2);
+    await w.show(false);
+    await w.pass(60_000);
+    await w.show(true);
+    assert.equal(w.reads(), 2, 'also when it is shown again');
+    w.source.refresh();
+    await settled();
+    assert.equal(w.reads(), 3);
+    // Somebody asks while a read is open: the next one begins 5 seconds after that one did.
+    let go = () => {};
+    const wait = new Promise<undefined>((done) => { go = () => done(undefined); });
+    w.github.instead = (what) => (what.endsWith('BoardFile') ? wait : undefined);
+    await w.pass(5_000);
+    w.source.refresh();
+    await settled();
+    w.source.refresh();
+    go();
+    await settled();
+    assert.equal(w.reads(), 4);
+    await w.pass(5_000);
+    assert.equal(w.reads(), 5);
+    w.github.left[counter] = 5000;
+    await w.pass(20 * 60_000);
+    assert.deepEqual([w.reads(), said()], [6, []]);
+    await w.pass(60_000);
+    assert.equal(w.reads(), 7, 'every minute again');
+  });
+});
+
 test('live source: a failed read keeps the old snapshot and says why, until one works again', async (t) => {
   const w = page(t);
   await w.signedIn();

@@ -22,10 +22,13 @@ Tech for the public, and whoever wants to with an App of their own.
 Both come from GitHub, with no database:
 
 - **Earlier versions** are the commits that changed the app's version file, and the image tag in each.
-- **A changelog** is the comparison of two versions. In a monorepo it is cut down to the commits that
-  touch the app's `paths`: the comparison itself does not say which commit changed which file, so the
-  page also lists the commits per path and keeps those in both. It does that from each release's own commit:
-  after a merge, Git can leave out of a path's history a commit that an older release has.
+- **A changelog** is every commit that the newer version has and the older one has not. The page reads the history of
+  the code once, at most the last 1,000 commits of the default branch, and tells it from there
+  ([how that is proven](#a-changelog-without-a-comparison)). What it cannot prove, GitHub compares.
+  In a monorepo the changelog is cut down to the commits that touch the app's `paths`: the history does not say which
+  commit changed which file, so the page also lists the commits per path and keeps those in both. It asks for that list
+  from the newest release, and again below each merge commit: after a merge, Git can leave out of a path's history a
+  commit that an older release has.
 - **When a change reached test** comes from the same place: the commits that changed the version file of the
   test environment.
 - **Failed releases** never show up in the version file as such. They need the results that Argo CD
@@ -34,6 +37,20 @@ Both come from GitHub, with no database:
 We checked the first two by hand on a private repository that deploys from tags: they gave its
 production versions and the commits waiting on test. An image tag must name a commit or a Git tag;
 otherwise the page says the changes are unknown instead of showing none.
+
+### A changelog without a comparison
+
+A wrong list is worse than a slow page, so a list counts only when nothing can be missing and nothing can be too much
+(`src/github/history.ts`):
+
+- **Nothing is missing.** The page walks from the newer version to its parents, and stops at what the older version
+  also has. If it meets a commit that was not read, it gives up and GitHub compares the two. The same happens when one
+  of the two versions is not in what was read, for example because it is on another branch.
+- **Nothing is too much.** Without a merge commit every commit is built on the older version, so the older one cannot
+  have it. With one, a merged commit can be in the older version through a commit that was not read: when two have the
+  same time, or a clock was wrong. So GitHub is asked how many commits the first and the last version of a row of
+  releases have. If the lists together are exactly as long as the difference, all of them are right. If not, GitHub
+  compares.
 
 ## Signing in
 
@@ -86,11 +103,11 @@ and says as we do that it protects less than a server in between. The exact step
 GitHub counts [REST requests](https://docs.github.com/en/rest/using-the-rest-api/rate-limits-for-the-rest-api) and
 [GraphQL points](https://docs.github.com/en/graphql/overview/rate-limits-and-query-limits-for-the-graphql-api)
 apart, 5,000 an hour each, **per person** and together with `gh` and every other App they use. For 30 apps of 30
-versions in one repository, measured on a fake GitHub:
+versions in one repository, measured on a fake GitHub (`test/requests.test.ts`):
 
-| | Today | After [09](tasks/09-fewer-requests.md) (calculated) |
+| | Before [09](tasks/09-fewer-requests.md) | Now |
 | --- | --- | --- |
-| First read, and every reload | 870 REST and 206 GraphQL | 25 to 200 GraphQL |
+| First read, and every reload | 870 REST and 206 GraphQL | 23 GraphQL, or 198 with merge commits between all releases |
 | So in one hour | 5 reloads | 25 or more |
 | Looking at it, per visible tab | 8 a minute, about 500 an hour | the same |
 | While a release runs, per tab | 2 to 3 REST every 10 seconds, about 1,000 an hour | the same |
@@ -100,7 +117,10 @@ versions in one repository, measured on a fake GitHub:
   limit.
 - **What is kept in the browser:** the sign-in until the tab is closed, the choice of light or dark, and nothing
   else. What was read is in memory only. An answer that never changes is asked for once per tab.
-- Below 1,000 left the board reads every 5 minutes. A start is still possible: it needs about 10.
+- **More requests than that** are needed for releases older than the last 1,000 commits of the code, and for versions
+  that are not on its default branch: one comparison each, as before.
+- Below 1,000 left of either counter the board says so and reads every 5 minutes. A person who asks for a read gets it,
+  and a start is still possible: it needs about 10.
 
 ## Approved together, deployed apart
 

@@ -206,6 +206,9 @@ export class FakeGitHub {
   now: () => number = Date.now;
   /** Tokens that work, by their text. */
   tokens = new Map<string, { person: Person; until: number }>();
+  /** What a person may still ask, for each of the two counters, and when both start again. */
+  left = { core: 5000, graphql: 5000 };
+  resets = Infinity;
   /** Every request, in order: "POST /graphql Versions", "GET /repos/…". */
   seen: string[] = [];
   busiest = 0;
@@ -240,7 +243,12 @@ export class FakeGitHub {
     this.busiest = Math.max(this.busiest, ++this.#open);
     try {
       await new Promise((done) => setImmediate(done));
-      return await this.instead(what, body) ?? (signIn ? this.#exchange(body, new Headers(init?.headers)) : this.#answer(url, init?.method, body, new Headers(init?.headers).get('authorization') ?? ''));
+      const other = await this.instead(what, body);
+      if (other || signIn) return other ?? this.#exchange(body, new Headers(init?.headers));
+      const answer = this.#answer(url, init?.method, body, new Headers(init?.headers).get('authorization') ?? '');
+      const resource = url.pathname === '/graphql' ? 'graphql' : 'core';
+      for (const [name, value] of Object.entries({ resource, remaining: --this.left[resource], reset: this.resets / 1000 })) answer.headers.set(`x-ratelimit-${name}`, String(value));
+      return answer;
     } finally { this.#open--; }
   };
 

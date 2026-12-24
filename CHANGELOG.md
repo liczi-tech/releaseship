@@ -37,3 +37,5 @@ Format: [Keep a Changelog](https://keepachangelog.com/).
   until you allow another try. A rollback stays possible, with a confirmation.
 - A version that production has left is still offered after a failed rollback to it, with a warning.
 - The same gap begins with the same words everywhere.
+- Opening or reloading a board costs far fewer requests: 23 instead of 1,076 for 30 apps of 30 versions, or 198 when there
+  are merge commits between them. When few are left for the hour, the board reads every 5 minutes and says so.

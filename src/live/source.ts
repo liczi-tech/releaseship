@@ -1,4 +1,4 @@
-// The board's data. The page reads GitHub by itself, every minute while somebody looks at it.
+// The board's data. The page reads GitHub by itself, every minute while somebody looks at it, and less often when few requests are left.
 // What was read is in memory only, for one person and one board: signing out drops it, and so does every page load.
 import { Refused, type Gap, type Problem, type Snapshot, type Source } from '../contract.ts';
 import { createGitHub, signedOut, type GitHub } from '../github/client.ts';
@@ -7,6 +7,9 @@ import { boardName, readConfig, type BoardId } from './board-file.ts';
 import { TROUBLE, type SignIn, type Trouble } from './sign-in.ts';
 
 const EVERY = 60_000;
+/** With fewer requests left than this, the board reads only every 5 minutes: a release needs some too. */
+const FEW = 1_000;
+const EVERY_WITH_FEW = 5 * EVERY;
 /** A person who asks for fresh data waits this long since the last read. */
 const PAUSE = 5_000;
 
@@ -33,6 +36,9 @@ export function createLiveSource({ login, trouble, board, fetch, now }: Options)
   let timer: ReturnType<typeof setTimeout> | undefined;
   const listeners = new Set<() => void>();
   const tell = () => { for (const listener of listeners) listener(); };
+
+  const few = () => mine !== null && mine.github.left() < FEW;
+  const every = () => (few() ? EVERY_WITH_FEW : EVERY);
 
   function drop() {
     mine?.github.close();
@@ -68,7 +74,8 @@ export function createLiveSource({ login, trouble, board, fetch, now }: Options)
       const config = await readConfig(my.github, board);
       my.access ??= readAccess(board.repo.split('/')[0]!, my.github);
       const [read, access] = await Promise.all([readBoard({ config, github: my.github, now: last, dryRun: false, cache: my.cache }), my.access]);
-      found = { ...read, gaps: [...access, ...read.gaps] };
+      const limit: Gap[] = few() ? [{ app: null, env: null, what: 'limit', text: 'Few requests to GitHub are left for your account this hour, so the board reads every 5 minutes instead of every minute. Other tabs and tools that use GitHub count too.' }] : [];
+      found = { ...read, gaps: [...limit, ...access, ...read.gaps] };
     } catch (e) {
       found = e instanceof Refused ? e.problem : { code: 'github-down', text: 'The board could not make sense of what GitHub answered. Try again in a minute.' };
     }
@@ -81,9 +88,9 @@ export function createLiveSource({ login, trouble, board, fetch, now }: Options)
       if (found.code === 'signed-out') { login.drop(); drop(); }
     }
     tell();
-    if (mine) plan(again ? PAUSE : EVERY);
+    if (mine) plan(again ? PAUSE : every());
   }
-  const looked = () => plan(EVERY);
+  const looked = () => plan(every());
 
   return {
     getSnapshot: () => snapshot,

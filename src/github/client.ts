@@ -9,6 +9,8 @@ export interface GitHub {
   graphql(query: string, variables: Record<string, unknown>): Promise<{ data: any; errors: GraphqlError[] }>;
   /** The address comes in parts, so that a name cannot lead to another repository. */
   rest(method: string, segments: string[], query?: Record<string, string>, body?: unknown): Promise<any>;
+  /** How many requests GitHub still allows this person, of the counter that is lower: REST or GraphQL. Infinity: it did not say. */
+  left(): number;
   /** After a sign-out: what still waits for its turn is not sent any more. */
   close(): void;
 }
@@ -44,6 +46,11 @@ export function createGitHub({ token, fetch, now = Date.now }: { token: string; 
     limit = { until: known ? end.getTime() : now() + 60_000, error: refused('github-limit', `GitHub answers no more requests for now. Try again ${when}.`) };
     return limit.error;
   }
+  const counters = new Map<string, { left: number; until: number }>();
+  function count(headers: Headers) {
+    const left = headers.get('x-ratelimit-remaining');
+    if (left !== null) counters.set(headers.get('x-ratelimit-resource') ?? '', { left: Number(left), until: Number(headers.get('x-ratelimit-reset') ?? NaN) * 1000 });
+  }
   let checking: Promise<boolean> | null = null;
   const send = (method: string, path: string, body?: unknown) => fetch(API + path, {
     method,
@@ -60,6 +67,7 @@ export function createGitHub({ token, fetch, now = Date.now }: { token: string; 
     if (limit && now() < limit.until) throw limit.error;
     try {
       const answer = await send(method, path, body);
+      count(answer.headers);
       if (answer.status === 401 && await isOver()) throw signedOut();
       if (isLimit(answer)) throw limited(answer.headers);
       if (!answer.ok) throw failure(answer);
@@ -69,6 +77,7 @@ export function createGitHub({ token, fetch, now = Date.now }: { token: string; 
     }
   }
   return {
+    left: () => Math.min(...[...counters.values()].filter(({ until }) => !(until <= now())).map(({ left }) => left)),
     close: () => { over = true; },
     rest: async (method, segments, query, body) => (await ask(method, addressOf(segments, query), body)).content,
     async graphql(query, variables) {

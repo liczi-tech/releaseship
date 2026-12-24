@@ -1,5 +1,5 @@
 // How the board was read before task 09, kept only to compare with: one comparison per release at GitHub, and the history of
-// every path from every release. Copied from src/github/read.ts at the merge of 06 and not changed since, apart from the imports.
+// every path from every release. Copied from src/github/read.ts at the merge of 06 and not changed since, apart from the imports and one type.
 import { parse } from 'yaml';
 import { Refused, type App, type BoardConfig, type Change, type Deployment, type EnvId, type Gap, type Place, type Release, type Snapshot, type VersionFile } from '../src/contract.ts';
 import { deployMode, isObject } from '../src/model.ts';
@@ -12,7 +12,7 @@ const EDITS = 30; // commits read per file
 const PAGES = 5; // of 100 commits, for the results of a branch
 
 /** How a gap begins, by what is missing and never by the reason: the reason depends on who asks. The page uses the same words. */
-const FIRST_WORDS: Record<Exclude<Gap['what'], 'access'>, string> = {
+const FIRST_WORDS: Record<Exclude<Gap['what'], 'access' | 'limit'>, string> = {
   version: 'Version not readable', newest: 'New builds are not visible', history: 'Older versions are missing', result: 'No result',
   changes: 'Changes unknown', migrations: 'Migrations are not checked', blocks: 'Blocked versions are not known', runs: 'Runs are not visible',
 };
