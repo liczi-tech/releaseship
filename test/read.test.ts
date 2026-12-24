@@ -697,6 +697,19 @@ test('history: GitHub counts once for releases that follow each other, and one f
   assert.deepEqual([commitsOf(await read(w)), asked(w)], [[[c, topic], [b, a], null, null], { History: 1, Sizes: 1 }]);
 });
 
+test('history: two reads at the same time share what they find, and one that fails does not harm the other', async () => {
+  const w = checkoutOnly();
+  for (const v of [w.build(), w.build(), w.build()]) w.set('test', v);
+  w.shop.page = 2;
+  const expected = await read(w);
+  const cache = new Map();
+  assert.deepEqual(await Promise.all([read(w, cache), read(w, cache)]), [expected, expected]);
+  let failures = 2;
+  w.github.instead = (what) => (/History/.test(what) && failures-- > 0 ? new Response('', { status: 502 }) : undefined);
+  const again = new Map();
+  assert.deepEqual(await Promise.all([read(w, again), read(w, again)]), [expected, expected]);
+});
+
 test('history: two beginnings that were joined, and a version from before that', async () => {
   const w = checkoutOnly({ paths: undefined, migrations: undefined });
   const a = w.build();
