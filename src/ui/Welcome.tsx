@@ -25,11 +25,13 @@ export function Welcome({ text, where, signIn }: { text: string; where: ReactNod
   );
 }
 
+export const addressOf = (repo: string, branch: string | null = null) =>
+  `/?board=${encodeURIComponent(repo).replaceAll('%2F', '/')}${branch === null ? '' : `&branch=${encodeURIComponent(branch)}`}`;
+
 export function OpenBoard() {
   const [repo, setRepo] = useState('');
   return (
-    // The page is loaded again for another board, so nothing of the one before is left.
-    <form className="open-board" onSubmit={(e) => { e.preventDefault(); location.assign(`/?board=${encodeURIComponent(repo.trim()).replaceAll('%2F', '/')}`); }}>
+    <form className="open-board" onSubmit={(e) => { e.preventDefault(); location.assign(addressOf(repo.trim())); }}>
       <label htmlFor="board">Repository with the board</label>
       <input id="board" type="text" required placeholder="harbor-shop/infra" autoComplete="off" autoCapitalize="none" spellCheck={false} value={repo} onChange={(e) => setRepo(e.target.value)} />
       <button className="btn primary">Open</button>
