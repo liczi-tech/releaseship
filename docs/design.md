@@ -113,8 +113,10 @@ If that fails, also in a part, the old list stays and says so. **It is only a li
 and the rights again.
 
 One rule keeps it from coming back after a sign-out: only a sign-in begins an entry, and a page writes only into the entry
-of its own person. Without one, for example because another tab signed out, it keeps nothing until the next sign-in. Leaving
-a board forgets its list and a start without an answer, as a reload does, so the link "All boards" asks first.
+of its own person. Without one, for example because another tab signed out, it keeps nothing until the next sign-in. When the
+sign-in ends after 8 hours, the names leave the screen.
+
+Leaving a board forgets its list and a start without an answer, as a reload does, so the link "All boards" asks first.
 
 ## Requests, reloads and several tabs
 
