@@ -220,7 +220,7 @@ test('runs, started elsewhere: the apps come from the name of the run', async ()
   assert.deepEqual(await items(`Release checkout@${TWO}, checkout@${ONE}`), ['elsewhere', false, ['checkout', null, TWO, null]]);
   // Without a list in the name, the jobs say which apps, but not which versions.
   assert.deepEqual(await items('Release to production', [planned, job('checkout'), job('evil'), skipped]), ['elsewhere', false, ['checkout', null, null, null]]);
-  for (const nothing of ['Release to production', 'Release prod', '', 'Release my-checkout, x.catalog']) for (const jobs of [[], [planned]]) assert.deepEqual(await items(nothing, jobs), ['elsewhere', false], `${nothing}: its apps are not known yet`);
+  for (const nothing of ['Release to production', 'Release prod', '', 'Release my-checkout, x.catalog']) for (const jobs of [[], [planned], [planned, skipped]]) assert.deepEqual(await items(nothing, jobs), ['elsewhere', false], `${nothing}: its apps are not known yet`);
   for (const [title, dryRun] of [['Release something refused', false], ['Show something refused', true]] as const) {
     assert.deepEqual(await items(title), ['elsewhere', dryRun], 'it names no app');
     const [refused] = await gitHub([{ run: run({ display_title: title }), jobs: [refusedPlan, skipped], notes: [{ annotation_level: 'failure', message: 'Refused: x' }] }]).show();
