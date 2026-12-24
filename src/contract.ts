@@ -82,8 +82,8 @@ export interface Run {
 /** Something the source could not find out. The board shows the text, which begins with the same words for the same `what`; the rules treat it as unknown. */
 export interface Gap {
   app: AppId | null; env: EnvId | null;
-  /** `access`: what the App or the person cannot reach. Its text is a whole sentence, and it has no app. */
-  what: 'version' | 'newest' | 'history' | 'result' | 'changes' | 'migrations' | 'blocks' | 'runs' | 'access';
+  /** `access`: what the App or the person cannot reach. `limit`: the board reads less often. Their text is a whole sentence, and they have no app. */
+  what: 'version' | 'newest' | 'history' | 'result' | 'changes' | 'migrations' | 'blocks' | 'runs' | 'access' | 'limit';
   text: string;
   /** GitHub did not answer, so nobody knows whether there is something. */
   unread?: true;

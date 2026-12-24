@@ -703,3 +703,87 @@ test('a start needs about 10 requests, and one token goes only to GitHub', async
   assert.equal(mine.at(-1), `POST https://api.github.com/repos/${INFRA}/actions/workflows/promote.yml/dispatches`, 'the start follows the read at once');
   assert.doesNotMatch(JSON.stringify([w.source.getSnapshot(), w.github.dispatched, mine]), new RegExp(token));
 });
+
+// ---- with few requests left, and with what a tab keeps in memory
+const FEW = 900;
+/** What is asked from the click on, by the name of the query or the end of the address. */
+const askedBy = async (w: World, job: () => Promise<unknown>) => { const from = w.github.seen.length; await job().catch(() => {}); return w.github.seen.slice(from).map((x) => x.split(/[ /]/).at(-1)!); };
+
+test('few requests left: the read before a start is the same as with many, and says it first', async (t) => {
+  const start = (left: number) => async () => {
+    const w = await ready(t, (_, { github }) => { (github.installations[0] as any).permissions.checks = undefined; });
+    w.github.left.graphql = left;
+    await w.pass(60_000);
+    await w.pass(1_000); // a moment after a read, so there would be something to take from memory
+    const asked = await askedBy(w, () => w.release(w.deploy()));
+    return { asked, gaps: w.source.getSnapshot()!.gaps.slice(0, 2).map((g) => g.what) };
+  };
+  let [many, few]: Awaited<ReturnType<ReturnType<typeof start>>>[] = [];
+  await t.test('many', async () => { many = await start(5000)(); });
+  t.mock.timers.reset();
+  await t.test('few', async () => { few = await start(FEW)(); });
+  assert.deepEqual(few!.asked, many!.asked);
+  for (const part of ['BoardFile', 'Versions', 'Results', 'Blocked', 'runs']) assert.ok(few!.asked.includes(part), part);
+  assert.equal(few!.asked.at(-1), 'dispatches');
+  assert.deepEqual([few!.gaps, many!.gaps[0]], [['limit', 'access'], 'access']);
+});
+
+test('few requests left: a read before a start that GitHub does not answer starts nothing', async (t) => {
+  for (const [part, answer, code] of [
+    ['BoardFile', 502, 'github-down'], ['Versions', 502, 'github-down'], ['Results', 502, 'github-down'], ['/runs', 502, 'busy'], ['', 502, 'github-down'], ['', null, 'github-down'], ['', 403, 'github-limit'],
+  ] as const) await t.test(`${part || 'everything'}: ${answer ?? 'no connection'}`, async (t) => {
+    const w = await ready(t);
+    w.github.left.graphql = FEW;
+    await w.pass(60_000);
+    const seen = w.source.getSnapshot()!;
+    w.github.instead = (what) => {
+      if (!what.endsWith(part)) return undefined;
+      if (answer === null) throw new TypeError('fetch failed');
+      return new Response('', { status: answer, headers: answer === 403 ? { 'x-ratelimit-remaining': '0', 'x-ratelimit-reset': String((w.clock.now + HOUR) / 1000) } : {} });
+    };
+    assert.equal((await problemOf(w.source.release(w.deploy(), seen))).code, code);
+    assert.deepEqual([w.starts(), w.github.dispatched], [0, []]);
+  });
+});
+
+test('few requests left: after a failed read before a start the page reads again in a minute, after a good one in five', async (t) => {
+  const w = await ready(t);
+  w.github.left.graphql = FEW;
+  await w.pass(60_000);
+  assert.equal(w.reads(), 2);
+  await w.pass(100_000);
+  w.github.instead = (what) => (what.endsWith('BoardFile') ? new Response('', { status: 502 }) : undefined);
+  assert.equal((await problemOf(w.release(w.deploy()))).code, 'github-down');
+  w.github.instead = () => undefined;
+  await w.pass(59_999);
+  assert.equal(w.reads(), 3);
+  await w.pass(1);
+  assert.equal(w.reads(), 4);
+  await w.pass(200_000);
+  await refused(w, { ...w.deploy(), items: [{ app: 'checkout', from: w.commits.before, to: w.commits.next }] }, 'moved', { app: 'checkout' });
+  assert.equal(w.reads(), 5);
+  await w.pass(299_999);
+  assert.equal(w.reads(), 5);
+  await w.pass(1);
+  assert.equal(w.reads(), 6);
+});
+
+test('what a tab keeps in memory decides no start: each thing the checks rely on is asked for again after the click', async (t) => {
+  const cases: [string, string, ProblemCode, (w: World) => void][] = [
+    ['the file of the board', 'BoardFile', 'moved', (w) => w.file((c) => { c.title = 'Harbor Shop 2'; })],
+    ['the version in Git', 'Versions', 'moved', (w) => { w.set('prod', w.commits.before); }],
+    ['the result on test', 'Results', 'unhealthy', (w) => { w.infra.status(w.infra.branches.main!, 'argocd/test/checkout', 'FAILURE', '2026-12-22T10:00:00Z'); }],
+    ['the blocked versions', 'Blocked', 'blocked', (w) => { w.infra.commit({ files: { 'k8s/blocked.yaml': `blocked:\n- app: checkout\n  version: ${w.commits.next}\n  reason: x\n` } }); }],
+    ['the runs', 'runs', 'busy', (w) => { w.github.dispatch(INFRA, 'promote.yml', { ref: 'main', inputs: { app: 'checkout', several: `checkout@${w.commits.next}` } }, w.github.people.hubert!); w.github.dispatched.length = 0; }],
+  ];
+  for (const [name, part, code, change] of cases) await t.test(name, async (t) => {
+    const w = await ready(t);
+    w.github.left.graphql = FEW;
+    await w.pass(60_000); // the second read has everything in memory that a tab keeps
+    const seen = w.source.getSnapshot()!;
+    change(w);
+    const asked = await askedBy(w, () => refused(w, w.deploy(), code, { app: 'checkout', seen }));
+    assert.equal(asked.filter((x) => x === part).length, 1, asked.join());
+    await refused(w, w.deploy(), code, { app: 'checkout', seen }); // and the next click asks again
+  });
+});

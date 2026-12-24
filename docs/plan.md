@@ -17,7 +17,7 @@ sees their own projects, or runs the same page with an App of their own.
   GitHub by itself and starts releases, so far only against a fake GitHub.
 - **Tried, outside this repository:** the workflow that releases, and Argo CD reporting results to GitHub.
 - **Missing:** the first sign-in at the real GitHub (E), and the first start of a real workflow (B).
-- **Next:** 04, which is in review, 09, which is in progress, and E. The local server is gone ([decision 5](decisions.md)); a first version of
+- **Next:** 04 and 09, which are both in review, and E. The local server is gone ([decision 5](decisions.md)); a first version of
   06 with sessions on a server was stopped.
 
 ## Milestones
@@ -44,7 +44,7 @@ Status is one of: ready, waiting, in progress, in review, done.
 | 06 | [The static page, and signing in](tasks/06-static-page.md), built before 04 | 02, 03 | done | agent |
 | 07 | [One public board for everybody](tasks/07-hosted.md), two pull requests | C | waiting | agent |
 | 08 | The release workflow and the Argo CD settings as a template for customers | C | waiting | agent |
-| 09 | [Fewer requests for the first read](tasks/09-fewer-requests.md) | 06 | in progress | agent |
+| 09 | [Fewer requests for the first read](tasks/09-fewer-requests.md) | 06 | in review | agent |
 | 10 | Release apps whose production version is a release number and not a commit, with several images in one app, and one app that runs for two customers and goes out to each apart. Has no brief yet | C | waiting | agent |
 | A | Write the real configuration, outside this repository. Opening the board and comparing five apps with GitHub is done together with E, because the local server is gone | 02, 03 | waiting | owner |
 | E | [Put the page on Cloudflare Pages](hosting.md). Rename the App to `releaseship`, replace the callback for 127.0.0.1 by `https://releaseship.dev/`, and make a new client secret that goes straight into Cloudflare; delete the old one ([how](github-app.md#the-app-people-sign-in-with)). An owner of the organization installs it and puts the configuration, with `"dryRun": true` once 04 is there, into the repository with the workflow, on the default branch or on a trial branch that the address names. Sign in and compare the same five apps | 06, A | waiting | owner |

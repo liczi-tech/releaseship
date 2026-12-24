@@ -117,6 +117,15 @@ test('a GitHub that fails keeps the old data with its age, and the next good rea
   await expect(main(page)).not.toContainText('What you see was read');
 });
 
+test('with few requests left the page says that it reads less often', async ({ page, live: { shop: { github } } }) => {
+  await expect(page.getByRole('table')).toBeVisible();
+  await expect(main(page)).not.toContainText('Few requests');
+  github.left.graphql = 900;
+  await page.reload();
+  await expect(main(page)).toContainText('Few requests to GitHub are left for your account this hour, so the board reads every 5 minutes instead of every minute.');
+  await expect(page.getByRole('table')).toBeVisible();
+});
+
 test('when the first read fails the page says why, and shows nothing as known', async ({ page, live }) => {
   live.shop.github.instead = (what) => (what.startsWith('POST /graphql') ? new Response('', { status: 401 }) : undefined);
   live.shop.expected.push(/status of 401/);

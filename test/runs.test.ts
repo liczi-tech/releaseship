@@ -360,6 +360,42 @@ test('polling: an active run every 10 seconds, the rest every minute, and nothin
   assert.equal(w.reads(), 3);
 });
 
+test('polling: with few requests left an active run is asked for every 30 seconds, and a slow read in between does not make it later', async (t) => {
+  for (const [left, often] of [[900, 30], [5000, 10]] as const) await t.test(`${left} left`, async (t) => {
+    const w = await releasing(t);
+    w.github.left.core = left;
+    await w.pass(10_000); // the first answer that says it
+    w.tab.asked.splice(0);
+    let go = () => {};
+    const times: number[] = [];
+    for (let second = 1; second <= 100; second++) {
+      if (second === often + 5) {
+        const wait = new Promise<undefined>((done) => { go = () => done(undefined); });
+        w.github.instead = (what) => (what.endsWith('Results') ? wait : undefined);
+        w.source.refresh(); // it takes 19 seconds, as on a real board
+      }
+      if (second === often + 24) go();
+      await w.pass(1_000);
+      if (w.tab.asked.splice(0).some((x) => /\/actions\/(runs\/1001|workflows\/promote\.yml\/runs\?.*)$/.test(x))) times.push(second);
+    }
+    assert.equal(times[0], often);
+    const pauses = times.slice(1).map((s, i) => s - times[i]!);
+    assert.ok(pauses.length > 1 && Math.max(...pauses) === often, times.join());
+  });
+});
+
+test('polling: when the runs used up the requests since the last read, the page does not read less often before it says so', async (t) => {
+  const w = await releasing(t);
+  w.github.left.core = 900;
+  await w.pass(10_000);
+  await w.show(false);
+  await w.show(true);
+  await w.pass(49_999);
+  assert.equal(w.reads(), 2);
+  await w.pass(1);
+  assert.deepEqual([w.reads(), w.source.getSnapshot()!.gaps[0]!.what], [3, 'limit']);
+});
+
 test('polling: when an app or the run ended, Git is read at once, and then it is quiet', async (t) => {
   const w = await releasing(t);
   assert.equal(w.source.getSnapshot()!.apps.checkout!.prod!.version, w.commits.now);
@@ -372,6 +408,21 @@ test('polling: when an app or the run ended, Git is read at once, and then it is
   assert.equal(w.tab.asked.length, 0);
   await w.pass(1);
   assert.equal(w.tab.asked.filter((x) => x.includes('/actions/')).length, 1, 'only the list');
+});
+
+test('polling: when a run ended, Git is read at once, also with few requests left', async (t) => {
+  const w = await releasing(t);
+  w.github.left.core = 900;
+  await w.pass(10_000);
+  w.github.finish();
+  await w.pass(29_999);
+  assert.equal(w.reads(), 2);
+  await w.pass(1);
+  assert.deepEqual([w.reads(), w.source.getSnapshot()!.runs[0]!.status, w.source.getSnapshot()!.apps.checkout!.prod!.version], [3, 'done', w.commits.next]);
+  await w.pass(299_999);
+  assert.equal(w.reads(), 3);
+  await w.pass(1);
+  assert.equal(w.reads(), 4);
 });
 
 test('polling: nobody looks any more, or signs out', async (t) => {

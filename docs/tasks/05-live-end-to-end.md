@@ -37,7 +37,8 @@ Task 03 found these. The page has to survive all of them, and none may look like
 - Gaps about blocked versions, and about results that were not read, have `app: null`.
 - Results are read only back to the current versions. Older deployments are often `unknown`, so a rollback to them is
   offered as `unsure`.
-- The first read of a large board can take a minute.
+- The first read of a large board takes a while, but no longer a minute. Measured on a real board of 13 apps and 278
+  versions: 54 requests and 19 seconds. Before task 09 it was 220 and 40.
 
 ## Steps, test first
 
@@ -57,7 +58,7 @@ Task 03 found these. The page has to survive all of them, and none may look like
    - a row is being dragged and the focus is in the search field while new data arrives: neither is lost;
    - `"dryRun": true` says so on every page, and the workflow got `dry_run`. Somebody removes it while the list is
      open: the approval is refused, and nothing started;
-   - the first read takes long: the page says that it is still reading, and that a large board can take a minute;
+   - the first read takes long: the page says that it is still reading, and that a large board can take half a minute;
    - the 8 hours end while a release is running: the page says so, and after a new sign-in the run is still there;
    - a reload during a release: still signed in, and the run is there again with its apps;
    - two people approve the same app at the same moment: one goes out, the other page says why not;

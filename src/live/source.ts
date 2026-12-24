@@ -1,6 +1,6 @@
-// The board's data. The page reads GitHub by itself, every minute while somebody looks at it.
+// The board's data. The page reads GitHub by itself, every minute while somebody looks at it, and less often when few requests are left.
 // What was read is in memory only, for one person and one board: signing out drops it, and so does every page load.
-import { Refused, type AppId, type BoardConfig, type Problem, type ReleaseRequest, type Snapshot, type Source, type Started } from '../contract.ts';
+import { Refused, type AppId, type BoardConfig, type Gap, type Problem, type ReleaseRequest, type Snapshot, type Source, type Started } from '../contract.ts';
 import { createGitHub, signedOut, type GitHub } from '../github/client.ts';
 import { readAccess, readBoard, type Access, type Cache } from '../github/read.ts';
 import { createRuns, type Runs } from '../github/runs.ts';
@@ -12,6 +12,11 @@ import { TROUBLE, type SignIn, type Trouble } from './sign-in.ts';
 const EVERY = 60_000;
 /** The runs that have not ended. */
 const OFTEN = 10_000;
+/** Also with few requests left, because somebody waits for the result. */
+const OFTEN_WITH_FEW = 30_000;
+/** With fewer requests left than this, the board reads only every 5 minutes: a release needs some too. */
+const FEW = 1_000;
+const EVERY_WITH_FEW = 5 * EVERY;
 /** A person who asks for fresh data waits this long since the last read. */
 const PAUSE = 5_000;
 
@@ -39,12 +44,18 @@ export function createLiveSource({ login, trouble, board, fetch, now }: Options)
   /** Apps whose start is on its way. */
   const starting = new Set<AppId>();
   let last = -Infinity;
+  /** When the runs were asked for. */
+  let watched = -Infinity;
   let reading = false;
   let again = false;
   let timer: ReturnType<typeof setTimeout> | undefined;
   let watching: ReturnType<typeof setTimeout> | undefined;
   const listeners = new Set<() => void>();
   const tell = () => { for (const listener of listeners) listener(); };
+
+  const few = () => mine !== null && mine.github.left() < FEW;
+  /** Less often only when the page says so: not after a failed read, and not when a start or a run used up the last ones since. */
+  const next = () => (again ? PAUSE : few() && !problem && snapshot?.gaps[0]?.what === 'limit' ? EVERY_WITH_FEW : EVERY);
 
   function drop() {
     mine?.github.close();
@@ -72,13 +83,14 @@ export function createLiveSource({ login, trouble, board, fetch, now }: Options)
     const my = mine;
     watching = setTimeout(async () => {
       if (!login.session()) return void read();
+      watched = now();
       const ended = await my.runs.watch().catch(() => true); // the read says what went wrong
       if (my !== mine || !snapshot) return;
       if (ended) { again = true; return plan(0); }
       const runs = my.runs.shown(snapshot.config, snapshot);
       if (JSON.stringify(runs) !== JSON.stringify(snapshot.runs)) { snapshot = { ...snapshot, runs }; tell(); }
       watch();
-    }, OFTEN);
+    }, Math.max(0, watched + (few() ? OFTEN_WITH_FEW : OFTEN) - now())); // a slow read in between does not make it later
   }
   /** The end of the sign-in, when it is one. The snapshot stays, with its age. */
   function isSignedOut(): boolean {
@@ -103,9 +115,11 @@ export function createLiveSource({ login, trouble, board, fetch, now }: Options)
     try {
       const config = await readConfig(my.github, id, my.files);
       my.access ??= readAccess(id.repo.split('/')[0]!, my.github);
+      watched = now();
       const gaps = await my.runs.read(config); // before Git, so what a run wrote until it ended is in there
       const [read, access] = await Promise.all([readBoard({ config, github: my.github, now: start, dryRun: config.dryRun === true, cache: my.cache }), my.access]);
-      found = { ...read, can: { ...read.can, targets: access.start ? ['pin'] : [] }, runs: my.runs.shown(config, read), gaps: [...access.gaps, ...gaps, ...read.gaps] };
+      const limit: Gap[] = few() ? [{ app: null, env: null, what: 'limit', text: 'Few requests to GitHub are left for your account this hour, so the board reads every 5 minutes instead of every minute. Other tabs and tools that use GitHub count too.' }] : [];
+      found = { ...read, can: { ...read.can, targets: access.start ? ['pin'] : [] }, runs: my.runs.shown(config, read), gaps: [...limit, ...access.gaps, ...gaps, ...read.gaps] };
     } catch (e) {
       found = e instanceof Refused ? e.problem : { code: 'github-down', text: 'The board could not make sense of what GitHub answered. Try again in a minute.' };
     }
@@ -129,9 +143,9 @@ export function createLiveSource({ login, trouble, board, fetch, now }: Options)
     const my = begin(board);
     await load(my, board);
     reading = false;
-    if (my === mine) plan(again ? PAUSE : EVERY);
+    if (my === mine) plan(next());
   }
-  const looked = () => { plan(EVERY); watch(); };
+  const looked = () => { plan(next()); watch(); };
 
   /** Reads everything again, checks, and starts at once. Nothing here is ever tried a second time. */
   async function start(request: ReleaseRequest, seen: Snapshot): Promise<Started> {
@@ -140,6 +154,7 @@ export function createLiveSource({ login, trouble, board, fetch, now }: Options)
     needNetwork();
     const my = begin(board);
     const fresh = await load(my, board);
+    if (my === mine) plan(next());
     if (!('kind' in fresh)) throw nothing(fresh);
     const approved = checkFresh(request, seen, fresh);
     if ('code' in approved) throw new Refused(approved);

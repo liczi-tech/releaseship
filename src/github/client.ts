@@ -14,6 +14,8 @@ export interface GitHub {
    * arrived. Rejects when it did not. Any other answer comes back with its status.
    */
   start(segments: string[], body: unknown): Promise<{ status: number; content: any } | null>;
+  /** How many requests GitHub still allows this person, of the counter that is lower: REST or GraphQL. Each is as old as the last answer that used it. Infinity: nothing is known, or its hour is over. */
+  left(): number;
   /** After a sign-out: what still waits for its turn is not sent any more. */
   close(): void;
 }
@@ -49,16 +51,26 @@ export function createGitHub({ token, fetch, now = Date.now }: { token: string; 
     limit = { until: known ? end.getTime() : now() + 60_000, error: refused('github-limit', `GitHub answers no more requests for now. Try again ${when}.`) };
     return limit.error;
   }
+  const counters = new Map<string, { left: number; until: number }>();
+  function count(headers: Headers) {
+    const left = headers.get('x-ratelimit-remaining');
+    if (left !== null) counters.set(headers.get('x-ratelimit-resource') ?? '', { left: Number(left), until: Number(headers.get('x-ratelimit-reset') ?? NaN) * 1000 });
+  }
   let checking: Promise<boolean> | null = null;
-  const send = (method: string, path: string, body?: unknown, redirect: RequestRedirect = 'follow') => fetch(API + path, {
-    method,
-    headers: { Authorization: `Bearer ${token}`, Accept: 'application/vnd.github+json', 'X-GitHub-Api-Version': '2026-03-10' },
-    body: body === undefined ? null : JSON.stringify(body),
-    cache: 'no-store', // GitHub allows a browser to use an answer again for a minute, and to write it to the disk
-    credentials: 'omit',
-    signal: AbortSignal.timeout(20_000),
-    redirect,
-  });
+  /** Every request goes out here, so every answer is counted, also one that refuses. */
+  const send = async (method: string, path: string, body?: unknown, redirect: RequestRedirect = 'follow') => {
+    const answer = await fetch(API + path, {
+      method,
+      headers: { Authorization: `Bearer ${token}`, Accept: 'application/vnd.github+json', 'X-GitHub-Api-Version': '2026-03-10' },
+      body: body === undefined ? null : JSON.stringify(body),
+      cache: 'no-store', // GitHub allows a browser to use an answer again for a minute, and to write it to the disk
+      credentials: 'omit',
+      signal: AbortSignal.timeout(20_000),
+      redirect,
+    });
+    count(answer.headers);
+    return answer;
+  };
   /** GitHub also says 401 when the App lacks a permission. So ask for what every sign-in may see. */
   const isOver = () => checking ??= send('GET', '/user').then((answer) => (over ||= answer.status === 401), () => false).finally(() => { checking = null; });
   async function ask(method: string, path: string, body?: unknown): Promise<{ content: any; headers: Headers }> {
@@ -75,6 +87,7 @@ export function createGitHub({ token, fetch, now = Date.now }: { token: string; 
     }
   }
   return {
+    left: () => Math.min(...[...counters.values()].filter(({ until }) => !(until <= now())).map(({ left }) => left)),
     close: () => { over = true; },
     rest: async (method, segments, query, body) => (await ask(method, addressOf(segments, query), body)).content,
     async start(segments, body) {
