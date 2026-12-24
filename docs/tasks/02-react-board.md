@@ -76,7 +76,7 @@ the refusal next to the app it names, and focus goes to that text. While a call 
 | status `newest-unknown` | "New builds are not visible: this app has no test environment" | "Up to date" |
 | run item without `phase` | "Running in GitHub" with a link | made-up steps |
 | run `refused` | "The workflow refused the list", each sentence of `refusal`, link to the run | "Failed" |
-| run or item `unknown` | "No result. Look in GitHub before you try again." | "Runs on Production" |
+| run or item `unknown` | "Not known how it went. Look in GitHub before you start it again." | "Runs on Production" |
 | `getProblem()` set | its text above the page, and how old the data is; the old data stays visible | an empty page |
 | `dryRun` | "Trial: nothing is deployed" on every page | |
 

@@ -67,7 +67,10 @@ blocked:
   by: tom
 ```
 
-If the board cannot read the file or an entry in it, it says so instead of showing nothing as blocked.
+If the board cannot read the file, it says so instead of showing nothing as blocked. An entry that can block nothing is
+named with its place and its text: the version has 6 characters or capital letters, a field is missing, or the app is
+written another way than on the board. **Such an entry does not stop a release on the board.** The workflow reads the file
+itself and decides.
 
 ## Apps
 
@@ -84,3 +87,23 @@ If the board cannot read the file or an entry in it, it says so instead of showi
 
 An app with no test environment must say `"gate": "none"`. The board then marks it as going straight
 to production.
+
+### An app that is only shown
+
+Most apps of a team may still go to production another way. With `"target": null` such an app has its versions, results
+and changes on the board, and no button:
+
+```json
+{
+  "id": "website",
+  "name": "Website",
+  "repo": "harbor-shop/website",
+  "target": null,
+  "versions": {
+    "test": { "repo": "harbor-shop/infra", "file": "k8s/test/website/kustomization.yaml", "image": "ghcr.io/harbor-shop/website" },
+    "prod": { "repo": "harbor-shop/infra", "file": "k8s/prod/website/kustomization.yaml", "image": "ghcr.io/harbor-shop/website" }
+  }
+}
+```
+
+A board where every app is like this needs no release workflow, only `"targets": {}`.

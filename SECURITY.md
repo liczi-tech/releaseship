@@ -8,30 +8,36 @@ We aim to answer within 5 working days.
 
 ## Today
 
-The repository holds a demo on invented data, which sends no requests to other hosts, and the page and the function
-described here. The page signs people in, reads GitHub and starts the release workflow. It is not on the internet yet,
-and nobody has signed in to the real GitHub or started a real workflow with it.
+- **The demo** has invented data and sends no requests to other hosts.
+- **The live page** is a static page. It signs you in with GitHub, reads your repositories and starts your release
+  workflow, all from your browser and with your own token. It talks to `https://api.github.com` and to its function.
+- **The function** beside it exchanges the code of a sign-in for a token, ends a token, and names the public id of the App.
+
+All of this is built, and tested against a GitHub that our tests play. The code that reads was also tried on a real board.
+The page is not on the internet yet, and nobody has signed in to the real GitHub or started a real workflow with it. The
+[first trial](docs/trial.md) begins with a dry run.
 
 ## Threat model for the live board
 
-A release board can put code on production. These rules are fixed before it is written:
+A release board can put code on production. The right column says who holds each rule. What the page and the function
+hold is built, and has tests. **What your workflow holds is only there if [your workflow](docs/requirements.md) does it.**
 
-| Risk | Rule |
-| --- | --- |
-| Someone uses the board without the right to ship | it works with the person's own GitHub token, so GitHub refuses what they may not do |
-| A person's token leaks | see [below](#the-token-is-in-the-page). It ends after 8 hours, and no refresh token reaches the page |
-| A token can do too much | the App has four permissions and is installed only where it is needed. *Actions: write* is still a lot, see below |
-| Someone is signed in to another person's account | `state` and PKCE; an attempt belongs to one tab, works once and ends after 10 minutes |
-| Another website uses our function | the right `Origin` and `Sec-Fetch-Site`, a JSON body, and no header that lets another site read the answer |
-| Our server leaks a customer's data | it never has any: the browser talks to GitHub itself |
-| A link opens a board made by a stranger | its file can only name workflows of its own repository and repositories of the same owner. It comes from a branch of that repository, never from a commit or a pull request. The page shows whose it is |
-| The next person at the same computer | signing out clears the page, the memory and the storage, and ends the token. A page that the browser brings back with Back signs out too |
-| The board shows one version and ships another | the request carries exact versions; the page and the workflow check them again |
-| A start goes to somebody else's repository, because the old name of a renamed one leads there | the board's file is read without following a rename, and a start is not redirected |
-| A lost answer leads to a second start | a start is sent once. Without an answer its apps are held until a read shows the run, or the person allows another try |
-| Two people start the same app | the workflow refuses what changed since the person looked ([design](docs/design.md#two-people-at-the-same-moment)) |
-| Nobody knows who shipped | the workflow run belongs to the person, and the release commit names them |
-| Text from commits runs as code in the page | everything is inserted as text, and the browser refuses anything else |
+| Risk | Rule | Held by |
+| --- | --- | --- |
+| Someone uses the board without the right to ship | it works with the person's own GitHub token, so GitHub refuses what they may not do | GitHub |
+| A person's token leaks | see [below](#the-token-is-in-the-page). It ends after 8 hours, and no refresh token reaches the page | page, function |
+| A token can do too much | the App has four permissions and is installed only where it is needed. *Actions: write* is still a lot, see below | who installs the App |
+| Someone is signed in to another person's account | `state` and PKCE; an attempt belongs to one tab, works once and ends after 10 minutes | page, function |
+| Another website uses our function | the right `Origin` and `Sec-Fetch-Site`, a JSON body, and no header that lets another site read the answer | function |
+| Our server leaks a customer's data | it never has any: the browser talks to GitHub itself | page, function |
+| A link opens a board made by a stranger | its file can only name workflows of its own repository and repositories of the same owner. It comes from a branch of that repository, never from a commit or a pull request. The page shows whose it is | page |
+| The next person at the same computer | signing out clears the page, the memory and the storage, and ends the token. A page that the browser brings back with Back signs out too | page, function |
+| The board shows one version and ships another | the request carries exact versions; the page and the workflow check them again | page, your workflow |
+| A start goes to somebody else's repository, because the old name of a renamed one leads there | the board's file is read without following a rename, and a start is not redirected | page |
+| A lost answer leads to a second start | a start is sent once. Without an answer its apps are held until a read shows the run, or the person allows another try | page |
+| Two people start the same app | the workflow refuses what changed since the person looked ([design](docs/design.md#two-people-at-the-same-moment)) | your workflow |
+| Nobody knows who shipped | the workflow run belongs to the person, and the release commit names them | GitHub, your workflow |
+| Text from commits runs as code in the page | everything is inserted as text, and the browser refuses anything else | page |
 
 ### The token is in the page
 
