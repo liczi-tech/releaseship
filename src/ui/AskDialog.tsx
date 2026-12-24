@@ -42,7 +42,7 @@ export function AskDialog({ question: { app, from, to, pick }, send, close, refu
 
   useLayoutEffect(() => {
     dialog.current!.showModal();
-    dialog.current!.querySelector<HTMLElement>(pick && options.length > 1 ? 'select' : '[type=submit]')!.focus();
+    dialog.current!.querySelector<HTMLElement>(pick && options.length > 1 ? 'select' : '.buttons :last-child')!.focus();
   }, []);
   useLayoutEffect(() => { answer.current?.focus(); }, [problem]);
 
@@ -62,7 +62,8 @@ export function AskDialog({ question: { app, from, to, pick }, send, close, refu
 
   return (
     <dialog ref={dialog} aria-labelledby="ask-title" onClose={close} onClick={(e) => { if (e.target === dialog.current) dialog.current.close(); }}>
-      <form onSubmit={(e) => { e.preventDefault(); void submit(); }}>
+      {/* Only the button confirms. With a submit button, the browser would press it for Enter in any field. */}
+      <form noValidate onSubmit={(e) => e.preventDefault()}>
         <h2 id="ask-title">{back ? `Roll back ${app.name}` : `${sync ? 'Sync' : 'Deploy'} ${app.name} again`}</h2>
         <div className="change-box">
           <div><span className="sub">{failed ? 'Git asks for' : `${last.name} now`}</span><strong><Ver app={app.id} v={from} /></strong></div><Arrow />
@@ -92,7 +93,7 @@ export function AskDialog({ question: { app, from, to, pick }, send, close, refu
         ) : null}
         {problem ? <p className="advice warn" ref={answer} tabIndex={-1}>{problem.text}</p> : null}
         <div className="buttons"><button type="button" className="btn quiet" onClick={() => dialog.current!.close()}>{sending ? 'Close' : 'Cancel'}</button>
-          <button type="submit" disabled={sending} className={`btn ${back ? 'danger' : 'primary'}`}>{back ? `Roll back to ${next}` : sync ? `Sync ${next} again` : `Deploy ${next} again`}</button></div>
+          <button type="button" disabled={sending} className={`btn ${back ? 'danger' : 'primary'}`} onClick={(e) => { if (e.currentTarget.form!.reportValidity()) void submit(); }}>{back ? `Roll back to ${next}` : sync ? `Sync ${next} again` : `Deploy ${next} again`}</button></div>
       </form>
     </dialog>
   );

@@ -56,3 +56,5 @@ Format: [Keep a Changelog](https://keepachangelog.com/).
   pass for `main`.
 - On Cloudflare a failed sign-in says why again. A wrong client secret and a busy GitHub only said "The sign-in did not
   work".
+- In the dialog of a rollback or another sync, only the button confirms. Enter in the choice of a version, or in another
+  field, started it.
