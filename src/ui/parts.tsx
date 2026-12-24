@@ -1,7 +1,7 @@
 // Parts that several pages share.
 import type { ReactNode } from 'react';
 import type { App, AppId, Place, Release, Run, RunItem, Version } from '../contract.ts';
-import { githubSteps, type PlanItem } from '../model.ts';
+import { gateEnv, githubSteps, type PlanItem } from '../model.ts';
 import { useBoard } from './context.ts';
 import liczi from './liczi.svg';
 import { Arrow, Mark, type MarkKind } from './marks.tsx';
@@ -62,6 +62,15 @@ export function healthOf(here: Place | undefined): { kind: MarkKind; name: strin
   if (here.health === 'syncing') return { kind: 'run', name: 'Deploying', tone: '' };
   if (here.health !== 'healthy') return { kind: 'none', name: 'No result reported', tone: '' };
   return here.sync === 'out' ? { kind: 'drift', name: 'Out of sync', tone: 'caution' } : { kind: 'ok', name: 'Healthy', tone: '' };
+}
+
+/** Why this version can be released although nothing is known about it now. */
+export function CountsFromBefore({ app, v, className = 'sub' }: { app: App; v: Version; className?: string }) {
+  const { config, snapshot } = useBoard();
+  const gate = config.environments.find((e) => e.id === gateEnv(config, app));
+  const there = gate && snapshot.apps[app.id]?.[gate.id];
+  if (app.gate === 'none' || !there?.confirmedAt || there.version !== v) return null;
+  return <p className={className}><Ver app={app.id} v={v} /> was healthy on {gate!.name} before, as reported {ago(there.confirmedAt)}, and that result counts for the release.</p>;
 }
 
 /** What a failure left behind. */

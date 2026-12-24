@@ -167,6 +167,25 @@ test.describe('what is not known', () => {
     await expect(main(page)).not.toContainText(/not healthy/i);
   });
 
+  test('confirmed before: it can be released, the page says why, and no health is shown that nobody reported', async ({ page }) => {
+    const why = '2.8.1 was healthy on Test before, as reported 3 hours ago, and that result counts for the release.';
+    await dashboard(page, 'confirmed-before');
+    await expect(row(page, 'Checkout').getByRole('cell').nth(1)).toHaveText('2.8.1No result reported');
+    await expect(panel(page)).not.toContainText(why);
+    await pick(page, 'Checkout').check();
+    await expect(panel(page)).toContainText(why);
+    await checkout(page, 'confirmed-before');
+    await expect(main(page).locator('p.advice')).toHaveText(why);
+    await expect(stage(page, 'Test')).toHaveText('Test2.8.1No result reported, 20 min ago');
+    for (const place of [stage(page, 'Test'), releaseRow(page, '2.8.1').getByRole('cell').first()]) {
+      await expect(mark(place, 'No result reported')).toBeVisible();
+      await expect(mark(place, 'Healthy')).toHaveCount(0);
+    }
+    await show(page, 'unconfirmed');
+    await expect(stage(page, 'Test')).toContainText('2 hours ago');
+    await expect(main(page)).not.toContainText('counts');
+  });
+
   test('newest unknown: "New builds are not visible: this app has no test environment"', async ({ page }) => {
     const text = 'New builds are not visible: this app has no test environment';
     await dashboard(page, 'newest-unknown');
@@ -363,7 +382,7 @@ test.describe('around the table', () => {
 
   test('at 360 px no state is wider than the window', async ({ page }) => {
     await page.setViewportSize({ width: 360, height: 740 });
-    for (const state of ['no-place', 'unknown', 'syncing', 'failed-unknown', 'unsure', 'by-hand-tag', 'unconfirmed', 'newest-unknown', 'running', 'changes-many', 'blocked', 'trial', 'mixed']) {
+    for (const state of ['no-place', 'unknown', 'syncing', 'failed-unknown', 'unsure', 'by-hand-tag', 'unconfirmed', 'confirmed-before', 'newest-unknown', 'running', 'changes-many', 'blocked', 'trial', 'mixed']) {
       for (const go of [dashboard, checkout]) {
         await go(page, state);
         await expect(page.getByRole('heading', { level: 1 })).toBeVisible();
