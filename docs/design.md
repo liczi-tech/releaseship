@@ -123,7 +123,9 @@ Each app is a job that writes the version and waits for the result Argo CD repor
 it. So an order needs those results, production that syncs by itself, and one workflow for all apps in it.
 What that takes is in [requirements.md](requirements.md).
 
-The list lives in the page. It is not shared with other people, and the demo loses it on reload.
+The list lives in the page. It is not shared with other people, and the demo loses it on reload. When the file of the
+board stops being a trial, the page empties the list and says so: what was chosen while nothing could happen must not go
+out with the same click.
 Every version is checked again on approval; one that is no longer allowed drops out.
 
 If no answer comes back, the start may have gone through. Its apps are then held: the board does not send them again
@@ -188,7 +190,8 @@ and read badly. The matrix answers "what runs where" faster.
 
 - **What you can go back to:** versions that ran on production. A release that was skipped there never
   proved itself, so it is not offered. One that production has left stays on offer after a failed rollback to it; if
-  no result shows that it ran well, the board says so.
+  no result shows that it ran well, the board says so. A blocked version is not offered: after a rollback the previous
+  version is the broken one, and the workflow refuses it anyway.
 - **It is the same write:** the older version goes into the file, so Git keeps saying what runs.
 - **After a failure** the old version usually still runs while Git asks for the new one. Going back means
   correcting Git. The live board cannot know which version still runs, and says so.
