@@ -38,7 +38,8 @@ export function createLiveSource({ login, trouble, board, fetch, now }: Options)
   const tell = () => { for (const listener of listeners) listener(); };
 
   const few = () => mine !== null && mine.github.left() < FEW;
-  const every = () => (few() ? EVERY_WITH_FEW : EVERY);
+  /** Less often only when the page says so, which it cannot after a failed read. */
+  const next = () => (again ? PAUSE : few() && !problem ? EVERY_WITH_FEW : EVERY);
 
   function drop() {
     mine?.github.close();
@@ -88,9 +89,9 @@ export function createLiveSource({ login, trouble, board, fetch, now }: Options)
       if (found.code === 'signed-out') { login.drop(); drop(); }
     }
     tell();
-    if (mine) plan(again ? PAUSE : every());
+    if (mine) plan(next());
   }
-  const looked = () => plan(every());
+  const looked = () => plan(next());
 
   return {
     getSnapshot: () => snapshot,

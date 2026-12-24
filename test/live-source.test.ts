@@ -150,6 +150,26 @@ test('live source: below 1,000 requests it reads every 5 minutes and says so, bu
   });
 });
 
+test('live source: with few requests left a person who asked is not forgotten, and a failed read is tried again after a minute', async (t) => {
+  const w = page(t);
+  w.github.left.graphql = 900;
+  await w.signedIn();
+  await w.pass(1_000);
+  w.source.refresh();
+  await w.show(false);
+  await w.show(true);
+  await w.pass(4_000);
+  assert.equal(w.reads(), 2, 'looking away does not take the question back');
+  w.github.instead = (what) => (what.endsWith('BoardFile') ? new Response('', { status: 502 }) : undefined);
+  await w.pass(300_000);
+  assert.deepEqual([w.reads(), code(w)], [3, 'github-down']);
+  w.github.instead = () => undefined;
+  await w.pass(60_000);
+  assert.deepEqual([w.reads(), code(w)], [4, undefined]);
+  await w.pass(60_000);
+  assert.equal(w.reads(), 4);
+});
+
 test('live source: a failed read keeps the old snapshot and says why, until one works again', async (t) => {
   const w = page(t);
   await w.signedIn();

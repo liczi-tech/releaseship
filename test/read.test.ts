@@ -719,6 +719,18 @@ test('history: a merge of more branches than were asked for is compared by GitHu
   assert.deepEqual([commitsOf(await read(w)), asked(w)], [[[next, merge, ...sides.reverse()], null], { History: 1, compare: 1 }]);
 });
 
+test('history: a request that fails once is repeated, because without it every release is compared', async () => {
+  const w = checkoutOnly({ paths: undefined, migrations: undefined });
+  for (const v of [w.build(), w.build(), w.build()]) w.set('test', v);
+  let failures = 1;
+  w.github.instead = (what) => (/History/.test(what) && failures-- > 0 ? new Response('', { status: 502 }) : undefined);
+  await read(w);
+  assert.deepEqual(asked(w), { History: 2 });
+  failures = 2;
+  await read(w);
+  assert.deepEqual(asked(w), { History: 2, Code: 1, compare: 2 });
+});
+
 test('history: from an answer with a part missing nothing is taken, and it is asked for again', async () => {
   const w = checkoutOnly({ paths: undefined, migrations: undefined });
   const all = [w.build(), w.build(), w.build()];
@@ -763,6 +775,41 @@ test('paths: a commit with a clock that is ahead is not lost behind a long relea
   for (let i = 0; i < 101; i++) w.build();
   for (const v of [first, second, w.shop.branches.main!]) w.set('test', v);
   assert.deepEqual([commitsOf(await read(w)), asked(w)], [[null, [ahead], null], { History: 2, Paths: 1 }]);
+});
+
+test('paths: in a release of more than 100 commits a migration is not lost behind a clock that is behind', async () => {
+  const w = checkoutOnly({ paths: undefined });
+  const docs = (at?: string) => w.shop.commit({ message: 'Docs', files: { 'README.md': `${w.shop.commits.size}` }, ...(at ? { at } : {}) });
+  const first = docs();
+  w.build('New table', 'services/checkout/db/2.sql');
+  for (let i = 0; i < 110; i++) docs();
+  w.shop.commit({ message: 'New table', at: '2026-10-01T00:00:00Z', files: { 'services/checkout/db/3.sql': '' } });
+  const second = docs('2026-12-10T00:00:00Z');
+  for (let i = 0; i < 99; i++) w.build('New table', `services/checkout/db/x${i}.sql`);
+  for (const v of [first, second, w.shop.branches.main!]) w.set('test', v);
+  assert.deepEqual((await read(w)).releases.checkout!.map((r) => r.migration), [true, true, null]);
+});
+
+test('paths: after a comparison by GitHub the newest release tells for all too, unless there can be a merge', async () => {
+  const w = checkoutOnly({ paths: undefined });
+  w.github.instead = (what) => (/History/.test(what) ? new Response('', { status: 500 }) : undefined);
+  let query = '';
+  const starts = async () => {
+    query = '';
+    const { instead } = w.github;
+    w.github.instead = (what, body) => { if (what.endsWith('Paths')) query += body.query; return instead(what, body); };
+    await read(w);
+    w.github.instead = instead;
+    return [...query.matchAll(/object\(oid: "(\w+)"/g)].map((m) => m[1]);
+  };
+  const all = [w.build(), w.build(), w.build()];
+  for (const v of all) w.set('test', v);
+  assert.deepEqual(await starts(), [all[2]]);
+  // The merge is newer than the 100 commits that GitHub shows.
+  for (let i = 0; i < 101; i++) w.build();
+  const merge = w.shop.commit({ message: 'Merge', parents: [w.build(), w.shop.commit({ branch: 'side', parents: [all[2]!] })] });
+  w.set('test', merge);
+  assert.deepEqual(await starts(), [merge, all[2]]);
 });
 
 test('paths: a merged commit that a wrong clock hides behind older ones is not lost', async () => {

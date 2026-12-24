@@ -28,7 +28,7 @@ Both come from GitHub, with no database:
   In a monorepo the changelog is cut down to the commits that touch the app's `paths`: the history does not say which
   commit changed which file, so the page also lists the commits per path and keeps those in both. It asks for that list
   from the newest release, and again below each merge commit: after a merge, Git can leave out of a path's history a
-  commit that an older release has.
+  commit that an older release has. It also asks again where the first 100 commits of the list end.
 - **When a change reached test** comes from the same place: the commits that changed the version file of the
   test environment.
 - **Failed releases** never show up in the version file as such. They need the results that Argo CD
@@ -117,10 +117,13 @@ versions in one repository, measured on a fake GitHub (`test/requests.test.ts`):
   limit.
 - **What is kept in the browser:** the sign-in until the tab is closed, the choice of light or dark, and nothing
   else. What was read is in memory only. An answer that never changes is asked for once per tab.
-- **More requests than that** are needed for releases older than the last 1,000 commits of the code, and for versions
-  that are not on its default branch: one comparison each, as before.
-- Below 1,000 left of either counter the board says so and reads every 5 minutes. A person who asks for a read gets it,
-  and a start is still possible: it needs about 10.
+- **More requests than that** are needed for a release that the history cannot prove: one comparison each, as before.
+  That is one older than the last 1,000 commits of the code, a version that is not on its default branch, or a merge
+  whose branch was not read completely. If the history cannot be read at all, a read costs as much as before 09.
+- Below 1,000 left of either counter the board says so and reads every 5 minutes. After a read that failed it tries again
+  after a minute. A person who asks for a read gets it, and a start is still possible: it needs about 10. The page knows
+  each counter from the last answer that used it. A normal read asks REST only once per tab, so what other tools use of
+  that one is noticed late.
 
 ## Approved together, deployed apart
 

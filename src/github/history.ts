@@ -8,7 +8,7 @@ export interface Range {
   ahead: boolean;
   /** Nothing is missing in `commits`. */
   whole: boolean;
-  /** Whole, and without a merge commit: one chain from the newer version down to the older one. */
+  /** Whole, and without a merge commit. */
   straight: boolean;
   /** Newest first. Of more than 100 the oldest 100, as GitHub's comparison gives them. */
   commits: CodeCommit[];
@@ -57,5 +57,5 @@ export function between(graph: Graph, older: Oid, newer: Oid): (Range & { size: 
   const chain = found.every((c) => c.parents.length < 2);
   const whole = found.length <= MOST;
   // On a chain every commit is built on the older one, so the older one cannot have it.
-  return { ahead, whole, straight: ahead && whole && chain, commits: found.slice(-MOST), size: found.length, sure: !ahead || chain || !unread };
+  return { ahead, whole, straight: whole && chain, commits: found.slice(-MOST), size: found.length, sure: !ahead || chain || !unread };
 }

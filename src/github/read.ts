@@ -107,13 +107,13 @@ function descendants(commits: BranchCommit[]): (oid: Oid) => Set<Oid> {
 }
 
 /**
- * Whether the history of a path, read from a newer release, went far enough down to tell which of these commits touch it.
- * Git always takes the newest commit whose child it saw. One that waits behind a wrong clock has a child here that is not
- * younger than the last one that was read, or it is the parent of that last one.
+ * Whether the first 100 commits that touch a path go down below all of these. Git takes the newest commit whose child it
+ * saw. So one that is still missing has a child here that is not younger than the last one of the 100, or that last one
+ * is its child.
  */
-function tells({ oids, oldest, complete }: Touches, commits: CodeCommit[]): boolean {
+function tells({ oids, oldest }: Touches, commits: CodeCommit[]): boolean {
   const last = [...oids].at(-1);
-  return complete || commits.every((c) => c.oid !== last && (oids.has(c.oid) || c.at > oldest));
+  return commits.every((c) => c.oid !== last && (oids.has(c.oid) || c.at > oldest));
 }
 
 const chunks = <T>(list: T[], size: number): T[][] => Array.from({ length: Math.ceil(list.length / size) }, (_, i) => list.slice(i * size, (i + 1) * size));
@@ -132,7 +132,7 @@ function atMost(limit: number) {
 /** What GitHub refused, as a value. The end of the sign-in ends the whole read, and anything else is a mistake of ours. */
 const orRefused = <T>(job: Promise<T>): Promise<T | Refused> => job.catch((e) => { if (e instanceof Refused && e.problem.code !== 'signed-out') return e; throw e; });
 
-/** Answers that never change, for one person and one board. Losing it costs requests and nothing else. */
+/** Answers that never change, and the history of the code as far as it was read, for one person and one board. Losing it costs requests and nothing else. */
 export type Cache = Map<string, Promise<unknown>>;
 
 export async function readBoard({ config, github, now, dryRun, cache }: { config: BoardConfig; github: GitHub; now: number; dryRun: boolean; cache: Cache }): Promise<Snapshot> {
@@ -276,10 +276,14 @@ export async function readBoard({ config, github, now, dryRun, cache }: { config
     const { graph, tried } = await once(['History', repo], async () => ({ graph: new Map() as Graph, tried: new Set<Oid>() }));
     const missing = () => versions.filter((oid) => !graph.has(oid) && !tried.has(oid));
     for (let page = 0, tip: Oid | null = null, cursor: string | null = null; page < CODE_PAGES && missing().length > 0; page++) {
-      const answer: Refused | Answer = await orRefused(query(`query History($owner: String!, $name: String!, $cursor: String${tip ? ', $tip: GitObjectID!' : ''}) {
-        repository(owner: $owner, name: $name) { ${tip ? 'object(oid: $tip)' : 'defaultBranchRef { target'} { ... on Commit { oid history(first: 100, after: $cursor) { pageInfo { hasNextPage endCursor }
-          nodes { oid committedDate messageHeadline message ${PERSON} parents(first: 10) { totalCount nodes { oid } } } } } } ${tip ? '' : '}'} } }`, { ...inRepo(repo), cursor, ...(tip ? { tip } : {}) }));
-      const commit: { oid: Oid; history: any } | null | undefined = answer instanceof Refused || answer.errors.length ? null : tip ? answer.data.repository?.object : answer.data.repository?.defaultBranchRef?.target;
+      const ask = async (): Promise<{ oid: Oid; history: any } | null | undefined> => {
+        const found = await orRefused(query(`query History($owner: String!, $name: String!, $cursor: String${tip ? ', $tip: GitObjectID!' : ''}) {
+          repository(owner: $owner, name: $name) { ${tip ? 'object(oid: $tip)' : 'defaultBranchRef { target'} { ... on Commit { oid history(first: 100, after: $cursor) { pageInfo { hasNextPage endCursor }
+            nodes { oid committedDate messageHeadline message ${PERSON} parents(first: 10) { totalCount nodes { oid } } } } } } ${tip ? '' : '}'} } }`, { ...inRepo(repo), cursor, ...(tip ? { tip } : {}) }));
+        if (found instanceof Refused || found.errors.length) return null;
+        return tip ? found.data.repository?.object : found.data.repository?.defaultBranchRef?.target;
+      };
+      const commit = await ask() ?? await ask(); // once more, because without it every release costs a comparison
       if (!commit?.history) return graph; // the next read tries again
       for (const { oid, committedDate, messageHeadline, message, author, parents } of commit.history.nodes) {
         if (parents.totalCount !== parents.nodes.length) continue; // a merge of more than 10: not all of its parents are known
@@ -387,7 +391,7 @@ export async function readBoard({ config, github, now, dryRun, cache }: { config
         const above: CodeCommit[] = [];
         const from = some.findIndex(({ range }, n) => {
           above.push(...range.commits);
-          return n > 0 && !(history instanceof Refused) && !tells(history, above);
+          return n > 0 && !(history instanceof Refused) && !(history.complete || (range.whole && tells(history, above)));
         });
         const rest = from < 0 ? [] : some.slice(from); // not read that far down: once more, from there
         for (const { version } of some.slice(0, some.length - rest.length)) draft.touches.set(touchKey(version, path), history);

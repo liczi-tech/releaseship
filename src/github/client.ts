@@ -9,7 +9,7 @@ export interface GitHub {
   graphql(query: string, variables: Record<string, unknown>): Promise<{ data: any; errors: GraphqlError[] }>;
   /** The address comes in parts, so that a name cannot lead to another repository. */
   rest(method: string, segments: string[], query?: Record<string, string>, body?: unknown): Promise<any>;
-  /** How many requests GitHub still allows this person, of the counter that is lower: REST or GraphQL. Infinity: it did not say. */
+  /** How many requests GitHub still allows this person, of the counter that is lower: REST or GraphQL. Each is as old as the last answer that used it. Infinity: nothing is known, or its hour is over. */
   left(): number;
   /** After a sign-out: what still waits for its turn is not sent any more. */
   close(): void;
