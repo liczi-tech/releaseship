@@ -255,7 +255,8 @@ export async function readBoard({ config, github, now, dryRun, cache }: { config
       const { file, image } = spot.source;
       const results = commits.flatMap(({ oid, status }) => (status?.contexts ?? []).filter((c) => c.context === context(spot)).map((c) => ({ oid, at: c.createdAt, good: RESULTS[c.state] === 'healthy' })))
         .sort((a, b) => newestFirst(a, b) || Number(a.good) - Number(b.good));
-      for (const some of chunks(results, FILES)) {
+      // shortcut: 100 results are 10 requests for an app, once per tab. Look further when a version is refused because more were reported after it.
+      for (const some of chunks(results.slice(0, 100), FILES)) {
         const texts = await filesAt(some.map(({ oid }) => ({ on: oid, file })));
         for (const [i, { at, good }] of some.entries()) {
           const text = texts[i];

@@ -137,8 +137,9 @@ if the app's version file did not change in between.
 newest result counts. Only `success` lets it through; anything else does not, and neither does no result at all. A result
 belongs to a version only while test asked for it. So a version that test confirmed does not need a second result when the next
 one failed before it touched the cluster and Git went back: case 3 may never report there. The board follows the same rule. It
-still shows the state of test as not known, and says when the result that counts was reported. One difference: when only the
-digest changes and the tag stays, without another version in between, the board still counts the result from before that change.
+still shows the state of test as not known, and says when the result that counts was reported. The board looks less
+closely in two places, and there only the workflow refuses: it does not notice when the digest changes while the tag stays and no
+other version comes in between, and for a version that test has left it compares the tag and not the digest.
 
 ## 5. Access
 

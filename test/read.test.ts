@@ -459,6 +459,21 @@ test('gate: no more pages are read than the answer needs', async () => {
   assert.deepEqual([await pages({}, null), await pages({}, 'SUCCESS'), await pages({ gate: 'none' }, null)], [2, 1, 1]);
 });
 
+test('gate: the files at the newest 100 results are looked at, once, and not more', async () => {
+  for (const [after, expected, asked] of [[99, DEPLOY, 10], [100, UNCONFIRMED, 10]] as const) {
+    const w = backOnTest('SUCCESS'); // one failure of 3 is newer
+    w.set('test', w.three);
+    for (let i = 1; i < after; i++) w.result(w.infra.commit(), 'test', 'FAILURE');
+    w.set('test', w.two);
+    const cache = new Map();
+    assert.deepEqual(gate(w, await read(w, cache), w.two), expected, String(after));
+    const files = () => w.github.seen.filter((x) => x.endsWith('Files')).length;
+    assert.equal(files(), asked);
+    await read(w, cache);
+    assert.equal(files(), asked, 'they are kept in memory');
+  }
+});
+
 test('gate: of two results at the same second the bad one counts', async () => {
   for (const results of [['SUCCESS', 'FAILURE'], ['FAILURE', 'SUCCESS']]) {
     const w = backOnTest(null, null);
