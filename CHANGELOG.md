@@ -50,3 +50,7 @@ Format: [Keep a Changelog](https://keepachangelog.com/).
 - "No result. Look in GitHub before you try again." now reads "Not known how it went. Look in GitHub before you start it
   again.", and the first read says how long it can take.
 - A checklist for the first trial, from a dry run to one app for real: `docs/trial.md`.
+- One press does one thing. Holding Enter on "Roll back…" also answered the dialog that it opened, and could start the
+  rollback twice. The second click of a double click could do the same, or allow or remove the next app. Neither counts now.
+- The address of a board refuses a branch name with signs that nobody sees, so `main` with one of them does not
+  pass for `main`.
