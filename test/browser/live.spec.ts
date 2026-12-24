@@ -603,7 +603,7 @@ const WAYS: Way[] = [
 ];
 for (const { from, hash, opens, confirms, next } of WAYS) {
   ready(`holding Enter opens the dialog and does not answer it: ${from}`, async ({ page, live: { shop: { github, set, commits }, pass } }) => {
-    if (next) { set('prod', commits.next, ['checkout'], next); await pass(MINUTE); }
+    if (next) { set('prod', commits.next, ['checkout'], next); await pass(MINUTE); await expect(cell(page, 'Checkout', 'Production')).toContainText(short(commits.next)); }
     await go(page, hash);
     await page.getByRole('button', { name: opens }).focus();
     await hold(page, 'Enter');
@@ -657,6 +657,7 @@ ready('a double click on "Roll back…" does not answer the dialog that opens un
   await opener.press('Enter');
   const apart = row - await middle(confirm);
   await page.keyboard.press('Escape');
+  await expect(page.locator('dialog')).toHaveCount(0);
   await page.setViewportSize({ width: 1280, height: Math.round(800 + 2 * apart) }); // the dialog is in the middle of the window
   await clickTwice(page, opener, async (at) => {
     await expect(confirm).toBeVisible();

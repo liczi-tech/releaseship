@@ -76,10 +76,18 @@ function useFocusKept() {
 function useOnePress() {
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => { if (e.repeat && e.key === 'Enter') e.preventDefault(); };
-    const onClick = (e: MouseEvent) => { if (e.detail > 1) { e.preventDefault(); e.stopPropagation(); } };
+    // Safari counts clicks only for a mouse, so taps are counted here.
+    let last: PointerEvent | null = null;
+    let tappedAgain = false;
+    const onDown = (e: PointerEvent) => {
+      tappedAgain = e.pointerType === 'touch' && last !== null && e.timeStamp - last.timeStamp < 500 && Math.hypot(e.clientX - last.clientX, e.clientY - last.clientY) < 30;
+      last = e;
+    };
+    const onClick = (e: MouseEvent) => { if (e.detail > 1 || (tappedAgain && e.detail === 1)) { e.preventDefault(); e.stopPropagation(); } }; // 0: from the keyboard
     addEventListener('keydown', onKey, true);
+    addEventListener('pointerdown', onDown, true);
     addEventListener('click', onClick, true);
-    return () => { removeEventListener('keydown', onKey, true); removeEventListener('click', onClick, true); };
+    return () => { removeEventListener('keydown', onKey, true); removeEventListener('pointerdown', onDown, true); removeEventListener('click', onClick, true); };
   }, []);
 }
 
