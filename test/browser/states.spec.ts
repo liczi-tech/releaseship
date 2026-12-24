@@ -208,7 +208,7 @@ test.describe('what is not known', () => {
     await show(page, 'app-broken');
     await expect(panel(page).getByText(/^BROKEN: KeyError in release, line 912/)).toBeVisible();
     await expect(panel(page).getByText('catalog FAILED: the pods do not start', { exact: true })).toBeVisible();
-    await expect(panel(page).getByRole('link', { name: 'No result. Look in GitHub before you try again.' })).toBeVisible();
+    await expect(panel(page).getByRole('link', { name: 'Not known how it went. Look in GitHub before you start it again.' })).toBeVisible();
     await expect.poll(() => order(page)).toEqual([]);
   });
 
@@ -238,10 +238,10 @@ test.describe('what is not known', () => {
   });
 
   for (const [state, href] of [['run-unknown', RUN], ['item-unknown', `${RUN}/job/7`]] as const) {
-    test(`${state === 'run-unknown' ? 'a run' : 'an item'} without a result: "No result. Look in GitHub before you try again."`, async ({ page }) => {
+    test(`${state === 'run-unknown' ? 'a run' : 'an item'} without a result: "Not known how it went. Look in GitHub before you start it again."`, async ({ page }) => {
       await dashboard(page, 'running');
       await show(page, state);
-      await expect(panel(page).getByRole('link', { name: 'No result. Look in GitHub before you try again.' })).toHaveAttribute('href', href);
+      await expect(panel(page).getByRole('link', { name: 'Not known how it went. Look in GitHub before you start it again.' })).toHaveAttribute('href', href);
       await expect(mark(panel(page), 'No result')).toBeVisible();
       await expect(panel(page)).not.toContainText(/Runs on Production|Finished/);
     });
@@ -275,16 +275,16 @@ test.describe('what is not known', () => {
     await expect(panel(page)).not.toContainText(/Runs on Production|did not start/);
   });
 
-  test('an app without a result in a run that still goes: "No result" on every page, not "Deploying"', async ({ page }) => {
+  test('an app without a result in a run that still goes: "Not known how it went" on every page, not "Deploying"', async ({ page }) => {
     await dashboard(page, 'item-lost');
-    await expect(row(page, 'Checkout').getByRole('link', { name: 'No result. Look in GitHub before you try again.' })).toBeVisible();
+    await expect(row(page, 'Checkout').getByRole('link', { name: 'Not known how it went. Look in GitHub before you start it again.' })).toBeVisible();
     await expect(mark(row(page, 'Checkout'), 'Deploying')).toHaveCount(0);
     await expect(row(page, 'Checkout').getByRole('checkbox')).toHaveCount(0);
     await checkout(page, 'item-lost');
-    await expect(main(page).locator('.content')).toContainText('No result. Look in GitHub before you try again.');
+    await expect(main(page).locator('.content')).toContainText('Not known how it went. Look in GitHub before you start it again.');
     await expect(main(page).locator('.content')).not.toContainText(/Deploying|Running in GitHub/);
     await page.goto('?row=item-lost#/deployments');
-    await expect(main(page).getByRole('listitem').filter({ hasText: 'Checkout 2.8.1' }).first()).toContainText('No result.');
+    await expect(main(page).getByRole('listitem').filter({ hasText: 'Checkout 2.8.1' }).first()).toContainText('Not known how it went.');
   });
 
   test('while a run deploys, the new version is not the headline of Production', async ({ page }) => {

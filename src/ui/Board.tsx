@@ -226,7 +226,7 @@ function BoardOf({ source, viewer }: { source: Source; viewer: Viewer | null }) 
     </>
   );
   if (!snapshot) {
-    if (!problem) return main(<div className="content">{where}<p>Reading the versions…</p></div>);
+    if (!problem) return main(<div className="content">{where}<p>Reading the versions… A large board can take half a minute.</p></div>);
     return main(<div className="content">{where}<h1 id="page-title" tabIndex={-1}>ReleaseShip</h1><p className="lines">{problem.text}</p>
       {problem.code !== 'no-board' || source.board ? <p><button className="btn quiet" onClick={() => source.refresh()}>Read again</button></p> : null}
       {problem.code === 'no-board' ? <OpenBoard /> : null}</div>);
@@ -289,7 +289,7 @@ function BoardOf({ source, viewer }: { source: Source; viewer: Viewer | null }) 
   }
   function refuse(problems: Problem[]) {
     if (problems.length === 0) return;
-    setRefusals(problems);
+    setRefusals((now) => [...now, ...problems]); // the read before a start can have said that the trial is over
     setSheet(true); // on a narrow page the text would stay hidden
   }
   async function approve() {

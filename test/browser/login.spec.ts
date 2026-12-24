@@ -5,13 +5,13 @@ import { createServer } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { expect, test as base, type Page, type PlaywrightWorkerArgs } from '@playwright/test';
 import { startPreview } from '../../scripts/preview.ts';
-import { file, kustomization } from '../fixtures/harbor-shop.ts';
+import { file, harborShop, kustomization } from '../fixtures/harbor-shop.ts';
 import { FILE, main, NOW, openShop, row, signIn, signInButton, type Shop } from './shop.ts';
 
 const HOUR = 3_600_000;
 const test = base.extend<{ shop: Shop }>({
   shop: async ({ context }, use) => {
-    const shop = await openShop(context);
+    const shop = await openShop(context, harborShop());
     await use(shop);
     await shop.close();
   },
@@ -147,7 +147,7 @@ test('attack: a lure and a replayed code, opened twice, loaded again and reached
 async function withMemory(playwright: PlaywrightWorkerArgs['playwright'], run: (page: Page, shop: Shop) => Promise<void>) {
   const browser = await playwright.chromium.launch({ channel: 'chromium', ignoreDefaultArgs: ['--disable-back-forward-cache'] });
   const context = await browser.newContext();
-  const shop = await openShop(context);
+  const shop = await openShop(context, harborShop());
   await context.route('https://elsewhere.example/', (route) => route.fulfill({ contentType: 'text/html', body: `<h1>Elsewhere</h1><a href="${shop.board}">To the board</a>` }));
   try { await run(await context.newPage(), shop); } finally { await browser.close(); }
   await shop.close();
