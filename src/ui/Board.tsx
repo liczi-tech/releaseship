@@ -4,6 +4,7 @@ import { Refused, type App, type AppId, type Problem, type ReleaseRequest, type 
 import { deployMode, fateOf, isRunFor, planList, releasedSince, returnedItems, SHOWS_UP_MS, splitByTarget, versionLabel, type LostStart } from '../model.ts';
 import { AppPage } from './AppPage.tsx';
 import { AskDialog } from './AskDialog.tsx';
+import { Boards } from './Boards.tsx';
 import { BoardContext, type BoardView, type Page, type Question } from './context.ts';
 import { Dashboard } from './Dashboard.tsx';
 import { Deployments } from './Deployments.tsx';
@@ -108,6 +109,7 @@ export function Board({ source }: { source: Source }) {
 function BoardOf({ source, viewer }: { source: Source; viewer: Viewer | null }) {
   const snapshot = useSyncExternalStore(source.subscribe, source.getSnapshot);
   const problem = useSyncExternalStore(source.subscribe, source.getProblem);
+  const boards = useSyncExternalStore(source.subscribe, () => source.getBoards?.() ?? null);
   const [list, setList] = useState(new Map<AppId, Version>());
   const [inOrder, setInOrder] = useState(false);
   const [find, setFind] = useState('');
@@ -140,9 +142,9 @@ function BoardOf({ source, viewer }: { source: Source; viewer: Viewer | null }) 
     return () => say((now) => (now === problem.text ? '' : now)); // solved, so the same problem is news again later
   }, [problem?.text]);
   useEffect(() => {
-    const where = app?.name ?? (page === 'deployments' ? 'Deployments' : snapshot?.config.title);
+    const where = app?.name ?? (page === 'deployments' ? 'Deployments' : boards ? 'Your boards' : snapshot?.config.title);
     document.title = [where, snapshot?.kind === 'demo' ? 'ReleaseShip demo' : 'ReleaseShip'].filter(Boolean).join(', ');
-  }, [app?.name, page, snapshot?.config.title, snapshot?.kind]);
+  }, [app?.name, page, boards === null, snapshot?.config.title, snapshot?.kind]);
 
   const before = useRef<Snapshot | null>(null);
   const returned = useRef(new Set<string>());
@@ -236,9 +238,16 @@ function BoardOf({ source, viewer }: { source: Source; viewer: Viewer | null }) 
 
   /** Nobody is signed in. After 8 hours the old data is still there. */
   const over = problem?.code === 'signed-out';
-  const where = source.board ? <p className="sub where">{source.board}</p> : null;
+  const name = source.board ? <p className="sub where">{source.board}</p> : null;
+  /** The page forgets the list, and a start without an answer, when it leaves the board. */
+  function leave(e: React.MouseEvent) {
+    const warning = calling.current.size || started.length || lost.length ? 'It is not known yet what became of your last start. If you leave, the page forgets it and cannot warn you before a second one. Leave anyway?'
+      : list.size ? 'If you leave this board, your list is lost. Leave anyway?' : null;
+    if (warning && !confirm(warning)) e.preventDefault();
+  }
+  const where = <>{viewer && !over && !source.getBoards ? <p className="all"><a href="/" onClick={leave}>All boards</a></p> : null}{name}</>;
   const live = <p id="live" className="sr" role="status">{said}</p>;
-  if (!snapshot && over) return <><Welcome text={problem.text} where={where} signIn={source.signIn!} />{live}</>;
+  if (!snapshot && over) return <><Welcome text={problem.text} where={name} signIn={source.signIn!} />{live}</>;
   const main = (inside: React.ReactNode) => (
     <>
       <a className="skip" href="#main" onClick={(e) => { e.preventDefault(); document.getElementById('main')!.focus(); }}>Skip to the content</a>
@@ -249,6 +258,7 @@ function BoardOf({ source, viewer }: { source: Source; viewer: Viewer | null }) 
       {live}
     </>
   );
+  if (boards) return main(<Boards boards={boards} problem={problem} look={source.refresh} say={say} />);
   if (!snapshot) {
     if (!problem) return main(<div className="content">{where}<p>Reading the versions… A large board can take half a minute.</p></div>);
     return main(<div className="content">{where}<h1 id="page-title" tabIndex={-1}>ReleaseShip</h1><p className="lines">{problem.text}</p>

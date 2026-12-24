@@ -44,7 +44,11 @@ Node 22.18 or newer. `npm ci` once (from task 06 on packages run no scripts of t
 - **The client secret is only in the settings at Cloudflare,** and only `server/exchange.ts` uses it. That function
   exchanges a code and ends a token. Nothing else moves into it, and it stores and logs nothing.
 - **What was read stays in memory,** for one person, one board and one tab. Nothing from GitHub is written to the
-  browser's storage.
+  browser's storage, with one exception (decision 35): the list of boards, one entry in `localStorage` for the person who
+  is signed in, written only by `src/live/kept.ts`. In it are names of accounts and repositories, whether there is a
+  board, its title, the recent boards and times, and nothing else. It is a list of links: nothing is decided from it, and
+  no start uses it. Signing out and another person's sign-in delete it, and what is older than 7 days is deleted when the
+  page opens.
 - **Never send a start twice.** A request that starts a workflow is not repeated automatically, whatever failed.
 - **`server/`, `functions/`, `src/github/` and `src/live/` import nothing from `node:`.** A test checks it.
 - **Text goes into the page as text.** No `dangerouslySetInnerHTML`, no `innerHTML`. The security headers in

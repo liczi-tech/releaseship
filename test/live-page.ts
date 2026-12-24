@@ -19,18 +19,18 @@ export function tabs<S extends { github: FakeGitHub; infra: FakeRepo; config: Bo
   Object.assign(globalThis, { document: doc });
   t.after(() => { delete (globalThis as { document?: unknown }).document; });
   shop.infra.commit({ files: { [FILE]: JSON.stringify(shop.config) } });
-  const { github, clock, tab } = world(shop.github);
+  const { github, clock, tab, shared } = world(shop.github);
   return (address = `/?board=${INFRA}`) => {
     const here = tab(address);
     const w = {
-      ...shop, clock, tab: here, drawn: 0,
+      ...shop, clock, shared, tab: here, drawn: 0,
       /** How often the file of the board was read. */
       reads: () => github.seen.filter((x) => x.endsWith('BoardFile')).length,
       source: undefined as unknown as ReturnType<typeof createLiveSource>,
       /** A page load. Somebody looks at it at once. */
       load: async () => {
         const trouble = await here.open();
-        w.source = createLiveSource({ login: here.signIn, trouble, board: boardFrom(here.location.search), fetch: here.fetch, now: () => clock.now });
+        w.source = createLiveSource({ login: here.signIn, trouble, board: boardFrom(here.location.search), kept: here.kept, fetch: here.fetch, now: () => clock.now });
         const close = w.source.subscribe(() => { w.drawn++; });
         await settled();
         return close;

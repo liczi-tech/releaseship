@@ -1,7 +1,7 @@
 # Configuration
 
 One JSON file, **`.github/releaseship.json` in the repository with the release workflow**. One file is one board, and
-its address is `https://<address>/?board=owner/name`. The board of Liczi Tech is at `https://releaseship.dev/`.
+its address is `https://<address>/?board=owner/name`. The page also lists it after the sign-in, when it is on the default branch. The board of Liczi Tech is at `https://releaseship.dev/`.
 
 The page reads the file from the default branch. To try a board before anything is merged, name another branch:
 `/?board=owner/name&branch=trial/release-demo`. It has to be a branch of this repository, because GitHub also finds

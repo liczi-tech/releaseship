@@ -101,7 +101,7 @@ Use passkeys or security keys for both accounts.
 | Our function | nothing. It has no storage and writes no log |
 | Cloudflare | IP addresses and requests pass through it. [Logs of functions are not stored](https://developers.cloudflare.com/pages/functions/debugging-and-logging/); who may see the project can watch them live, with address and headers but without the bodies that hold code and token |
 | The code of a sign-in | it is in the address of the page once, so Cloudflare sees it. It works once, and only with a verifier that is not in the address, [with one exception](../SECURITY.md#the-function) |
-| Your browser | the token in `sessionStorage` until the tab is closed or you sign out, and the choice of light or dark. What was read from GitHub is only in memory |
+| Your browser | the token in `sessionStorage` until the tab is closed or you sign out, and the choice of light or dark. What was read from GitHub is only in memory, except [the list of your boards](../SECURITY.md#the-list-of-boards-stays-in-the-browser): names, titles and times in `localStorage`, until you sign out, somebody else signs in, or the page opens after 7 days |
 
 Versions, code changes and names of repositories go from GitHub to your browser. **They never pass through a server
 of Liczi Tech.**

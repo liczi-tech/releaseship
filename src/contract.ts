@@ -137,11 +137,33 @@ export class Refused extends Error {
 /** Who is signed in. */
 export interface Viewer { id: number; login: string; name: string | null }
 
+// ---- the boards a person can choose from
+/** `mistakes`: the file is there and cannot be used. `unknown`: it could not be read, and must never look like `none`. */
+export interface FoundRepo { repo: string; file: 'board' | 'mistakes' | 'none' | 'unknown'; /** Only of a board, and only what its file claims. */ title?: string }
+/** `part`: GitHub named only some of its repositories. `paused`: the installation is, so it named none. */
+export interface Account { name: string; state: 'whole' | 'part' | 'paused'; repos: FoundRepo[] }
+/** A board this person opened. `branch` null: the default one. */
+export interface RecentBoard { repo: string; branch: string | null; title: string }
+/** Where the App is installed and the person has access. Links and nothing else: opening a board reads its file and the rights again. */
+export interface BoardList {
+  /** null: nothing is known yet. */
+  accounts: Account[] | null;
+  readAt: string | null;
+  /** GitHub is being asked, or will be as soon as somebody looks. */
+  reading: boolean;
+  /** Newest first. */
+  recent: RecentBoard[];
+  /** Where to install the App. */
+  install: string | null;
+}
+
 export interface Source {
   /** null until the first read. The same reference until something changed. */
   getSnapshot(): Snapshot | null;
   /** Why the last read failed. The old snapshot stays, and `readAt` says how old it is. */
   getProblem(): Problem | null;
+  /** Only while no board is open. null: nobody is signed in. `getProblem` says why the last search failed, and an older list stays. */
+  getBoards?(): BoardList | null;
   subscribe(listener: () => void): () => void;
   refresh(): void;
   /** `seen`: what was on the screen when the person approved. What changed since then is refused. */

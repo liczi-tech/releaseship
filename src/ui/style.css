@@ -101,17 +101,29 @@ footer { display: none; } /* only on a narrow page */
 .welcome .maker { margin-top: 20px; padding: 0; }
 .open-board { display: grid; grid-template-columns: minmax(0, 320px) auto; justify-content: start; gap: 8px; }
 .open-board label { grid-column: 1 / -1; font-weight: 500; }
+.boards { max-width: 760px; overflow-wrap: anywhere; }
+.boards .card { display: grid; gap: 8px; }
+.boards p a, .boards summary { color: var(--link); }
+.boards summary { padding: 8px 0; font-weight: 500; cursor: pointer; }
+.boards details li { padding: 4px 0 4px 16px; }
+.boards input[type="search"] { width: 100%; min-height: 44px; }
+.links a { display: block; margin-inline: -10px; padding: 10px; border-radius: 8px; text-decoration: none; }
+.links a:hover { background: var(--hover); }
+.links span { display: block; overflow: clip; } /* a title can have a tower of marks on one letter */
+.links .sub { direction: ltr; unicode-bidi: bidi-override; } /* in the order in which it is written, or two branches could look the same */
+.links .top { color: var(--link); }
+.links:empty { display: none; }
 
 /* ---- page */
 main { display: grid; grid-template-columns: minmax(0, 1fr) 316px; gap: 24px; align-items: start; width: 100%; max-width: 1440px; padding: 26px 28px 40px; }
 .content { display: grid; gap: 18px; min-width: 0; }
 .where { overflow-wrap: anywhere; }
-.content > .where { margin-bottom: -14px; }
+.content > .where, .content > .all { margin-bottom: -14px; }
 .lines { white-space: pre-line; overflow-wrap: anywhere; }
 .title { display: flex; align-items: center; justify-content: space-between; gap: 12px 20px; flex-wrap: wrap; min-height: 42px; }
-.title .back { display: inline-block; margin-bottom: 4px; font-size: 14px; font-weight: 500; color: var(--link); text-decoration: none; }
-.title .back::before { content: "\2190\00a0\00a0"; }
-.title .back:hover { text-decoration: underline; }
+.title .back, .all a { display: inline-block; margin-bottom: 4px; font-size: 14px; font-weight: 500; color: var(--link); text-decoration: none; }
+.title .back::before, .all a::before { content: "\2190\00a0\00a0"; }
+.title .back:hover, .all a:hover { text-decoration: underline; }
 .card { background: var(--card); border: 1px solid var(--line); border-radius: var(--r); overflow: clip; }
 .pad { padding: 20px; }
 input[type="search"], input[type="text"], select { min-height: 40px; padding: 0 12px; border: 1px solid var(--edge); border-radius: 8px; background: var(--card); }

@@ -141,7 +141,7 @@ let snapshot = make(new URLSearchParams(location.search).get('row') ?? 'live');
 const params = new URLSearchParams(location.search);
 const TEXT: Partial<Record<Problem['code'], string>> = {
   'signed-out': params.get('row') === 'nothing' ? 'See what runs on test and production, and what is still waiting to go out.' : 'Your sign-in has ended. Sign in again.',
-  'no-board': 'Which board do you want to open? Name the repository that has its file.',
+  'no-board': 'The address names no repository. Write it as owner/name, for example harbor-shop/infra.',
   'bad-config': 'The file .github/releaseship.json in harbor-shop/infra has to be corrected:\napp "checkout": repo must look like owner/name.\napps[1] has no name.',
 };
 const code = params.get('problem') as Problem['code'] | null;

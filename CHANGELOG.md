@@ -58,3 +58,7 @@ Format: [Keep a Changelog](https://keepachangelog.com/).
   work".
 - In the dialog of a rollback or another sync, only the button confirms. Enter in the choice of a version, or in another
   field, started it.
+- After the sign-in the page lists the accounts and repositories you can reach, and which have a board. One click opens it.
+  Every board has a link "All boards". The last 10 boards you opened are on top, also those on another branch.
+- That list is kept in your browser, so it is there at once the next time: names, titles and times, until you sign out or
+  for 7 days (`SECURITY.md`).

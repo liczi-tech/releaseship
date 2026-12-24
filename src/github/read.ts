@@ -116,11 +116,11 @@ function tells({ oids, oldest }: Touches, commits: CodeCommit[]): boolean {
   return commits.every((c) => c.oid !== last && (oids.has(c.oid) || c.at > oldest));
 }
 
-const chunks = <T>(list: T[], size: number): T[][] => Array.from({ length: Math.ceil(list.length / size) }, (_, i) => list.slice(i * size, (i + 1) * size));
+export const chunks = <T>(list: T[], size: number): T[][] => Array.from({ length: Math.ceil(list.length / size) }, (_, i) => list.slice(i * size, (i + 1) * size));
 /** Whether an error of a partial answer spoils this field. One without a path, or above the fields, spoils all of them. Something that does not exist is an answer. */
 const spoils = (errors: GraphqlError[], field: string) => errors.some(({ type, path = [] }) => type !== 'NOT_FOUND' && (path.includes(field) || !path.some((p) => /^[a-z]\d+$/.test(String(p)))));
 /** At most this many jobs at the same time. */
-function atMost(limit: number) {
+export function atMost(limit: number) {
   let running = 0;
   const waiting: (() => void)[] = [];
   return async <T>(job: () => Promise<T>): Promise<T> => {

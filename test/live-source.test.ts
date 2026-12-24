@@ -188,7 +188,7 @@ test('live source: a board that is gone or hidden takes the old data with it', a
 });
 
 test('attack: a link to a hostile board, an address that is refused sends nothing', async (t) => {
-  for (const address of ['/?board=../x', '/?board=__proto__/x', `/?board=${INFRA}&branch=refs/pull/7/head`, `/?board=${INFRA}&branch=${'a'.repeat(40)}`, `/?board=${INFRA}&branch=main:x`, `/?board=${INFRA}&branch=a..b`, '/']) {
+  for (const address of ['/?board=../x', '/?board=__proto__/x', `/?board=${INFRA}&branch=refs/pull/7/head`, `/?board=${INFRA}&branch=${'a'.repeat(40)}`, `/?board=${INFRA}&branch=main:x`, `/?board=${INFRA}&branch=a..b`]) {
     await t.test(address, async (t) => {
       const w = page(t, address);
       await w.signedIn();
@@ -327,5 +327,5 @@ test('live source: a refused sign-in says nothing to somebody who is still signe
   await w.signedIn();
   assert.equal(await w.tab.open('/?code=his&state=his'), 'start-again');
   await w.load();
-  assert.deepEqual([w.source.getViewer!()?.login, w.source.getProblem()!.text], ['mona', 'Which board do you want to open? Name the repository that has its file.']);
+  assert.deepEqual([w.source.getViewer!()?.login, w.source.getProblem()], ['mona', null]);
 });

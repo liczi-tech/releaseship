@@ -1,12 +1,15 @@
 // The board's data. The page reads GitHub by itself, every minute while somebody looks at it, and less often when few requests are left.
-// What was read is in memory only, for one person and one board: signing out drops it, and so does every page load.
-import { Refused, type AppId, type BoardConfig, type Gap, type Problem, type ReleaseRequest, type Snapshot, type Source, type Started } from '../contract.ts';
+// What was read is in memory only, for one person and one board: signing out drops it, and so does every page load. Only the list of boards
+// is also kept in the browser (kept.ts).
+import { Refused, type AppId, type BoardConfig, type BoardList, type Gap, type Problem, type ReleaseRequest, type Snapshot, type Source, type Started } from '../contract.ts';
 import { createGitHub, signedOut, type GitHub } from '../github/client.ts';
 import { readAccess, readBoard, type Access, type Cache } from '../github/read.ts';
 import { createRuns, type Runs } from '../github/runs.ts';
 import { needNetwork, startWorkflow } from '../github/start.ts';
 import { checkFresh, checkRequest, type Pin } from '../model.ts';
 import { boardName, readConfig, type BoardId } from './board-file.ts';
+import { findBoards } from './boards.ts';
+import type { KeptBoards } from './kept.ts';
 import { TROUBLE, type SignIn, type Trouble } from './sign-in.ts';
 
 const EVERY = 60_000;
@@ -24,21 +27,32 @@ interface Options {
   login: SignIn;
   /** What went wrong with the sign-in that this page load finished. */
   trouble: Trouble | null;
-  /** From the address, or why it names none. */
-  board: BoardId | Problem;
+  /** From the address, or why it names none. null: the person chooses one from the list. */
+  board: BoardId | Problem | null;
+  kept: KeptBoards;
   fetch: typeof globalThis.fetch;
   now: () => number;
 }
 
 interface Mine { github: GitHub; cache: Cache; files: Map<string, BoardConfig>; access: Promise<Access> | null; runs: Runs }
 
-export function createLiveSource({ login, trouble, board, fetch, now }: Options): Source {
+const problemOf = (e: unknown): Problem => (e instanceof Refused ? e.problem : { code: 'github-down', text: 'The board could not make sense of what GitHub answered. Try again in a minute.' });
+
+/** `close`: the page goes on with another board. What still waits for an answer here shows, keeps and starts nothing any more. */
+export function createLiveSource({ login, trouble, board, kept, fetch, now }: Options): Source & { close(): void } {
   const out = (text: string): Problem => ({ code: 'signed-out', text });
   let viewer = login.session()?.viewer ?? null;
   let snapshot: Snapshot | null = null;
-  let problem: Problem | null = !viewer ? out(trouble ? TROUBLE[trouble] : 'See what runs on test and production, and what is still waiting to go out.') : 'code' in board ? board : null;
+  let problem: Problem | null = !viewer ? out(trouble ? TROUBLE[trouble] : 'See what runs on test and production, and what is still waiting to go out.') : board && 'code' in board ? board : null;
   /** What belongs to this sign-in. An answer that arrives when it is another one, or none, is thrown away. */
   let mine: Mine | null = null;
+  const mineKept = viewer && kept.of(viewer.id);
+  let boards: BoardList | null = board || !viewer ? null
+    : { accounts: mineKept?.list?.accounts ?? null, readAt: mineKept?.list ? new Date(mineKept.list.at).toISOString() : null, reading: true, recent: mineKept?.recent ?? [], install: null };
+  /** Whether `boards` is from a search in which nothing failed. A worse one does not replace it. */
+  let good = boards?.accounts != null;
+  let remembered = false;
+  let closed = false;
   /** Reads can overtake each other. An older one never replaces a newer one. */
   let [begun, shown] = [0, 0];
   /** Apps whose start is on its way. */
@@ -59,7 +73,7 @@ export function createLiveSource({ login, trouble, board, fetch, now }: Options)
 
   function drop() {
     mine?.github.close();
-    mine = null;
+    mine = boards = null;
   }
   function forget(text: string) {
     drop();
@@ -95,6 +109,7 @@ export function createLiveSource({ login, trouble, board, fetch, now }: Options)
   }
   /** The end of the sign-in, when it is one. The snapshot stays, with its age. */
   function isSignedOut(): boolean {
+    if (closed) return true; // the page that asks is gone, and it may still have a list to send
     if (login.session()) return false;
     if (viewer && problem?.code !== 'signed-out') {
       drop();
@@ -103,7 +118,7 @@ export function createLiveSource({ login, trouble, board, fetch, now }: Options)
     }
     return true;
   }
-  function begin(id: BoardId): Mine {
+  function begin(): Mine {
     const { token, viewer: { id: person } } = login.session()!;
     const github = createGitHub({ token, fetch, now });
     return mine ??= { github, cache: new Map(), files: new Map(), access: null, runs: createRuns({ github, person, now }) };
@@ -122,12 +137,16 @@ export function createLiveSource({ login, trouble, board, fetch, now }: Options)
       const limit: Gap[] = few() ? [{ app: null, env: null, what: 'limit', text: 'Few requests to GitHub are left for your account this hour, so the board reads every 5 minutes instead of every minute. Other tabs and tools that use GitHub count too.' }] : [];
       found = { ...read, can: { ...read.can, targets: access.start ? ['pin'] : [] }, runs: my.runs.shown(config, read), gaps: [...limit, ...access.gaps, ...gaps, ...read.gaps] };
     } catch (e) {
-      found = e instanceof Refused ? e.problem : { code: 'github-down', text: 'The board could not make sense of what GitHub answered. Try again in a minute.' };
+      found = problemOf(e);
     }
     if (my !== mine) return signedOut().problem;
     if (turn < shown) return found;
     shown = turn;
-    if ('kind' in found) [snapshot, problem] = [found, null];
+    if ('kind' in found) {
+      [snapshot, problem] = [found, null];
+      if (!remembered) kept.opened(viewer!.id, { ...id, title: found.config.title });
+      remembered = true;
+    }
     else failed(found, my);
     tell();
     watch();
@@ -138,22 +157,46 @@ export function createLiveSource({ login, trouble, board, fetch, now }: Options)
     if (found.code === 'no-board') { snapshot = null; my.cache.clear(); }
     if (found.code === 'signed-out') { login.drop(); drop(); }
   }
+  /** One search for boards. */
+  async function look() {
+    if (reading || isSignedOut()) return;
+    reading = true;
+    const start = last = now();
+    const my = begin();
+    const show = (change: Partial<BoardList>) => { boards = { ...boards!, ...change }; tell(); };
+    show({ reading: true });
+    if (!boards!.install) void login.slug().then((slug) => { if (slug && my === mine) show({ install: `https://github.com/apps/${slug}/installations/new` }); });
+    const found = await findBoards(my.github).catch((e) => ({ accounts: null, problem: problemOf(e) }));
+    reading = false;
+    if (my !== mine) return;
+    if (found.problem?.code === 'signed-out') { failed(found.problem, my); return tell(); }
+    problem = found.problem;
+    const { accounts } = found;
+    if (accounts && !problem) { good = true; kept.found(viewer!.id, start, accounts); }
+    show({ reading: false, ...(accounts && !(problem && good) ? { accounts, readAt: new Date(start).toISOString() } : {}) });
+  }
   async function read() {
-    if (isSignedOut() || 'code' in board) return;
+    if (isSignedOut() || !board || 'code' in board) return;
     [reading, again] = [true, false];
-    const my = begin(board);
+    const my = begin();
     await load(my, board);
     reading = false;
     if (my === mine) plan(next());
   }
-  const looked = () => { plan(next()); watch(); };
+  const looked = () => {
+    if (board) { plan(next()); return watch(); }
+    if (document.hidden || isSignedOut()) return;
+    clearTimeout(timer);
+    timer = setTimeout(isSignedOut, login.session()!.until - now()); // names do not stay on the screen for the next person
+    if (last === -Infinity) void look(); // once, and then when somebody asks
+  };
 
   /** Reads everything again, checks, and starts at once. Nothing here is ever tried a second time. */
   async function start(request: ReleaseRequest, seen: Snapshot): Promise<Started> {
-    if ('code' in board) throw new Refused(board);
+    if (!board || 'code' in board) throw new Refused(board ?? { code: 'no-board', text: 'No board is open.' });
     const nothing = ({ text, ...rest }: Problem) => new Refused({ ...rest, text: `${text} Nothing was started.` });
     needNetwork();
-    const my = begin(board);
+    const my = begin();
     const fresh = await load(my, board);
     if (my === mine) plan(next());
     if (!('kind' in fresh)) throw nothing(fresh);
@@ -186,7 +229,7 @@ export function createLiveSource({ login, trouble, board, fetch, now }: Options)
     getSnapshot: () => snapshot,
     getProblem: () => problem,
     getViewer: () => viewer,
-    ...('code' in board ? {} : { board: boardName(board) }),
+    ...(!board ? { getBoards: () => boards } : 'code' in board ? {} : { board: boardName(board) }),
     subscribe(listener) {
       listeners.add(listener);
       if (listeners.size === 1) { document.addEventListener('visibilitychange', looked); looked(); }
@@ -195,7 +238,8 @@ export function createLiveSource({ login, trouble, board, fetch, now }: Options)
         if (listeners.size === 0) { document.removeEventListener('visibilitychange', looked); clearTimeout(timer); clearTimeout(watching); }
       };
     },
-    refresh: () => { again = true; plan(PAUSE); },
+    refresh: () => { if (!board) return void look(); again = true; plan(PAUSE); },
+    close() { closed = true; drop(); },
     async release(request, seen) {
       if (isSignedOut()) throw signedOut();
       const wrong = checkRequest(seen.config, request);

@@ -1093,7 +1093,7 @@ test.describe('signing in', () => {
 
   test('no board: a field for its repository, which opens it', async ({ page }) => {
     await page.goto('?row=nothing&problem=no-board&viewer=mona');
-    await expect(main(page)).toContainText('Which board do you want to open?');
+    await expect(main(page)).toContainText('The address names no repository.');
     await expect(page.getByRole('button', { name: 'Read again' })).toHaveCount(0); // there is nothing to read
     await expect(page.getByRole('button', { name: 'Sign out' })).toBeVisible();
     await page.route('**/?board=*', (route) => route.fulfill({ body: 'opened' }));

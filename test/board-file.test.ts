@@ -8,7 +8,7 @@ import { TOO_LONG } from './fake-github.ts';
 import { harborShop, INFRA } from './fixtures/harbor-shop.ts';
 
 const FILE = '.github/releaseship.json';
-const code = (search: string) => { const found = boardFrom(search); return 'code' in found ? found.code : found; };
+const code = (search: string) => { const found = boardFrom(search); return found && 'code' in found ? found.code : found; };
 
 /** Harbor Shop with its file on the default branch, and what the page sent. */
 function shop() {
@@ -31,8 +31,8 @@ test('the address names a repository, and optionally a branch', () => {
   assert.equal(boardName({ repo: 'harbor-shop/infra', branch: 'trial/release-demo' }), 'harbor-shop/infra, branch trial/release-demo');
 });
 
-test('without a board the page asks for one', () => {
-  for (const search of ['', '?', '?board=', '?branch=main']) assert.match((boardFrom(search) as Problem).text, /^Which board/, search);
+test('without a board in the address there is none, and the page shows the list', () => {
+  for (const search of ['', '?', '?board=', '?branch=main']) assert.equal(boardFrom(search), null, search);
 });
 
 test('attack: a link to a hostile board, whose address leaves its place', () => {
@@ -74,7 +74,7 @@ test('attack: a branch that is none never finds the file of a stranger, not even
   w.infra.pulls[7] = w.put({ ...w.config, title: 'Of a stranger' }, { branch: 'fork', parents: [w.infra.branches.main!] });
   delete w.infra.branches.fork;
   const described = `main-1-g${w.infra.pulls[7]}`;
-  assert.ok(!('code' in boardFrom(`?board=${INFRA}&branch=${described}`)), 'a branch may have such a name');
+  assert.deepEqual(boardFrom(`?board=${INFRA}&branch=${described}`), { repo: INFRA, branch: described }, 'a branch may have such a name');
   for (const branch of [described, `x-7-g${w.infra.pulls[7]!.slice(0, 7)}`, w.infra.pulls[7], 'refs/pull/7/head', 'HEAD']) assert.equal((await w.refused({ branch })).code, 'no-board', branch);
 });
 

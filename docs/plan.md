@@ -14,7 +14,7 @@ sees their own projects, or runs the same page with an App of their own.
 ## Where it stands
 
 - **Works:** the board in React, as a demo on invented data and as a live page. It signs people in with GitHub, reads
-  GitHub by itself and starts releases. The whole way, from the sign-in to a rollback, is tested in a browser against a
+  GitHub by itself, lists the boards a person can open, and starts releases. The whole way, from the sign-in to a rollback, is tested in a browser against a
   fake GitHub. Reading was also tried on the real one, with a real board and the runs of a real workflow.
 - **Tried, outside this repository:** the workflow that releases, and Argo CD reporting results to GitHub.
 - **Missing:** the first sign-in at the real GitHub (E), and the first start of a real workflow (B).
@@ -47,6 +47,7 @@ Status is one of: ready, waiting, in progress, in review, done.
 | 08 | The release workflow and the Argo CD settings as a template for customers | C | waiting | agent |
 | 09 | [Fewer requests for the first read](tasks/09-fewer-requests.md) | 06 | done | agent |
 | 10 | Release apps whose production version is a release number and not a commit, with several images in one app, and one app that runs for two customers and goes out to each apart. Has no brief yet | C | waiting | agent |
+| 11 | [The page finds your boards](tasks/11-find-boards.md), taken out of 07 on 24 December 2026 | 05, 06 | in review | agent |
 | A | Write the real configuration, outside this repository. Opening the board and comparing five apps with GitHub is done together with E, because the local server is gone | 02, 03 | waiting | owner |
 | E | [Put the page on Cloudflare Pages](hosting.md). Rename the App to `releaseship`, replace the callback for 127.0.0.1 by `https://releaseship.dev/`, and make a new client secret that goes straight into Cloudflare; delete the old one ([how](github-app.md#the-app-people-sign-in-with)). An owner of the organization installs it and puts the configuration, with `"dryRun": true` once 04 is there, into the repository with the workflow, on the default branch or on a trial branch that the address names. Sign in and compare the same five apps | 06, A | waiting | owner |
 | B | [Trial run](trial.md#1-the-dry-run-nothing-is-deployed) with `"dryRun": true`: approve two apps in an order, read the run in GitHub | 05, E | waiting | owner |
@@ -69,6 +70,7 @@ flowchart LR
   T03 --> T06
   T06 --> T04[04 Start releases]
   T06 --> T09[09 Fewer requests] --> T05
+  T05 --> T11[11 Find boards] --> T07
   T04 --> T05[05 Live end to end]
   T02 --> A[A Real configuration]
   T03 --> A
