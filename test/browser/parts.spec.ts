@@ -79,7 +79,7 @@ const places = (page: Page) => page.evaluate(() => {
   const found: Record<string, string> = { scroll: String(scrollY) };
   const at = (el: Element) => { const { top, height, left } = el.getBoundingClientRect(); return [top, height, left].map(Math.round).join(); };
   for (const el of document.querySelectorAll('#page-title, thead, .stage, .older')) found[el.id || `${el.tagName} ${el.querySelector('h2')?.textContent ?? ''}`] = at(el);
-  for (const tr of document.querySelectorAll('tbody tr')) found[tr.querySelector('.app-link')?.textContent ?? tr.querySelector('th .top')?.textContent ?? tr.querySelector('th')!.firstChild!.textContent!] = at(tr);
+  for (const tr of document.querySelectorAll('tbody tr')) found[tr.querySelector('.app-link')?.textContent ?? tr.querySelector('th .top')?.textContent ?? tr.querySelector('th')!.firstChild!.textContent!.replace(/^Checking what is ready/, 'Ready')] = at(tr); // the title says less while it loads
   for (const el of document.querySelectorAll('.stage .btn, .tick')) found[`button in ${el.closest('tr')?.querySelector('th')?.firstChild?.textContent ?? el.closest('.stage')?.querySelector('h2')?.textContent}`] = String(Math.round(el.getBoundingClientRect().top));
   return found;
 });
@@ -104,6 +104,7 @@ for (const [width, scheme] of [[1280, 'light'], [1280, 'dark'], [360, 'light'], 
       const waits = /Loading/.test(text);
       expect(text).not.toMatch(/Nothing waits|0 waiting|0 releases|No changes|Changes unknown|not checked|could not/);
       if (waits) {
+        expect(text).not.toContain('Ready for');
         expect(text).not.toMatch(/(Ready for Production|Needs attention|Up to date|this board) ?\d/); // no count
         await expect(page.getByRole('checkbox', { name: /^Add everything/ })).toHaveCount(0);
       }
@@ -221,7 +222,7 @@ test('attack: a click on everything that looks like a release while parts are mi
   await expect(page.getByRole('complementary', { name: /^To deploy/ })).toContainText('Database migration');
 });
 
-for (const [part, what] of [['Paths', 'The changes could not be read'], ['Versions', 'The releases could not be read'], ['History|compare|Code', 'could not be read']] as const) {
+for (const [part, what] of [['Paths', '1 releaseCould not be read'], ['Versions', 'Not knownCould not be read'], ['History|compare|Code', 'could not be read']] as const) {
   test(`when ${part} fails, the rest of the board stays, the page says what is missing, and "Read again" brings it`, async ({ page, slow }) => {
     slow.shop.expected.push(/status of 502/);
     slow.shop.shop.page = 1; // the code does not come with one page
@@ -233,6 +234,7 @@ for (const [part, what] of [['Paths', 'The changes could not be read'], ['Versio
     expect(await row(page, 'Checkout').getByRole('cell').nth(2).innerText()).toBe(versions);
     await expect(page.getByRole('checkbox')).toHaveCount(0);
     await expect(main(page)).toContainText('GitHub did not give everything about ');
+    await expect(main(page)).toContainText('Could not check what is ready for Production');
     expect(await main(page).innerText()).not.toMatch(/Nothing waits|0 releases|No changes|No database migration/);
     await open(page, '#/apps/checkout');
     await expect(page.locator('.title .btn')).toHaveText('Could not be read');

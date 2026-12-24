@@ -61,8 +61,8 @@ function Flow({ app, st, arrived }: { app: App; st: Status; arrived: boolean }) 
   const envs = config.environments.filter((e) => e.id in app.versions);
   return (
     <ul className={`flow stages-${envs.length + 1}`} aria-label={`The way to ${last.name}`}>
-      <li className="stage card"><Mark kind="build" /><div className="grow"><h2>Build</h2><p className="version">{newest ? <Ver app={app.id} v={newest.version} /> : unread === 'loading' ? 'Loading…' : 'Not known'}</p>
-        <p className="sub">{newest ? newest.commit && <code title={newest.commit}>{newest.commit.slice(0, 7)}</code> : unseen ? NOT_VISIBLE : unread ? unread === 'loading' ? 'The newest release' : 'Could not be read' : 'No version found'}</p></div></li>
+      <li className="stage card"><Mark kind="build" /><div className="grow"><h2>Build</h2><p className="version">{newest ? <Ver app={app.id} v={newest.version} /> : unread === 'loading' ? <span aria-hidden="true">…</span> : 'Not known'}</p>
+        <p className="sub">{newest ? newest.commit && <code title={newest.commit}>{newest.commit.slice(0, 7)}</code> : unseen ? NOT_VISIBLE : unread ? unread === 'loading' ? 'Loading…' : 'Could not be read' : 'No version found'}</p></div></li>
       {envs.map((env) => (
         <Fragment key={env.id}>
           {env.id === last.id ? <WireToProduction app={app} st={st} />
