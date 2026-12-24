@@ -88,6 +88,7 @@ export function validateConfig(config: unknown): string[] {
     if (target?.type === 'pin' && isText(app.id) && !APP_ID.test(app.id)) {
       errors.push(`${name}: the workflow reads the id, so it may only have letters, digits, ".", "_" and "-", and starts with a letter or a digit.`);
     }
+    if (target?.type === 'pin' && app.id === 'plan') errors.push(`${name}: the workflow has a job of that name, which checks the list. Give the app another id.`);
     if (!Object.hasOwn(versions, last)) return; // never shipped, so it needs no target
     if (app.target === undefined) errors.push(`${name} goes to "${last}" but has no target: name a key of targets, or say "target": null if it goes there another way.`);
     else if (typeof app.target === 'string' && !target) errors.push(`${name}: target "${app.target}" is not defined.`);

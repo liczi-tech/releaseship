@@ -34,7 +34,7 @@ The board starts it with `workflow_dispatch` and these inputs. The names are the
 | --- | --- |
 | `several` | `app@version, app@version`, in order. The board always sends versions, so what was approved goes out even if test moved on |
 | `in_order` | each app waits until the one before runs |
-| `seen` | `app@version` for every app of the list: what production ran when the person looked. If it runs another version at the click, refuse the whole list, unless it already runs the version asked for. Empty when a person starts it in GitHub |
+| `seen` | `app@version` for every app of the list, in any order: what production ran when the person looked. A tag that names no commit comes whole and without quotes. If it runs another version at the click, refuse the whole list, unless it already runs the version asked for. Empty when a person starts it in GitHub |
 | `block` | a reason; the version production leaves is refused from then on |
 | `app`, `action`, `version` | for a person in GitHub: one app from a list, "what test runs" / "the previous version" / "this version" |
 | `dry_run` | show the plan and stop |
@@ -44,8 +44,14 @@ How it should behave:
 - **Choose versions once, at the click** (the commit in `GITHUB_SHA`). A slow queue or a re-run must not pick a
   newer one. If production changed since the click, refuse. Look again at every attempt to push: this is the only
   thing that stops two people who start at the same moment.
-- **Put the list into the name of the run:** `run-name: "Release ${{ inputs.several || inputs.app }}"`. Then the board
-  knows at once what a release contains that somebody else started. Without it, it waits for the names of the jobs.
+- **Put the list into the name of the run:**
+  `run-name: "${{ inputs.dry_run && 'Show' || 'Release' }} ${{ inputs.several || inputs.app }}"`. Then the board knows at
+  once what a release contains that somebody else started, and that a run named "Show" deploys nothing. Without it, it
+  waits for the names of the jobs, and one more start of any app has to wait too.
+- **Name the jobs so that the board can read them:** `plan` checks the list, and each other job has the id of its app as
+  its name. Any other job is ignored, so an app cannot be called `plan`.
+- **Say why you refuse:** each reason as its own line `::error::Refused: …` in the job `plan`, at most 10. The board shows
+  them as they are. Without them it only links to the job.
 - **Treat every input as hostile.** Whoever may start the workflow can put anything into it, also without the board.
   Pass inputs to a script through `env:`, never as `${{ }}` inside `run:`, because GitHub pastes the text into the
   script

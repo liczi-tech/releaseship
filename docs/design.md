@@ -1,7 +1,7 @@
 # Design
 
-What is planned, what has been tried, and what is still open. The page signs people in and reads GitHub. It does not
-start releases yet.
+What is planned, what has been tried, and what is still open. The page signs people in, reads GitHub and starts
+releases, so far only against a GitHub that the tests play.
 
 ## Parts
 
@@ -142,8 +142,9 @@ There is no server that both have in common. What they share is Git, and only th
 makes a clash unlikely, and the workflow refuses it.
 
 **Right before a start the page reads again:** the file of the board, the versions and results, the blocked
-versions, and the last runs of the workflow. It refuses if production changed since the person looked, if the app is
-in a run, or if a run just started whose list is not known yet. Between that read and the start is usually about a
+versions, and the last runs of the workflow. It refuses if the file or production changed since the person looked, if
+the app is in a run, or if a run just started whose list is not known yet. "Looked" means what was on the screen at the
+click, also when newer data has arrived since, for example behind an open dialog. Between that read and the start is usually about a
 second, and more when GitHub is slow to answer: the page waits up to 20.
 
 **The workflow** remembers which commit was the newest at the start (`GITHUB_SHA`) and refuses when production's
@@ -202,7 +203,6 @@ and read badly. The matrix answers "what runs where" faster.
 
 ## Open questions
 
-- **What the person saw, as an input of the workflow** ([why](#two-people-at-the-same-moment)).
 - **Version numbers.** The board needs a Git tag per release for "2.8.1". Without one it shows the commit.
 - **Sync status on the board.** Results arrive as commit statuses. Drift does not yet, because Git alone cannot
   tell that a cluster differs from it.

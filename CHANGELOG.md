@@ -37,3 +37,6 @@ Format: [Keep a Changelog](https://keepachangelog.com/).
   until you allow another try. A rollback stays possible, with a confirmation.
 - A version that production has left is still offered after a failed rollback to it, with a warning.
 - The same gap begins with the same words everywhere.
+- Start releases: the page reads everything again, checks, and starts your workflow once, for a list, a rollback or a
+  rollback with a block. It shows how the run goes, and why the workflow refused.
+- A trial: `"dryRun": true` in the file of the board. An unknown field at the top of that file is now an error.

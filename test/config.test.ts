@@ -84,6 +84,8 @@ test('an id that would change the meaning of the list for the workflow is refuse
     assert.deepEqual(named(id, null), [], id); // no workflow reads it
   }
   for (const id of ['check-out', 'A.b_c-1', '7']) assert.deepEqual(named(id, 'cluster'), [], id);
+  assert.match(named('plan', 'cluster').join(), /a job of that name/, 'its result would be taken for the one of the whole list');
+  assert.deepEqual(named('plan', null), []);
 });
 
 test('every version file needs a repository, a file and an image', () => {

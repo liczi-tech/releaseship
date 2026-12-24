@@ -10,4 +10,4 @@ Checked in December 2026 from public documentation and source code. Corrections 
 | [Aviator Releases](https://docs.aviator.co/releases-beta) | dashboard for releases across services, works with GitHub Actions and Argo CD | a commercial service; ReleaseShip is open source, and you can host the page yourself |
 | [Octopus Deploy](https://octopus.com) | full deployment platform, and the reason we like a board of apps by environments | much more than a small team on GitHub Actions needs |
 
-ReleaseShip is the youngest of these and does not deploy anything yet.
+ReleaseShip is the youngest of these and has not deployed anything real yet.
