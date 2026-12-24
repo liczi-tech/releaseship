@@ -8,7 +8,8 @@ production, pick what should go out, approve the list, and take any app back wit
 > [!IMPORTANT]
 > **Early work.** There is a demo on invented data, and a live page that signs you in with GitHub, shows your own
 > applications and starts your release workflow. Its code has read a real board. Signing in and releasing have only
-> run against a GitHub that our tests play, and the page is not online yet. Next is the [first trial](docs/trial.md).
+> run against a GitHub that our tests play, and the page at `releaseship.dev` takes no sign-in yet. Next is the
+> [first trial](docs/trial.md).
 
 ![The dashboard: a row per app with its version on test and on production, and the list of apps to approve beside it](docs/board.png)
 

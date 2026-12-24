@@ -41,7 +41,7 @@ Status is one of: ready, waiting, in progress, in review, done.
 | 02 | [The board in React, on the demo source](tasks/02-react-board.md) | 01 | done | agent |
 | 03 | [Read GitHub: the local server and the live source](tasks/03-read-github.md) | 01 | done | agent |
 | 04 | [Start releases: checks, dispatch, runs](tasks/04-start-releases.md) | 06 | done | agent |
-| 05 | [Live end to end, and the documents](tasks/05-live-end-to-end.md) | 02, 04, 09 | in review | agent |
+| 05 | [Live end to end, and the documents](tasks/05-live-end-to-end.md) | 02, 04, 09 | done | agent |
 | 06 | [The static page, and signing in](tasks/06-static-page.md), built before 04 | 02, 03 | done | agent |
 | 07 | [One public board for everybody](tasks/07-hosted.md), two pull requests | C | waiting | agent |
 | 08 | The release workflow and the Argo CD settings as a template for customers | C | waiting | agent |

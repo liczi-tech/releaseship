@@ -9,8 +9,8 @@ network: your token is in it.
 
 - [ ] The page is online ([hosting](hosting.md)). An owner of the organization [installed](github-app.md#3-install-it) the
   App for signing in, `releaseship` or your own, on the chosen repositories only.
-- [ ] The workflow passes the [checklist](requirements.md#checklist). Its file is also on the **default branch**, or GitHub
-  does not start it. A GitHub environment that it uses allows the branch of the trial.
+- [ ] The workflow passes the [checklist](requirements.md#checklist). GitHub has to know it: its file is on the
+  **default branch**, or it ran once on the trial branch, for example through a `push` trigger whose jobs are skipped. A GitHub environment that it uses allows the branch of the trial.
 - [ ] `.github/releaseship.json` ([fields](configuration.md)) is in the same repository, with `"dryRun": true` and a file
   for `blocked` versions.
 - [ ] You may write to that repository. Somebody who can use Argo CD is there.
