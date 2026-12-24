@@ -134,7 +134,10 @@ function run(root: Node, main: Selection[]) {
   }));
   const shape = (value: unknown, fields: Selection[] | null, path: (string | number)[]): unknown => {
     if (value === null || !fields) return value;
-    return Array.isArray(value) ? value.map((v, i) => shape(v, fields, [...path, i])) : pick(value as Node, fields, path);
+    return Array.isArray(value) ? value.map((v, i) => {
+      if (v instanceof NotFound) { errors.push({ type: 'NOT_FOUND', path: [...path, i], message: v.message }); return null; } // one that is gone does not spoil the others
+      return shape(v, fields, [...path, i]);
+    }) : pick(value as Node, fields, path);
   };
   const data = pick(root, main, []);
   return errors.length ? { data, errors } : { data };
@@ -193,7 +196,7 @@ function repositoryNode(repo: FakeRepo): Node {
   };
 }
 
-export interface Person { id: number; login: string; name: string | null; /** Repositories that GitHub does not show them. */ hidden: Set<string>; /** May read, and start nothing. */ readOnly?: true }
+export interface Person { id: number; login: string; name: string | null; /** Repositories that GitHub does not show them, and accounts whose installation it does not show. */ hidden: Set<string>; /** May read, and start nothing. */ readOnly?: true }
 
 // ---- the release workflow
 export interface FakeJob {
@@ -480,14 +483,28 @@ export class FakeGitHub {
     const person = mine?.person ?? this.people.mona!;
     const repoOf = (name: string) => (person.hidden.has(name) ? undefined : this.repos[name]);
     if (url.pathname === '/user') return Response.json({ id: person.id, login: person.login, name: person.name });
-    if (url.pathname === '/user/installations') return app ? Response.json({ total_count: this.installations.length, installations: this.installations }) : Response.json({ message: 'You must authenticate with an access token authorized to a GitHub App' }, { status: 403 });
+    const { page: number = '1', per_page: size = '30' } = Object.fromEntries(url.searchParams);
+    const page = <T>(all: T[]) => all.slice((Number(number) - 1) * Math.min(Number(size), 100), Number(number) * Math.min(Number(size), 100));
+    const installed = (this.installations as any[]).filter((i) => !person.hidden.has(i.account.login));
+    if (url.pathname === '/user/installations') return app ? Response.json({ total_count: installed.length, installations: page(installed) }) : Response.json({ message: 'You must authenticate with an access token authorized to a GitHub App' }, { status: 403 });
+    const [, installation] = /^\/user\/installations\/(\d+)\/repositories$/.exec(url.pathname) ?? [];
+    if (installation) {
+      const mine = installed.find((i) => String(i.id) === installation);
+      if (!mine || mine.suspended_at) return Response.json({ message: 'Not Found' }, { status: 404 });
+      const all = Object.keys(this.repos).filter((name) => name.split('/')[0] === mine.account.login && !person.hidden.has(name));
+      return Response.json({ total_count: all.length, repositories: page(all).map((name) => ({ id: 1, node_id: `R_${name}`, name: name.split('/')[1], full_name: name, private: true, description: 'must not be kept', owner: mine.account })) });
+    }
     if (url.pathname === '/graphql') {
       const repository = ({ owner, name, followRenames = true }: Record<string, any>) => {
         const repo = repoOf(followRenames && this.renamed[`${owner}/${name}`] || `${owner}/${name}`);
         if (!repo) throw new NotFound(`Could not resolve to a Repository with the name '${owner}/${name}'.`);
         return repositoryNode(repo);
       };
-      return Response.json(run({ __typename: 'Query', repository }, parse(body.query, body.variables)));
+      const nodes = ({ ids }: Record<string, any>) => {
+        if (ids.length > 100) throw new Error('GraphQL: at most 100');
+        return ids.map((id: string) => { const repo = repoOf(id.slice(2)); return repo ? repositoryNode(repo) : new NotFound(`Could not resolve to a node with the global id of '${id}'`); });
+      };
+      return Response.json(run({ __typename: 'Query', repository, nodes }, parse(body.query, body.variables)));
     }
     const [, asked = '', rest = ''] = /^\/repos\/([^/]+\/[^/]+)\/(.*)$/.exec(url.pathname) ?? [];
     if (this.renamed[asked] && init?.redirect === 'manual') return new Response(null, { status: 307, headers: { location: `https://api.github.com/repositories/1/${rest}` } });
