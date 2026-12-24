@@ -4,7 +4,7 @@ import { readdir, readFile } from 'node:fs/promises';
 import { createServer } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { expect, test as base, type Page, type PlaywrightWorkerArgs } from '@playwright/test';
-import { startPreview } from '../../scripts/preview.ts';
+import { startPreview, throughCloudflare } from '../../scripts/preview.ts';
 import { file, harborShop, kustomization } from '../fixtures/harbor-shop.ts';
 import { FILE, main, NOW, openShop, row, signIn, signInButton, type Shop } from './shop.ts';
 
@@ -45,6 +45,20 @@ test('cancel at GitHub: nothing changed, and the way to try again', async ({ pag
   expect(page.url()).toBe(shop.board);
   await signIn(page);
   await expect(title(page)).toHaveText('Harbor Shop');
+});
+
+test('a sign-in that GitHub refuses says why: a wrong client secret, or too many sign-ins', async ({ page, shop }) => {
+  shop.expected.push(/Failed to load resource/); // the browser reports the status of our function
+  for (const [answer, sentence] of [
+    [() => Response.json({ error: 'incorrect_client_credentials' }), 'GitHub does not accept the App of this page. Whoever runs the page has to check its client id and its client secret.'],
+    [() => new Response('', { status: 429 }), 'GitHub takes no more sign-ins for now. Try again in a few minutes.'],
+  ] as const) {
+    shop.github.instead = (what) => (what === 'POST /login/oauth/access_token' ? answer() : undefined);
+    await page.goto(shop.board);
+    await signInButton(page).click();
+    await page.getByRole('link', { name: 'mona' }).click();
+    await expect(main(page)).toContainText(sentence);
+  }
 });
 
 test('after 8 hours the old data stays with its age, and one click signs in again', async ({ page, shop }) => {
@@ -332,6 +346,15 @@ test('the preview answers like Cloudflare: not set up, set up, and the wrong ori
   }
   expect((await request.post(`${shop.origin}/api/token`, { headers: { 'Content-Type': 'application/json', Origin: shop.origin }, data: `{"x":"${'x'.repeat(5000)}"}` })).status()).toBe(413);
   expect(shop.github.seen).toEqual([]);
+});
+
+test('the preview answers like Cloudflare: the body of a 502 or 504 is lost, any other arrives', async () => {
+  const through = async (status: number) => {
+    const answer = throughCloudflare(Response.json({ error: 'app' }, { status }));
+    return [answer.status, answer.headers.get('content-type'), await answer.text()];
+  };
+  for (const status of [502, 504]) expect(await through(status)).toEqual([status, 'text/plain', `error code: ${status}`]);
+  for (const status of [200, 400, 403, 503]) expect(await through(status)).toEqual([status, 'application/json', '{"error":"app"}']);
 });
 
 test('a page that nobody set up says so', async ({ page }) => {
