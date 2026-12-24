@@ -143,7 +143,7 @@ test('return: what GitHub says instead of a code', async () => {
 test('return: the word of the function, and anything else is failed', async () => {
   const { tab } = world();
   for (const [answer, trouble] of [
-    [() => Response.json({ error: 'app' }, { status: 502 }), 'app'], [() => Response.json({ error: 'busy' }, { status: 502 }), 'busy'], [() => Response.json({ error: 'not-set-up' }, { status: 503 }), 'not-set-up'],
+    [() => Response.json({ error: 'app' }, { status: 503 }), 'app'], [() => Response.json({ error: 'busy' }, { status: 503 }), 'busy'], [() => Response.json({ error: 'not-set-up' }, { status: 503 }), 'not-set-up'],
     [() => Response.json({ error: 'constructor' }), 'failed'], [() => new Response('<html>'), 'failed'], [() => Response.json(null), 'failed'], [() => Response.json({ token: 'ghu_1' }), 'failed'],
     [() => { throw new TypeError('fetch failed'); }, 'failed'],
   ] as const) {

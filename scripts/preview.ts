@@ -8,6 +8,10 @@ import { fileURLToPath } from 'node:url';
 import { createExchange, type Settings } from '../server/exchange.ts';
 import { serveFolder } from './static.ts';
 
+/** Cloudflare puts its own text in place of the body of a 502 or 504, also when the function made it. */
+export const throughCloudflare = (answer: Response): Response =>
+  (answer.status === 502 || answer.status === 504 ? new Response(`error code: ${answer.status}`, { status: answer.status, headers: { 'Content-Type': 'text/plain' } }) : answer);
+
 export async function startPreview({ port, ...settings }: Settings & { port: number }): Promise<{ server: Server; origin: string }> {
   const files = await serveFolder(fileURLToPath(new URL('../dist/app/', import.meta.url)));
   const exchange = createExchange(settings);
@@ -22,7 +26,7 @@ export async function startPreview({ port, ...settings }: Settings & { port: num
   server.on('request', async (req, res) => {
     if (!req.url!.startsWith('/api/')) return files(req, res);
     try {
-      const answer = await exchange(requestOf(req));
+      const answer = throughCloudflare(await exchange(requestOf(req)));
       res.writeHead(answer.status, Object.fromEntries(answer.headers)).end(await answer.text());
     } catch { res.writeHead(400).end(); } // a method or a header that no request may have
   });

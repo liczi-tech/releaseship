@@ -54,3 +54,5 @@ Format: [Keep a Changelog](https://keepachangelog.com/).
   rollback twice. The second click of a double click could do the same, or allow or remove the next app. Neither counts now.
 - The address of a board refuses a branch name with signs that nobody sees, so `main` with one of them does not
   pass for `main`.
+- On Cloudflare a failed sign-in says why again. A wrong client secret and a busy GitHub only said "The sign-in did not
+  work".

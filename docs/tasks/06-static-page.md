@@ -53,7 +53,7 @@ no storage, no `node:`, no `console`, and it talks to two addresses at GitHub.
 | Request | Answer |
 | --- | --- |
 | `GET /api/app` | 200 `{ "clientId", "slug" }`, both public. 503 `not-set-up` when a setting is missing |
-| `POST /api/token` with `{ "code", "verifier" }` | 200 `{ "token", "seconds" }`, or 502 with one word |
+| `POST /api/token` with `{ "code", "verifier" }` | 200 `{ "token", "seconds" }`, or 503 with one word |
 | `POST /api/end` with `{ "token" }` | 200 `{ "ended": true or false }`: whether GitHub confirmed it |
 
 Checks for a `POST`, in this order. The first that fails answers, and nothing goes to GitHub:
@@ -80,6 +80,8 @@ not that it is the one of this sign-in.
   and never passes GitHub's on.
 - The words: `app` for `incorrect_client_credentials` or a 404, `busy` for 403 and 429, else `failed`. Never
   GitHub's text.
+- **Never status 502 or 504,** for any answer: Cloudflare replaces their body with `error code: 502`, and the page
+  would not know the word.
 
 **End:** `DELETE https://api.github.com/applications/{client_id}/token` with Basic `client_id:client_secret`. 204 is `true`.
 

@@ -77,7 +77,7 @@ test('a sign-in that GitHub refuses is one word of ours', async () => {
   const word = async (instead: () => Response) => {
     github.instead = instead;
     const { status, body } = await post('/api/token', { code: code(), verifier: VERIFIER });
-    assert.equal(status, 502);
+    assert.equal(status, 503);
     return body.error;
   };
   assert.equal(await word(() => Response.json({ error: 'incorrect_client_credentials' })), 'app');
@@ -93,8 +93,27 @@ test('a token without an end, or of another kind, is ended at once and not passe
     const { github, post, sent } = func();
     github.instead = (what) => (what.startsWith('POST') ? Response.json({ access_token: token, ...more }) : undefined);
     const { status, body } = await post('/api/token', { code: 'c', verifier: VERIFIER });
-    assert.deepEqual([status, body], [502, { error: 'failed' }], JSON.stringify([token, more]));
+    assert.deepEqual([status, body], [503, { error: 'failed' }], JSON.stringify([token, more]));
     assert.deepEqual([sent.length, sent[1]?.init.method, JSON.parse(String(sent[1]?.init.body))], [2, 'DELETE', { access_token: token }]);
+  }
+});
+
+test('no answer has status 502 or 504, whatever GitHub does: Cloudflare replaces the body of those', async () => {
+  const ways: Record<string, () => Response> = {
+    'a refusal': () => Response.json({ error: 'bad_verification_code' }),
+    'a wrong secret': () => Response.json({ error: 'incorrect_client_credentials' }),
+    'a token without an end': () => Response.json({ access_token: 'ghu_1' }),
+    'no answer': () => { throw new TypeError('fetch failed'); },
+    'not JSON': () => new Response('<html>'),
+    ...Object.fromEntries([403, 404, 429, 500, 502, 503, 504].map((status) => [status, () => new Response('', { status })])),
+  };
+  for (const [name, way] of Object.entries(ways)) {
+    const { github, post } = func();
+    github.instead = way;
+    for (const [path, body] of [['/api/token', { code: 'c', verifier: VERIFIER }], ['/api/end', { token: 'ghu_1' }]] as const) {
+      const { status } = await post(path, body);
+      assert.ok(status !== 502 && status !== 504, `${path}, ${name}: ${status}`);
+    }
   }
 });
 
@@ -201,7 +220,7 @@ test('attack: a secret in an error', async () => {
 test('every answer says no-store and lets nobody else read or frame it', async () => {
   const { ask, post } = func();
   const answers = [await ask('/api/app'), await ask('/api/nothing'), await ask('/api/token'), await post('/api/token', GOOD), await post('/api/token', '{'), await post('/api/end', { token: 'ghu_1' }), await post('/api/token', GOOD, { Origin: 'null' }), await func({}).ask('/api/app')];
-  assert.deepEqual(answers.map((a) => a.status), [200, 404, 405, 502, 400, 200, 403, 503]);
+  assert.deepEqual(answers.map((a) => a.status), [200, 404, 405, 503, 400, 200, 403, 503]);
   for (const { headers } of answers) {
     assert.deepEqual(['cache-control', 'x-content-type-options', 'cross-origin-resource-policy', 'content-security-policy', 'content-type'].map((h) => headers.get(h)), ['no-store', 'nosniff', 'same-origin', "default-src 'none'", 'application/json']);
   }
