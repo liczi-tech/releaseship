@@ -68,9 +68,9 @@ blocked:
 ```
 
 If the board cannot read the file, it says so instead of showing nothing as blocked. An entry that can block nothing is
-named with its place and its text: the version has 6 characters or capital letters, a field is missing, or the app is
-written another way than on the board. **Such an entry does not stop a release on the board.** The workflow reads the file
-itself and decides.
+named with its place and its text: a commit has 6 characters or capital letters, the app or the version is missing, or the
+app is written another way than on the board. Whether a tag such as `1.9` was meant so, the board cannot tell. **Such an
+entry does not stop a release on the board.** The workflow reads the file itself and decides.
 
 ## Apps
 

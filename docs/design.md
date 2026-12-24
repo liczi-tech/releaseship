@@ -113,7 +113,7 @@ versions in one repository, measured on a fake GitHub (`test/requests.test.ts`):
 | Looking at it, per visible tab | 8 a minute, about 500 an hour | the same, and 1 REST a minute for the runs of each workflow |
 | While a release runs, per tab | 2 to 3 REST every 10 seconds, about 1,000 an hour | the same; every 30 seconds with few left |
 
-**On the real GitHub,** 24 December 2026, a board of 13 apps and 278 versions: the first read took 54 requests and 19
+**On the real GitHub,** with a board of 13 apps and 278 versions (December 2026): the first read took 54 requests and 19
 seconds, and 220 and 40 before 09. GitHub accepted every query. So the page says that a large board can take half a minute.
 
 - **Several tabs** each read for themselves, and a hidden one reads nothing. Five visible ones are fine while nobody
@@ -248,7 +248,7 @@ went", because that is not a failure.
 ## Open questions
 
 - **Drift.** Git alone cannot tell that a cluster differs from it, so the live board never says "in sync" or "out of sync".
-- **A production version that is a release number** and not a commit. The board shows it, but cannot release it
+- **A version that is a release number** and not a commit. The board shows it, but cannot release it
   (task 10 in the [plan](plan.md)).
 - **What only the real GitHub can show:** the sign-in, the answer to a start, and a job that releases ([trial](trial.md)).
 
