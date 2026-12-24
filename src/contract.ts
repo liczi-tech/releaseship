@@ -99,7 +99,7 @@ export interface Gap {
   /** `access`: what the App or the person cannot reach. `limit`: the board reads less often. Their text is a whole sentence, and they have no app. */
   what: 'version' | 'newest' | 'history' | 'result' | 'changes' | 'migrations' | 'blocks' | 'runs' | 'access' | 'limit';
   text: string;
-  /** Of `runs` and `blocks`: the key in `targets` whose workflow or list it is. */
+  /** Of `runs`: the key in `targets` whose workflow it is. */
   target?: string;
   /** GitHub did not answer, so nobody knows whether there is something. */
   unread?: true;

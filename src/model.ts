@@ -10,7 +10,7 @@ export interface Facts {
   blocked: Record<string, string>;
   /** Missing: every kind of target can be started. */
   can?: Pick<Abilities, 'targets'>;
-  gaps?: Pick<Gap, 'app' | 'what' | 'target' | 'unread'>[];
+  gaps?: Pick<Gap, 'app' | 'what'>[];
   unread?: Snapshot['unread'];
 }
 export type Why = 'unknown' | 'never-ran' | 'blocked' | 'current' | 'not-tested' | 'unhealthy' | 'unconfirmed' | 'by-hand' | 'unread';
@@ -211,7 +211,6 @@ function verdict(config: BoardConfig, app: App, state: Facts, version: Version):
   }
   if (state.blocked[`${app.id}@${version}`]) return { action: null, why: 'blocked' };
   if (mode === 'redeploy') return { action: able && (here.wanted || here.sync === 'out') ? mode : null, why: 'current' };
-  if (state.gaps?.some((g) => g.what === 'blocks' && g.unread && g.target === app.target)) return { action: null, why: 'unread' }; // it may be blocked
   const gate = gateEnv(config, app);
   const there = gate && state.apps[app.id]?.[gate];
   if (gate && app.gate !== 'none') {
@@ -354,7 +353,6 @@ export function appStatus(config: BoardConfig, app: App, { unread, ...state }: F
     if (['not-shipped', 'failed'].includes(st.kind) || !here || (gateEnv(config, app) && (!there || wanted(there) === here.version))) return st;
     return { kind: 'unread', guess: st.kind === 'unconfirmed' && there?.unread ? 'ready' : st.kind, unread: unread[app.id]! };
   }
-  if (st.kind === 'unread') return { ...st, guess: 'ready', unread: 'failed' }; // the blocked versions
   const missing = st.waiting ? unreadTo(config, app, state, st.to!) : undefined;
   return !missing ? st : { ...st, ...(st.kind === 'ready' ? { kind: 'unread', guess: 'ready' } : {}), unread: missing };
 }

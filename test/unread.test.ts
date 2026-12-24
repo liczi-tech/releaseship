@@ -81,15 +81,6 @@ test('unread: a rollback is sent only when what it takes back was read, or could
   assert.deepEqual([back('loading'), back('failed'), back()], ['unread', undefined, undefined]);
 });
 
-test('unread: when GitHub did not give the blocked versions, nothing new goes out, and a rollback does', () => {
-  const gaps = [{ app: null, env: null, what: 'blocks' as const, text: '', target: 'cluster', unread: true as const }];
-  const s = shop({ gaps });
-  assert.deepEqual([action(s, V[0]), action(s, V[3]), status(s).kind, status(s).unread], [UNREAD, { action: 'rollback' }, 'unread', 'failed']);
-  assert.equal(action(shop({ gaps: [{ ...gaps[0]!, target: 'other' }] }), V[0]).action, 'deploy', 'those of another workflow do not matter');
-  const { unread: _, ...never } = gaps[0]!;
-  assert.equal(action(shop({ gaps: [never] }), V[0]).action, 'deploy', 'a board without such a file says so and goes on');
-});
-
 test('unread: the read after the click needs no changes, but all the facts', () => {
   const seen = shop();
   const fresh = (more: Partial<Snapshot>) => checkFresh(request(V[0]), seen, { ...shop(more), config: seen.config });

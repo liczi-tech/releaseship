@@ -828,6 +828,8 @@ test('asking: what never changes is not asked twice, and an answer without a cac
 test('asking: a sign-in that ends in the middle of a read is no gap', async () => {
   for (const part of [/Versions/, /Results/, /Blocked/, /History/, /Code/, /compare/, /Paths/]) {
     const w = harborShop();
+    const [far] = [w.shop.commit(), w.shop.commit()].reverse(); // a commit lies in between, so GitHub is asked to compare
+    w.infra.commit({ branch: 'trial', files: { 'k8s/test/kustomization.yaml': kustomization({ catalog: `sha-${far}`, checkout: `sha-${w.commits.two}` }) } });
     let over = false;
     // Without the history of the code everything else is asked too.
     w.github.instead = (what) => ((over ||= part.test(what)) ? new Response('', { status: 401 }) : /History/.test(what) ? new Response('', { status: 500 }) : undefined);
@@ -865,16 +867,19 @@ test('access: what the App cannot reach is said once, in a sentence that names a
 test('asking: a failed answer is not kept', async () => {
   const w = checkoutOnly();
   w.set('test', w.build());
+  w.build();
   w.set('test', w.build());
   const cache = new Map();
   for (const failing of [/Code/, /compare/, /Paths/]) {
     w.github.instead = (what) => (failing.test(what) || /History/.test(what) ? new Response('', { status: 500 }) : undefined);
     const s = await read(w, cache);
-    assert.deepEqual([s.releases.checkout![0]!.changes, s.releases.checkout![0]!.migration], [null, null], String(failing));
+    assert.deepEqual([s.releases.checkout![0]!.changes, s.releases.checkout![0]!.migration, s.releases.checkout![0]!.unread], [null, null, 'failed'], String(failing));
+    assert.deepEqual(s.unread, failing.test('Code') ? { checkout: 'failed' } : undefined, 'without their commits nobody knows the order of the versions');
     assert.match(gaps(s, 'changes').join(), /GitHub did not answer/, String(failing));
   }
   w.github.instead = () => undefined;
-  assert.equal((await read(w, cache)).releases.checkout![0]!.changes!.length, 1);
+  const [newest] = (await read(w, cache)).releases.checkout!;
+  assert.deepEqual([newest!.changes!.length, newest!.unread], [2, undefined]);
 });
 
 test('asking: one unreadable repository is a gap, nothing readable at all is a problem', async () => {
@@ -941,11 +946,12 @@ test('history: what the versions add is told from it, and a new version needs on
 test('history: a version that is not on the default branch is asked for and compared, and not looked for again', async () => {
   const w = checkoutOnly({ paths: undefined, migrations: undefined });
   const base = w.build();
-  const side = w.shop.commit({ branch: 'side', parents: [base], message: 'Hotfix' });
+  const first = w.shop.commit({ branch: 'side', parents: [base], message: 'Hotfix' });
+  const side = w.shop.commit({ branch: 'side', message: 'Hotfix of the hotfix' });
   w.build();
   for (const v of [base, side]) w.set('test', v);
   const cache = new Map();
-  assert.deepEqual([commitsOf(await read(w, cache)), asked(w)], [[[side], null], { History: 1, Code: 1, compare: 1 }]);
+  assert.deepEqual([commitsOf(await read(w, cache)), asked(w)], [[[side, first], null], { History: 1, Code: 1, compare: 1 }]);
   await read(w, cache);
   assert.deepEqual(asked(w), {});
   w.set('test', '1'.repeat(40)); // in no branch at all
@@ -1042,7 +1048,8 @@ test('history: a merge of more branches than were asked for is compared by GitHu
 
 test('history: a request that fails once is repeated, because without it every release is compared', async () => {
   const w = checkoutOnly({ paths: undefined, migrations: undefined });
-  for (const v of [w.build(), w.build(), w.build()]) w.set('test', v);
+  const all = Array.from({ length: 5 }, () => w.build());
+  for (const n of [0, 2, 4]) w.set('test', all[n]!);
   let failures = 1;
   w.github.instead = (what) => (/History/.test(what) && failures-- > 0 ? new Response('', { status: 502 }) : undefined);
   await read(w);
@@ -1054,12 +1061,13 @@ test('history: a request that fails once is repeated, because without it every r
 
 test('history: from an answer with a part missing nothing is taken, and it is asked for again', async () => {
   const w = checkoutOnly({ paths: undefined, migrations: undefined });
-  const all = [w.build(), w.build(), w.build()];
-  for (const v of all) w.set('test', v);
+  const all = Array.from({ length: 5 }, () => w.build());
+  for (const n of [0, 2, 4]) w.set('test', all[n]!);
   w.shop.page = 2;
   for (const spoil of [(nodes: any[]) => { nodes[0].parents = null; }, (nodes: any[]) => { nodes[0] = null; }, (nodes: any[]) => { nodes[0].parents.nodes = []; nodes[0].parents.totalCount = 0; }]) {
-    const cache = new Map();
-    w.github.instead = async (what, body) => {
+    let compares = true;
+    const spoiled = async (what: string, body: any): Promise<Response | undefined> => {
+      if (what.includes('compare') && !compares) return new Response('', { status: 500 });
       if (!what.endsWith('History') || !body.variables.cursor) return undefined;
       const { instead } = w.github;
       const whole = await answerOf(w.github, body);
@@ -1067,13 +1075,17 @@ test('history: from an answer with a part missing nothing is taken, and it is as
       spoil(whole.data.repository.object.history.nodes);
       return Response.json({ ...whole, errors: [{ type: 'SERVICE_UNAVAILABLE', path: ['repository', 'object', 'history', 'nodes', 0] }] });
     };
+    w.github.instead = spoiled;
     w.github.seen = [];
-    const expected = [[all[2]], [all[1]], null];
-    assert.deepEqual(commitsOf(await read(w, cache)), expected);
+    const expected = [[all[4], all[3]], [all[2], all[1]], null];
+    assert.deepEqual(commitsOf(await read(w)), expected);
     assert.equal(asked(w).compare, 1);
+    compares = false;
+    const cache = new Map();
+    assert.deepEqual(commitsOf(await read(w, cache)), [expected[0], null, null]);
+    asked(w);
     w.github.instead = () => undefined;
-    assert.deepEqual(commitsOf(await read(w, cache)), expected);
-    assert.equal(asked(w).History, 2, 'the second read has all of it');
+    assert.deepEqual([commitsOf(await read(w, cache)), asked(w)], [expected, { History: 1 }], 'the second read has all of it');
   }
 });
 
@@ -1085,7 +1097,7 @@ test('paths: without a merge the newest release tells for all, as far down as it
   const expected = [mine(8, 11), mine(5, 8), mine(2, 5), mine(0, 2), null];
   assert.deepEqual([commitsOf(await read(w)), asked(w)], [expected, { History: 1, Paths: 1 }]);
   w.shop.page = 5; // of the path: 10, 9, 8, 6, 5. So nobody knows yet whether 4 belongs to 5.
-  assert.deepEqual([commitsOf(await read(w)), asked(w)], [expected, { History: 3, Paths: 2 }]);
+  assert.deepEqual([commitsOf(await read(w)), asked(w)], [expected, { History: 3, Code: 1, Paths: 2 }]);
 });
 
 test('paths: a commit with a clock that is ahead is not lost behind a long release', async () => {
@@ -1095,7 +1107,7 @@ test('paths: a commit with a clock that is ahead is not lost behind a long relea
   const second = w.shop.commit({ message: 'Docs', at: '2026-12-03T00:00:00Z', files: { 'README.md': '' } });
   for (let i = 0; i < 101; i++) w.build();
   for (const v of [first, second, w.shop.branches.main!]) w.set('test', v);
-  assert.deepEqual([commitsOf(await read(w)), asked(w)], [[null, [ahead], null], { History: 2, Paths: 1 }]);
+  assert.deepEqual([commitsOf(await read(w)), asked(w)], [[null, [ahead], null], { History: 2, Code: 1, Paths: 1 }]);
 });
 
 test('paths: in a release of more than 100 commits a migration is not lost behind a clock that is behind', async () => {
@@ -1171,7 +1183,9 @@ test('gaps: the same gap begins with the same words for everybody, whatever the 
     for (const part of [/Versions/, /Results/, /Blocked/, /Code/, /compare/, /Paths/]) {
       const w = harborShop();
       w.github.instead = (what, body) => ((part.test(what) || what.endsWith('History')) && !(what.endsWith('Versions') && body.variables.ref === 'refs/heads/main') ? answer?.clone() : undefined);
-      const s = await read(w);
+      // GitHub can say already to the first requests that it answers no more. Then there is no board, and the reason is the problem.
+      const s = await read(w).catch((e) => { assert.ok(e instanceof Refused && e.problem.code === 'github-limit'); return null; });
+      if (!s) continue;
       check(s);
       for (const text of gaps(s, 'version', 'website')) reasons.add(text);
       for (const text of gaps(s, 'version', 'search')) reasons.add(text);
