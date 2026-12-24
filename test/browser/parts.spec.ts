@@ -222,7 +222,7 @@ test('attack: a click on everything that looks like a release while parts are mi
   await expect(page.getByRole('complementary', { name: /^To deploy/ })).toContainText('Database migration');
 });
 
-for (const [part, what] of [['Paths', '1 releaseCould not be read'], ['Versions', 'Not knownCould not be read'], ['History|compare|Code', 'could not be read']] as const) {
+for (const [part, what] of [['Paths', '1 releaseCould not be read'], ['Versions', 'Not knownCould not be read'], ['History|compare|Code', 'Not knownCould not be read']] as const) {
   test(`when ${part} fails, the rest of the board stays, the page says what is missing, and "Read again" brings it`, async ({ page, slow }) => {
     slow.shop.expected.push(/status of 502/);
     slow.shop.shop.page = 1; // the code does not come with one page
