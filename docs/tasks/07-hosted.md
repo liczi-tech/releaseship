@@ -5,7 +5,7 @@ takes [the security test](#the-security-test).
 
 | | Delivers |
 | --- | --- |
-| P1 | the page finds your boards, and is ready for text and files from strangers |
+| P1 | the page is ready for text and files from strangers. It finds your boards since [11](11-find-boards.md) |
 | P2 | the way in for a new customer |
 
 There is nothing to build for hosting: since 06 the board is a static page with one small function, the same for
@@ -25,29 +25,9 @@ Liczi Tech runs this page, and it shows what Liczi Tech can do. A wrong release 
 - `src/live/`, `src/github/`, `server/exchange.ts`, `test/fake-github.ts`
 - `docs/requirements.md`, `docs/trial.md`: what a customer has to do, and what went wrong in the trial
 
-## P1 Finding boards
+## P1 Boards from strangers
 
-Without `?board=`, after the sign-in, `src/live/boards.ts` asks:
-
-1. `GET /user/installations?per_page=100`
-2. for each installation that is not suspended, `GET /user/installations/{id}/repositories?per_page=100`, all pages
-   up to 1,000 repositories
-3. GraphQL `nodes(ids: …)`, 50 repositories per request, two requests at a time:
-   `object(expression: "HEAD:.github/releaseship.json") { ... on Blob { text byteSize isTruncated } }`
-
-100 repositories of one organization cost 4 requests. Keep the list in memory, with a "Look again" button. Above
-1,000 repositories say so, and let people open a board by its address. A deleted or hidden repository is a `null`
-node and an error, next to good ones.
-
-| Situation | The page shows |
-| --- | --- |
-| exactly one board | that board |
-| several | a list, grouped by account |
-| no installation | what the App may do, "Install on GitHub" (`https://github.com/apps/<slug>/installations/new`), and who can: an owner, and usually also the admin of a repository |
-| waiting for an owner | the same page. We cannot tell, so it says: "Already asked? GitHub has sent the owner an email. Look again when it is approved" |
-| installed, no file | the repositories, each with "Set up" (P2) |
-| the file has errors | the errors, and a link to the file |
-| an account is missing | the hint about single sign-on from 06 |
+Finding the boards after the sign-in was built earlier, as [task 11](11-find-boards.md).
 
 A board opened by its address also needs the App: a public repository with a file but without an installation is
 `no-board`. A board is only what somebody installed on purpose. If the board changes, the list of picked releases is
@@ -117,8 +97,6 @@ asks that with one request per read.
 
 - `npm run check` passes with the network switched off, and `npm test` lists every line of both tables above by name.
 - `git diff <merge of 05> --stat -- server functions public/_headers` is empty.
-- A list of 100 repositories costs the fake at most 4 requests. Opening a board after that does not read the list
-  again.
 - P2: a person who never saw the project gets from the sign-in to step 1 with a repository of their own, without
   help. The owner watches and writes down where they stopped.
 
