@@ -95,6 +95,8 @@ const ROWS: Record<string, (s: Snapshot) => void> = {
   'refused-long': (s) => { s.runs = [run({ status: 'refused', refusal: [LONG], items: [item({ state: 'not-started' })] })]; },
   'plan-broken': (s) => { s.runs = [run({ status: 'refused', refusal: ['BROKEN: TypeError in plan, line 877 of release-prod.py. Nothing was released. The log says more'], items: [item({ state: 'not-started' })] })]; },
   'app-broken': (s) => { s.runs = [run({ status: 'unknown', items: [item({ state: 'unknown', url: 'https://github.com/harbor-shop/infra/actions/runs/1/job/7', notes: [`BROKEN: KeyError in release, line 912 of release-prod.py. Look at Argo CD: it may be released. The log says more ${'x'.repeat(200)}`] }), item({ app: 'catalog', from: 'catalog-2', to: 'catalog-3', state: 'failed', notes: ['catalog FAILED: the pods do not start'] })] })]; },
+  // GitHub took the start, and has not shown its run for a minute.
+  'run-missing': (s) => { s.runs = [run({ status: 'unknown', missing: true, items: [item({ state: 'unknown' })] })]; },
   old: (s) => { s.readAt = before(12); },
   trial: (s) => { s.dryRun = true; },
   'trial-done': (s) => { s.dryRun = true; s.runs = [run({ status: 'done', dryRun: true, items: [item({ state: 'not-started' })] })]; },

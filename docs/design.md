@@ -133,6 +133,10 @@ until a later read shows the run or its deployment. A read that shows neither co
 younger than the start, because GitHub may show a run late. A person can end the hold earlier, or roll back at once,
 by confirming that both starts may run. The hold lives in the page, so a reload forgets it.
 
+GitHub can also take a start, name its run, and then not show that run. For a minute the page says that it runs. After
+that it says that nobody knows, keeps asking, and holds the apps in the same way, until the run shows up or a person
+allows another try.
+
 Deploying starts a workflow that writes one version into one file, the app's production Kustomization.
 Argo CD syncs that app. The mode follows from the order of releases, as in
 [Octopus Deploy](https://octopus.com/docs/deployments/patterns/rollbacks): newer is a deployment, older a

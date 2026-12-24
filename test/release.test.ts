@@ -383,7 +383,7 @@ test('check 10, busy: somebody runs the failed jobs again, and those jobs cannot
 });
 
 test('check 10, busy: the jobs of a run count, whatever its name says', async (t) => {
-  for (const [title, steps] of [['Release by hubert@harbor.example', 2], ['Release Checkout@1234567', 2], ['Release Checkout@1234567', 0], ['Release catalog@1234567, che', 2], ['Release catalog@1234567 and checkout', 2]] as const) await t.test(`${title}, after ${steps} steps`, async (t) => {
+  for (const title of ['Release by hubert@harbor.example', 'Release Checkout@1234567', 'Release catalog@1234567, che', 'Release catalog@1234567 and checkout', 'Release catalog@1234567, Checkout@1234567']) for (const steps of [0, 1, 2]) await t.test(`${title}, after ${steps} steps`, async (t) => {
     const w = await ready(t);
     w.github.dispatch(INFRA, 'promote.yml', { ref: 'main', inputs: { app: 'checkout' } }, w.github.people.hubert!);
     w.github.runs[0]!.title = title;
@@ -658,6 +658,7 @@ test('a run that was just started can answer 404: the page keeps what it knows, 
     assert.deepEqual(w.runs(), [['running', 'checkout waiting']]);
     await w.pass(10_000);
     assert.deepEqual(w.runs(), [['unknown', 'checkout unknown']]);
+    assert.equal(w.source.getSnapshot()!.runs[0]!.missing, true, 'so the page holds its apps');
     hidden = false;
     w.github.step(3);
     assert.equal((await problemOf(w.release(w.deploy()))).code, 'busy', 'the read before a start asks for it again');

@@ -383,9 +383,11 @@ export interface LostStart {
   /** The ids of the runs and deployments from before the first of them. */
   known: Set<string>;
   at: number;
+  /** GitHub took it, and then never showed its run. */
+  accepted?: true;
 }
 /** Whether a run came after the start and has its app. Where a run names its versions, the source knows whether this page started it. */
-export const isRunFor = ({ app, to, known }: Pick<LostStart, 'app' | 'to' | 'known'>, run: Run) => !known.has(run.id) && run.items.some((i) => i.app === app && (i.to === null || (i.to === to && run.startedBy === 'board')));
+export const isRunFor = ({ app, to, known }: Pick<LostStart, 'app' | 'to' | 'known'>, run: Run) => !known.has(run.id) && !run.missing && run.items.some((i) => i.app === app && (i.to === null || (i.to === to && run.startedBy === 'board')));
 /** What a read says about a start without an answer. `held`: it settles nothing, so the app must not be sent again by itself. */
 export function fateOf({ readAt, runs, deployments, gaps }: Pick<Snapshot, 'readAt' | 'runs' | 'deployments' | 'gaps'>, start: LostStart): 'held' | 'ran' | 'none' {
   // A run that ended may be gone from the list, but its deployment is in Git. One start can show up as both.

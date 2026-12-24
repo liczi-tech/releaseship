@@ -117,6 +117,7 @@ test('runs, the state of a run: every line of the table', async () => {
     ['no jobs at all', {}, [], [], ['unknown', 'checkout unknown', 'catalog unknown']],
     ['the jobs cannot be read', {}, null, [], ['unknown', 'checkout unknown', 'catalog unknown']],
     ['it ended, and its last job does not say so yet', {}, [planned, job('checkout'), job('catalog', { status: 'in_progress', conclusion: null })], [], ['running', 'checkout done', 'catalog running']],
+    ['an app was cancelled before a step in a second try, and nobody knows what the first one did', { run_attempt: 2 }, [planned, job('checkout', { conclusion: 'cancelled', steps: [] }), job('catalog')], [], ['unknown', 'checkout unknown', 'catalog done']],
     ['plan refused a second try, and nobody knows what the first one did', { run_attempt: 2 }, [refusedPlan, skipped], [], ['unknown', 'checkout unknown', 'catalog unknown']],
   ] as [string, object, any[] | null, Deployment[], string[]][]) {
     const found = await one({ ...title, ...more }, jobs, deployments);
@@ -163,6 +164,43 @@ test('runs: what a job says is read once, also while the rest of the run goes on
   assert.deepEqual((await w.show())[0]!.items.map((i) => i.notes), [['checkout is UNKNOWN: x'], undefined]);
 });
 
+test('runs: what a job says and could not be read is asked for again, for ten minutes after the end', async () => {
+  const w = gitHub([{ run: run(), jobs: [planned, job('checkout', { conclusion: 'failure', check_run_url: 'x/7008' })], notes: [{ annotation_level: 'failure', message: 'BROKEN: x' }] }]);
+  const failure = [deployed('checkout', 'failed')];
+  const asked = () => w.asked.splice(0).filter((x) => x.endsWith('/annotations')).length;
+  w.instead = (path) => (path.endsWith('/annotations') ? new Response('', { status: 502 }) : undefined);
+  assert.equal((await w.show(failure))[0]!.items[0]!.state, 'failed');
+  w.instead = () => undefined;
+  asked();
+  assert.equal((await w.show(failure))[0]!.items[0]!.state, 'unknown');
+  assert.equal(asked(), 1);
+  await w.show(failure);
+  assert.equal(asked(), 0);
+  // What never can be read is not asked for without end.
+  const never = gitHub([{ run: run(), jobs: [planned, job('checkout', { conclusion: 'failure', check_run_url: 'x/7008' })], notes: new Response('', { status: 403 }) }]);
+  await never.show();
+  never.now += 3_600_000;
+  never.asked.length = 0;
+  await never.show();
+  assert.deepEqual(never.asked, ['actions/workflows/promote.yml/runs']);
+});
+
+test('runs: one that was seen and then deleted is unknown after a minute of 404, and one good answer starts that minute again', async () => {
+  const active = { run: run({ status: 'in_progress', conclusion: null }), jobs: [planned] };
+  const w = gitHub([active]);
+  await w.show();
+  const at = async (all: typeof w.all, more: number) => { w.all = all; w.now += more; const [r] = await w.show(); return [r!.status, r!.missing ?? false]; };
+  assert.deepEqual(await at([], 3_600_000), ['running', false]);
+  assert.deepEqual(await at([], 60_000), ['running', false]);
+  // Its number is found, but its jobs are not: it is there.
+  w.instead = (path) => (path.endsWith('.yml/runs') ? Response.json({ workflow_runs: [] }) : path.endsWith('/jobs') ? new Response('', { status: 500 }) : undefined);
+  assert.deepEqual(await at([active], 0), ['running', false]);
+  w.instead = () => undefined;
+  assert.deepEqual(await at([], 60_000), ['running', false]);
+  assert.deepEqual(await at([], 60_001), ['unknown', true]);
+  assert.deepEqual(await at([active], 0), ['running', false]);
+});
+
 test('attack: the address of a check run leads elsewhere, and only its number is used', async () => {
   for (const [check_run_url, expected] of [['https://evil.example/repos/evil/x/check-runs/5011', ['check-runs/5011/annotations']], ['https://api.github.com/repos/evil/x/check-runs/5011?x=/../../user', []], ['', []]] as const) {
     const w = gitHub([{ run: run(), jobs: [{ ...refusedPlan, check_run_url }] }]);
@@ -178,7 +216,7 @@ test('runs, started elsewhere: the apps come from the name of the run', async ()
   assert.deepEqual(await items('Release checkout, catalog: the previous prod version (roll back)'), ['elsewhere', false, ['checkout', null, null, null], ['catalog', null, null, null]], 'apps without a version');
   assert.deepEqual(await items(`Show checkout@${TWO}`), ['elsewhere', true, ['checkout', null, TWO, null]]);
   assert.deepEqual(await items(`Release catalog@${TWO}`, [planned, job('catalog'), job('checkout')]), ['elsewhere', false, ['catalog', null, TWO, null], ['checkout', null, null, null]], 'a job says more than the name');
-  assert.deepEqual(await items(`Release <img src=x onerror=1> checkout@${TWO}, evil@${ONE}, __proto__@${ONE}`), ['elsewhere', false, ['checkout', null, TWO, null]], 'markup and unknown apps');
+  assert.deepEqual(await items(`Release <img src=x onerror=1> checkout@${TWO}, evil@${ONE}, __proto__@${ONE}`, [planned, job('checkout')]), ['elsewhere', false, ['checkout', null, TWO, null]], 'markup and unknown apps');
   assert.deepEqual(await items(`Release checkout@${TWO}, checkout@${ONE}`), ['elsewhere', false, ['checkout', null, TWO, null]]);
   // Without a list in the name, the jobs say which apps, but not which versions.
   assert.deepEqual(await items('Release to production', [planned, job('checkout'), job('evil'), skipped]), ['elsewhere', false, ['checkout', null, null, null]]);
@@ -188,7 +226,8 @@ test('runs, started elsewhere: the apps come from the name of the run', async ()
     const [refused] = await gitHub([{ run: run({ display_title: title }), jobs: [refusedPlan, skipped], notes: [{ annotation_level: 'failure', message: 'Refused: x' }] }]).show();
     assert.deepEqual([refused!.status, refused!.items, refused!.refusal], ['refused', [], ['Refused: x']]);
   }
-  assert.deepEqual(await items(`Release other@${ONE}`), ['elsewhere', false], 'nobody knows before the plan is done');
+  // A name that is cut, or has an app nobody knows, may hide one of ours until the jobs of the apps are there.
+  for (const name of [`Release other@${ONE}`, `Release catalog@${TWO}, che`, `Release catalog@${TWO} and checkout`, `Release catalog@${TWO}, Checkout@${TWO}`]) for (const jobs of [[], [planned]]) assert.deepEqual(await items(name, jobs), ['elsewhere', false], name);
   assert.equal(await items(`Release other@${ONE}`, [planned, job('other')]), undefined, 'only apps of somebody else');
   assert.deepEqual(listIn('_checkout@1, a.checkout@2 checkout@3!'), { whole: false, apps: [{ app: 'a.checkout', to: '2' }, { app: 'checkout', to: '3' }] });
 });

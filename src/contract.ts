@@ -72,6 +72,8 @@ export interface Run {
   /** `target`: a key in `targets`. Missing: the source does not say (demo). */
   id: string; target?: string; url: string | null; startedBy: 'board' | 'elsewhere'; at: string; inOrder: boolean; dryRun: boolean;
   status: 'running' | 'done' | 'failed' | 'refused' | 'unknown';
+  /** GitHub has not shown it for more than a minute, so nobody knows whether it began or ended. */
+  missing?: true;
   /** Why the workflow refused, in its own words. Empty: the reason is only in GitHub, so link to `url`. */
   refusal: string[];
   /** Empty while nobody knows which apps it has. */

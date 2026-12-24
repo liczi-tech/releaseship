@@ -15,7 +15,9 @@ interface Known {
   id: string; target: string; repo: string; title: string; at: string; updated: string; status: string; attempt: number; actor: number | null;
   /** The newest job of each name. Null: nobody looked. */
   jobs: Job[] | null;
-  /** GitHub has not shown it for a minute. It is still asked for. */
+  /** Since when GitHub says that there is no such run. */
+  missing?: number;
+  /** That for more than a minute. It is still asked for. */
   gone?: true;
 }
 /** A start of this tab. */
@@ -37,9 +39,11 @@ const progress = (run: Known) => (run.jobs ?? []).filter((j) => isDone(j) && j.n
 export function createRuns({ github, person, now }: { github: GitHub; /** Who is signed in. */ person: number; now: () => number }) {
   const known = new Map<string, Known>();
   /** GitHub can say that a run ended before it says so of its last job. */
-  const isOver = (run: Known) => run.status === 'completed' && run.jobs !== null && (run.jobs.every(isDone) || !(Date.parse(run.updated) > now() - JUST_ENDED));
+  const isOver = (run: Known) => run.status === 'completed' && run.jobs !== null && (run.jobs.every(isDone) || !justEnded(run));
   /** What the workflow said about a job that failed, by the number of the job. */
   const said = new Map<number, string[]>();
+  const unheard = (jobs: Job[]) => jobs.filter((j) => ['failure', 'timed_out'].includes(j.conclusion ?? '') && !said.has(j.id));
+  const justEnded = (run: Known) => Date.parse(run.updated) > now() - JUST_ENDED;
   const starts: Start[] = [];
 
   const path = (repo: string, ...rest: string[]) => ['repos', ...repo.split('/'), ...rest];
@@ -55,24 +59,26 @@ export function createRuns({ github, person, now }: { github: GitHub; /** Who is
       id, target, repo, title: String(told.display_title ?? ''), at: String(told.created_at), updated: String(told.updated_at), status: String(told.status),
       attempt: Number(told.run_attempt ?? 1), actor: told.actor?.id ?? null, jobs: null,
     };
-    if (old && isOver(old) && old.attempt >= run.attempt) return;
-    if (run.status === 'completed' && !old?.jobs && !(Date.parse(run.updated) > now() - JUST_ENDED)) { known.set(id, run); return; }
+    if (old) { delete old.missing; delete old.gone; } // here it is
+    if (old && isOver(old) && old.attempt >= run.attempt && !(unheard(old.jobs!).length && justEnded(run))) return;
+    if (run.status === 'completed' && !old?.jobs && !justEnded(run)) { known.set(id, run); return; }
     const found = await orNull((async () => {
       const { jobs } = await github.rest('GET', path(repo, 'actions', 'runs', id, 'jobs'), { per_page: '100' });
       return [...Map.groupBy(jobs as Job[], (j) => j.name).values()].map((same) => same.reduce((a, b) => (b.id > a.id ? b : a)));
     })());
     if (found) {
       run.jobs = found;
-      await Promise.all(found.filter((j) => ['failure', 'timed_out'].includes(j.conclusion ?? '') && !said.get(j.id)?.length).map(async (j) => { said.set(j.id, await orNull(reasons(repo, j)) ?? []); }));
+      await Promise.all(unheard(found).map(async (j) => { const texts = await orNull(reasons(repo, j)); if (texts) said.set(j.id, texts); }));
     } else if (old?.jobs && old.attempt === run.attempt) return; // the next read tries again
     const latest = known.get(id); // another read may have been faster
     if (!latest || !isOver(latest) || latest.attempt < run.attempt) known.set(id, run);
   }
-  /** Why a job failed, in the words of the workflow. The address in the answer is not used, only its number. */
-  async function reasons(repo: string, job: Job): Promise<string[]> {
+  /** Why a job failed, in the words of the workflow. Null: GitHub has no word about it yet. The address in the answer is not used, only its number. */
+  async function reasons(repo: string, job: Job): Promise<string[] | null> {
     const number = /\/(\d+)$/.exec(job.check_run_url)?.[1];
     if (!number) return [];
     const notes: { annotation_level: string; message: string }[] = await github.rest('GET', path(repo, 'check-runs', number, 'annotations'), { per_page: '100' });
+    if (notes.length === 0) return null; // each failure has at least its exit code
     return [...new Set(notes.filter((n) => n.annotation_level === 'failure' && !/^Process completed with exit code/.test(n.message)).map((n) => n.message))].slice(0, 10);
   }
   /** One run by its number, for those that no list has any more, or not yet. */
@@ -82,8 +88,10 @@ export function createRuns({ github, person, now }: { github: GitHub; /** Who is
     } catch (e) {
       if (!(e instanceof Refused)) return;
       if (e.problem.code === 'signed-out') throw e;
-      // GitHub can need a moment to show a run. One that it never showed must not hold its apps for good, but one bad answer ends no run.
-      if (run.attempt === 0 && e.problem.code === 'github-refused' && now() > Date.parse(run.at) + APPEARS) run.gone = true;
+      if (e.problem.code !== 'github-refused') return;
+      // GitHub can need a moment to show a run, and one bad answer ends none. A run can also be deleted once it has ended.
+      run.missing ??= now();
+      if (now() > run.missing + APPEARS) run.gone = true;
     }
   }
   const active = () => [...known.values()].filter((r) => !isOver(r) && (r.status !== 'completed' || r.jobs !== null));
@@ -105,12 +113,14 @@ export function createRuns({ github, person, now }: { github: GitHub; /** Who is
     const start = starts.find((s) => s.id === run.id);
     const isApp = (id: AppId) => config.apps.some((a) => a.id === id);
     const { whole, apps } = listIn(run.title);
-    const listed = apps.filter((e, i, all) => isApp(e.app) && all.findIndex((x) => x.app === e.app) === i);
     const jobs = run.jobs ?? [];
+    // The name can be cut, or say something else. Until the apps have jobs, such a name may hide one of them.
+    const settled = run.status === 'completed' || jobs.some((j) => j.name !== 'plan');
+    const listed = settled || (whole && apps.every((e) => isApp(e.app))) ? apps.filter((e, i, all) => isApp(e.app) && all.findIndex((x) => x.app === e.app) === i) : [];
     const plan = jobs.find((j) => j.name === 'plan');
-    // The name can be cut, or say something else. An app with a job is in the run.
+    // An app with a job is in the run.
     for (const { name } of jobs) if (name !== 'plan' && isApp(name) && !listed.some((e) => e.app === name)) listed.push({ app: name, to: null });
-    if (!start && listed.length === 0 && whole && apps.every((e) => e.to !== null) && (run.status === 'completed' || plan?.status === 'completed')) return null;
+    if (!start && listed.length === 0 && whole && apps.every((e) => e.to !== null) && settled) return null;
     const page = `https://github.com/${run.repo}/actions/runs/${run.id}`;
     const items: Pick<RunItem, 'app' | 'from' | 'to' | 'mode'>[] = start?.items
       ?? listed.map(({ app, to }) => ({ app, from: null, to: to && (fullVersion(releases[app], to) ?? to.replace(/^sha-(?=[0-9a-f]{40}$)/, '')), mode: null }));
@@ -131,7 +141,7 @@ export function createRuns({ github, person, now }: { github: GitHub; /** Who is
       if (['queued', 'waiting', 'pending'].includes(job.status)) return 'waiting';
       if (job.status === 'in_progress') return 'running';
       if (job.status !== 'completed') return 'unknown';
-      if (neverRan(job)) return 'not-started';
+      if (neverRan(job)) return run.attempt > 1 ? 'unknown' : 'not-started'; // an earlier try may have written
       if (said.get(job.id)?.some((text) => text.startsWith('BROKEN: '))) return 'unknown'; // the script stopped, maybe after it had written
       const failed = reported(app, to) === 'failed';
       if (job.conclusion === 'success') return failed ? 'unknown' : 'done'; // two sources disagree
@@ -147,6 +157,7 @@ export function createRuns({ github, person, now }: { github: GitHub; /** Who is
     return {
       id: run.id, target: run.target, startedBy: start ? 'board' : 'elsewhere', at: run.at, inOrder: start?.inOrder ?? false, dryRun,
       status: !ended ? 'running' : refused ? 'refused' : all('done') || (dryRun && plan?.conclusion === 'success' && all('not-started')) ? 'done' : told.some((i) => i.state === 'failed') ? 'failed' : 'unknown',
+      ...(run.gone ? { missing: true as const } : {}),
       // Without a reason the board links to the job, where a person can read it.
       url: refused && refusal.length === 0 ? `${page}/job/${plan!.id}` : page,
       refusal, items: told,
@@ -193,7 +204,7 @@ export function createRuns({ github, person, now }: { github: GitHub; /** Who is
       starts.push(start);
       if (start.id === null || known.has(start.id)) return;
       const at = new Date(now()).toISOString();
-      known.set(start.id, { id: start.id, target: start.target, repo, title: '', at, updated: at, status: 'queued', attempt: 0, actor: person, jobs: [] });
+      known.set(start.id, { id: start.id, target: start.target, repo, title: '', at, updated: at, status: 'queued', attempt: 0, actor: person, jobs: [], missing: now() });
     },
   };
 }

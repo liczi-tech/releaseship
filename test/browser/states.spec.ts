@@ -535,6 +535,74 @@ test.describe('approving on a live source', () => {
     await expect(approve(page)).toHaveCount(0);
   });
 
+  test('a start that GitHub took, but whose run it never shows: held like one without an answer', async ({ page }) => {
+    await dashboard(page, 'live');
+    await pick(page, 'Checkout').check();
+    await page.evaluate(() => { window.script.answers = [{ runId: 'run-1' }]; });
+    await approve(page).click();
+    await show(page, 'run-missing');
+    const note = heldNote(page, 'GitHub took the start of Checkout 2.8.1, but shows no run of it, so it may have started.');
+    await expect(note).toBeVisible();
+    await expect(pick(page, 'Checkout')).toHaveCount(0);
+    await show(page, 'run-missing');
+    await show(page, 'running'); // there it is
+    await expect(note).toHaveCount(0);
+    await expect(pick(page, 'Checkout')).toHaveCount(0);
+    await show(page, 'refused');
+    await expect.poll(() => order(page)).toEqual(['checkout']); // and it ended without a start
+    expect(await asked(page)).toHaveLength(1);
+  });
+
+  test('a start whose run never shows can be tried again only when the person allows it', async ({ page }) => {
+    await dashboard(page, 'live');
+    await pick(page, 'Checkout').check();
+    await page.evaluate(() => { window.script.answers = [{ runId: 'run-1' }]; });
+    await approve(page).click();
+    await show(page, 'run-missing');
+    await allow(page, 'Checkout').click();
+    await show(page, 'run-missing'); // the next read does not hold it again
+    await pick(page, 'Checkout').check();
+    await approve(page).click();
+    await expect.poll(async () => (await asked(page)).length).toBe(2);
+  });
+
+  test('what somebody else released meanwhile does not come back into the list when they take it back', async ({ page }) => {
+    await dashboard(page, 'live');
+    await pick(page, 'Checkout').check();
+    await show(page, 'syncing'); // production gets 2.8.1
+    await expect.poll(() => order(page)).toEqual([]);
+    await show(page, 'live'); // and goes back to 2.6.0
+    await pick(page, 'Catalog').check();
+    await expect.poll(() => order(page)).toEqual(['catalog']);
+    // What only cannot be read for a moment stays chosen.
+    await pick(page, 'Checkout').check();
+    await show(page, 'no-place');
+    await expect.poll(() => order(page)).toEqual(['catalog']);
+    await show(page, 'live');
+    await expect.poll(() => order(page)).toEqual(['catalog', 'checkout']);
+  });
+
+  test('two workflows, and the board is gone for a moment: the page can still approve and roll back', async ({ page }) => {
+    await dashboard(page, 'live');
+    await pick(page, 'Search').check();
+    await pick(page, 'Checkout').check();
+    await approve(page).click();
+    await expect.poll(async () => (await asked(page)).length).toBe(1);
+    await page.evaluate(() => {
+      window.script.show('nothing');
+      window.script.problem({ code: 'no-board', text: 'There is no board.' });
+      window.script.answers = [{ refuse: { code: 'no-board', text: 'There is no board. Nothing was started.' } }];
+      window.script.answer({ refuse: { code: 'no-board', text: 'There is no board. Nothing was started.' } });
+    });
+    await expect.poll(async () => (await asked(page)).length).toBe(2);
+    await page.evaluate(() => { window.script.problem(null); window.script.show('live'); });
+    await expect(approve(page)).toBeEnabled();
+    await page.evaluate(() => { window.script.answers = [{ runId: 'run-8' }]; location.hash = '#/apps/checkout'; });
+    await page.getByRole('button', { name: 'Roll back Checkout to 2.5.0' }).click();
+    await page.getByRole('dialog').getByRole('button', { name: 'Roll back to 2.5.0' }).click();
+    await expect.poll(async () => (await asked(page)).length).toBe(3);
+  });
+
   test('of two apps the held one stays behind, until the person allows another try', async ({ page }) => {
     await dashboard(page, 'live');
     await lose(page, 'Checkout');
