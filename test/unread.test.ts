@@ -45,8 +45,10 @@ test('unread: what the first part already proves is not called loading', () => {
   const loading = { unread: { checkout: 'loading' as const }, releases: { checkout: [release(V[0], 'loading')] }, deployments: [] };
   const at = (test: Place | undefined, prod: Place | undefined) => status(shop({ ...loading, apps: { checkout: { ...(test ? { test } : {}), ...(prod ? { prod } : {}) } } }));
   assert.equal(at(place(V[0]), place(V[0])).kind, 'same');
+  assert.deepEqual([at(place(V[0]), place(V[0], { health: 'unknown', unread: 'loading' })).kind, at(place(V[0], { health: 'unknown', unread: 'loading' }), place(V[0])).kind], ['unread', 'same'], 'it may have failed on production');
   assert.equal(at(place(V[0]), { version: null, wanted: V[0], health: 'unknown', at: null }).kind, 'failed');
   assert.deepEqual([at(undefined, place(V[0])).kind, at(place(V[0]), undefined).kind], ['unknown', 'unknown'], 'the version cannot be read');
+  assert.equal(at(undefined, place(V[0], { health: 'unknown', unread: 'loading' })).kind, 'unread');
   assert.equal(status(shop(loading, service('checkout', { target: undefined, versions: { test: service('x').versions.test! } }))).kind, 'not-shipped');
   // Production alone: an older read can bring a newer version, so "up to date" would be a guess.
   const alone = service('checkout', { gate: 'none', versions: { prod: service('x').versions.prod! } });

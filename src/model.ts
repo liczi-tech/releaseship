@@ -349,8 +349,8 @@ export function appStatus(config: BoardConfig, app: App, { unread, ...state }: F
   const st = statusOf(config, app, state);
   const [here, there] = [lastEnv(config), gateEnv(config, app)].map((env) => (env ? state.apps[app.id]?.[env] : undefined));
   if (unread?.[app.id]) {
-    // The versions of now are enough for these, whatever is read later.
-    if (['not-shipped', 'failed'].includes(st.kind) || !here || (gateEnv(config, app) && (!there || wanted(there) === here.version))) return st;
+    // The versions of now are enough for these, whatever is read later. One that may have failed is not up to date.
+    if (['not-shipped', 'failed'].includes(st.kind) || !here || (!here.unread && gateEnv(config, app) && (!there || wanted(there) === here.version))) return st;
     return { kind: 'unread', guess: st.kind === 'unconfirmed' && there?.unread ? 'ready' : st.kind, unread: unread[app.id]! };
   }
   const missing = st.waiting ? unreadTo(config, app, state, st.to!) : undefined;

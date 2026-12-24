@@ -327,6 +327,7 @@ export async function openBoard({ config, github, now, dryRun, cache, early }: O
       for (const spot of mine) if (!settled(spot)) spot.unread = 'loading';
     }
     return async () => {
+      attribute(); // as it was before the first check, which would look for more
       await Promise.all([moreResults(tip), ...chunks(files.filter((f) => f.next && f.nodes.length < EDITS), FILES).map((group) => readFiles(group, tip, true))]);
       attribute();
       await moreResults(tip); // what the older changes need
