@@ -14,11 +14,19 @@ import { world } from './random-shop.ts';
 interface World { github: FakeGitHub; config: BoardConfig }
 const NOW = Date.parse('2026-12-23T10:00:00Z');
 const can = (s: Snapshot): Snapshot => ({ ...s, can: { ...s.can, targets: ['pin'] } });
+/** With more than ten version files a board asks for a few edits first. These apps make it large, and nobody looks at them. */
+const large = ({ github, config }: World): World => ({ github, config: { ...config, apps: [...config.apps, ...Array.from({ length: 5 }, (_, i) => service(`filler${i}`))] } });
+const seen = (s: Snapshot): Snapshot => {
+  const without = <T>(of: Record<string, T>) => Object.fromEntries(Object.entries(of).filter(([id]) => !id.startsWith('filler')));
+  const { unread, ...rest } = s;
+  const left = without(unread ?? {});
+  return { ...rest, apps: without(s.apps), releases: without(s.releases), gaps: s.gaps.filter((g) => !g.app?.startsWith('filler')), ...(Object.keys(left).length ? { unread: left } : {}) };
+};
 /** Opens a board and keeps what it showed first. */
 async function open({ github, config }: World, cache: Cache = new Map()) {
   let first: Snapshot | undefined;
-  const reading = await openBoard({ config, github: createGitHub({ token: 't', fetch: github.fetch }), now: NOW, dryRun: false, cache, early: (s) => { assert.equal(first, undefined, 'once'); first = can(s); } });
-  return { first: first!, reading, now: () => can(reading.snapshot()), rows: (n: number, ...apps: string[]) => new Map((apps.length ? apps : config.apps.map((a) => a.id)).map((id) => [id, n])) };
+  const reading = await openBoard({ config, github: createGitHub({ token: 't', fetch: github.fetch }), now: NOW, dryRun: false, cache, early: (s) => { assert.equal(first, undefined, 'once'); first = seen(can(s)); } });
+  return { first: first!, reading, now: () => seen(can(reading.snapshot())), rows: (n: number, ...apps: string[]) => new Map((apps.length ? apps : config.apps.map((a) => a.id)).map((id) => [id, n])) };
 }
 const status = ({ config }: World, s: Snapshot, n = 0) => appStatus(config, config.apps[n]!, s);
 const kinds = (github: FakeGitHub) => { const found: Record<string, number> = {}; for (const what of github.seen.splice(0)) { const kind = what.includes('compare') ? 'compare' : what.split(' ').at(-1)!; found[kind] = (found[kind] ?? 0) + 1; } return found; };
@@ -35,7 +43,7 @@ test('parts: first what runs now, with its health and since when, from little', 
   const w = busy();
   const queries: string[] = [];
   w.github.instead = (what, body) => { if (body?.query) queries.push(`${what.split(' ').at(-1)} ${body.query}`); return undefined; };
-  const { first } = await open(w);
+  const { first } = await open(large(w));
   const [next, now] = [w.all.at(-1)!, w.all.at(-2)!];
   const at = (oid: string) => w.infra.commits.get(oid)!.at;
   const last = w.infra.log(w.infra.branches.main!, file('prod', 'checkout'))[0]!;
@@ -75,7 +83,7 @@ test('parts: every part is asked at the same commit, also when the branch moves 
   let moves = 0;
   // Before each answer somebody deploys.
   w.github.instead = (what) => { if (/Versions|Results/.test(what)) { moves++; w.result(w.set(moves % 2 ? 'prod' : 'test', newer), moves % 2 ? 'prod' : 'test', 'FAILURE'); } return undefined; };
-  const { first, now: read } = await open(w);
+  const { first, now: read } = await open(large(w));
   assert.ok(moves > 3);
   // The first two were asked at once and can see two commits. Then the results are asked for again.
   const [seen, facts] = [first.apps.checkout!, read().apps.checkout!];
@@ -88,11 +96,11 @@ test('parts: a health or a time that later parts could change is loading, not un
   // Three edits of the file that leave the version alone, and a result far behind the newest hundred commits.
   const w = busy(3);
   for (let i = 0; i < 3; i++) w.infra.commit({ files: { [file('prod', 'checkout')]: kustomization({ checkout: `sha-${w.all[1]}`, sidecar: `${i}` }) } });
-  const same = await open(w);
+  const same = await open(large(w));
   assert.deepEqual([same.first.apps.checkout!.prod, same.now().apps.checkout!.prod!.health], [{ version: w.all[1], health: 'unknown', at: null, unread: 'loading' }, 'healthy']);
   assert.ok(same.now().apps.checkout!.prod!.at);
   for (let i = 0; i < 110; i++) w.infra.commit();
-  const far = await open(w);
+  const far = await open(large(w));
   assert.deepEqual([far.first.apps.checkout!.test!.unread, far.now().apps.checkout!.test!.health, far.now().apps.checkout!.test!.unread], ['loading', 'healthy', undefined]);
 });
 
@@ -104,6 +112,16 @@ test('parts: a result on a merged commit is shown only after the board looked wh
   w.github.instead = (what) => (what.endsWith('Files') ? new Response('', { status: 502 }) : undefined);
   const { first } = await open(w);
   assert.deepEqual([first.apps.checkout!.prod!.health, first.apps.checkout!.prod!.unread], ['unknown', 'loading']);
+});
+
+test('parts: a commit of the same second can still have another result, so the page of the results has to go below it', async () => {
+  const w = busy(3);
+  const at = '2026-12-22T00:00:00Z';
+  const next = w.build();
+  w.result(w.set('test', next, { at }), 'test', 'SUCCESS');
+  for (let i = 0; i < 99; i++) w.infra.commit({ at });
+  const { first, now } = await open(w);
+  assert.deepEqual([first.apps.checkout!.test!.unread, now().apps.checkout!.test!.health], ['loading', 'healthy']);
 });
 
 test('parts: the gate reads on until it can answer, when the result is older than the first part', async () => {
@@ -125,7 +143,7 @@ test('parts: when the older edits or the older results do not come, what is know
   const w = busy();
   let asked = 0;
   w.github.instead = (what) => (what.endsWith('Versions') && ++asked > 1 ? new Response('', { status: 502 }) : undefined);
-  const { first, now, reading, rows } = await open(w);
+  const { first, now, reading, rows } = await open(large(w));
   await reading.changes(rows(9));
   const s = now();
   assert.deepEqual([s.unread, s.apps], [{ checkout: 'failed' }, first.apps]);

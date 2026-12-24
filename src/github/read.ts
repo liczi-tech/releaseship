@@ -12,8 +12,9 @@ const FILES = 10; // in one request
 const EDITS = 30; // commits read per file
 const NEWEST = 3; // of them in the first part, which has to be quick
 const FILES_QUICK = 30; // in one request of the first part
+const FILES_OLDER = 20; // in one request for the older changes, so that both parts together are not more requests than one
 const COMMITS = 100; // in one request, by name
-const PATHS = 12; // in one request
+const PATHS_OLDER = 20; // in one request for releases that somebody opened. What a release waits for keeps to FILES, which GitHub answers in time
 const PAGES = 5; // of 100 commits, for the results of a branch
 const CODE_PAGES = 10; // of 100 commits, for the history of the code
 
@@ -29,7 +30,7 @@ interface FileCommit { oid: Oid; committedDate: string; author: Author | null; m
 interface FileHistory { nodes: FileCommit[]; pageInfo: { hasNextPage: boolean; endCursor: string } }
 /** One version file, the apps in it, and what was read of its history. */
 interface VersionHistory { file: string; users: Spot[]; nodes: FileCommit[]; /** Where it goes on. */ next: string | null }
-interface BranchCommit { oid: Oid; parents: { nodes: { oid: Oid }[] }; status: { contexts: { context: string; state: string; createdAt: string }[] } | null }
+interface BranchCommit { oid: Oid; committedDate: string; parents: { nodes: { oid: Oid }[] }; status: { contexts: { context: string; state: string; createdAt: string }[] } | null }
 type Result = 'healthy' | 'failed' | 'syncing' | 'unknown';
 /** A commit that gave an app another version in one environment. */
 interface VersionChange { /** null: the file cannot be read there. */ version: string | null; from: string | null; oid: Oid; at: string; by: string | null; /** The oldest commit read, so it may have been so before. */ edge: boolean }
@@ -209,13 +210,15 @@ export async function openBoard({ config, github, now, dryRun, cache, early }: O
     /** The version of now is known, and nothing older. */
     const cut = (some: Spot[], text: string) => { for (const s of some) { s.cut = true; gap(s.app, s.env, 'history', text, undefined, { unread: true }); } };
 
+    /** Few files come whole with one request, so they are not asked for twice. */
+    const quick = early !== undefined && files.length > FILES;
     /** The first request finds the tip of the branch, the others start there too: no file may be ahead of the results. `older`: it goes on with files that were read. */
     async function readFiles(group: VersionHistory[], tip: Oid | null, older = false): Promise<Oid | null> {
       const here = tip ? group.flatMap(({ users }) => users) : mine; // without a tip nothing on this branch can be read
       const fail = older ? cut : lost;
       const answer = await orRefused(query(`query Versions($owner: String!, $name: String!, ${tip ? '$tip: GitObjectID!' : '$ref: String!'}) {
         repository(owner: $owner, name: $name) { ${tip ? 'object(oid: $tip)' : 'ref(qualifiedName: $ref) { target'} { ... on Commit { oid
-          ${group.map(({ file, users, nodes, next }, i) => `f${i}: history(first: ${older || !early ? EDITS - nodes.length : NEWEST}, ${next ? `after: ${JSON.stringify(next)}, ` : ''}path: ${JSON.stringify(file)}) { pageInfo { hasNextPage endCursor } nodes {
+          ${group.map(({ file, users, nodes, next }, i) => `f${i}: history(first: ${older || !quick ? EDITS - nodes.length : NEWEST}, ${next ? `after: ${JSON.stringify(next)}, ` : ''}path: ${JSON.stringify(file)}) { pageInfo { hasNextPage endCursor } nodes {
             oid committedDate ${PERSON} ${users.some((u) => u.env === production) ? 'messageBody' : ''}
             file(path: ${JSON.stringify(file)}) { object { ... on Blob { text isTruncated } } } } }`).join('\n')}
         } } ${tip ? '' : '}'} } }`, { ...inRepo(repo), ...(tip ? { tip } : { ref: `refs/heads/${branch}` }) }));
@@ -262,7 +265,7 @@ export async function openBoard({ config, github, now, dryRun, cache, early }: O
     async function askResults(tip: Oid | null): Promise<{ oid: Oid; history: { nodes: BranchCommit[]; pageInfo: { hasNextPage: boolean; endCursor: string } } } | null> {
       const answer = await orRefused(query(`query Results($owner: String!, $name: String!, ${tip ? '$tip: GitObjectID!' : '$ref: String!'}, $cursor: String) {
         repository(owner: $owner, name: $name) { ${tip ? 'object(oid: $tip)' : 'ref(qualifiedName: $ref) { target'} { ... on Commit { oid history(first: 100, after: $cursor) { pageInfo { hasNextPage endCursor }
-          nodes { oid parents(first: 10) { nodes { oid } } status { contexts { context state createdAt } } } } } } ${tip ? '' : '}'} } }`, { ...inRepo(repo), cursor, ...(tip ? { tip } : { ref: `refs/heads/${branch}` }) }));
+          nodes { oid committedDate parents(first: 10) { nodes { oid } } status { contexts { context state createdAt } } } } } } ${tip ? '' : '}'} } }`, { ...inRepo(repo), cursor, ...(tip ? { tip } : { ref: `refs/heads/${branch}` }) }));
       const commit = answer instanceof Refused || answer.errors.length ? undefined : tip ? answer.data.repository?.object : answer.data.repository?.ref?.target;
       if (commit?.history) return commit;
       problem = answer instanceof Refused ? answer.problem.text : 'GitHub gave only a part of them.';
@@ -314,21 +317,21 @@ export async function openBoard({ config, github, now, dryRun, cache, early }: O
       }
       return undefined;
     }
-    /** Whether nothing that is read later can change the result of now, or since when it is there. */
-    const settled = ({ changes: [now], results }: Spot) => now !== undefined && !now.edge && read.has(now.oid) && (results.get(now.oid)?.state ?? 'unknown') !== 'unknown';
+    /** Whether nothing that is read later can change the result of now, or since when it is there. A commit of the same second can still come, and have another result. */
+    const settled = ({ changes: [now], results }: Spot) => now !== undefined && !now.edge && read.has(now.oid) && (!cursor || commits.at(-1)!.committedDate < now.at) && (results.get(now.oid)?.state ?? 'unknown') !== 'unknown';
 
     // Both at once. They nearly always see the same commit, and if not, the results are asked for again at the one of the files.
-    const [tip, newest] = await Promise.all([readFiles(files.slice(0, early ? FILES_QUICK : FILES), null), askResults(null)]);
+    const [tip, newest] = await Promise.all([readFiles(files.slice(0, quick ? FILES_QUICK : FILES), null), askResults(null)]);
     if (!tip) return async () => {};
-    const [first] = await Promise.all([newest && newest.oid !== tip ? askResults(tip) : newest, ...chunks(files.slice(early ? FILES_QUICK : FILES), early ? FILES_QUICK : FILES).map((group) => readFiles(group, tip))]);
+    const [first] = await Promise.all([newest && newest.oid !== tip ? askResults(tip) : newest, ...chunks(files.slice(quick ? FILES_QUICK : FILES), quick ? FILES_QUICK : FILES).map((group) => readFiles(group, tip))]);
     if (first) take(first);
     if (early) {
-      await verify((spot) => (spot.env === production ? spot.changes : spot.changes.slice(0, 1))); // how a run ended is told from the deployments
+      await verify((spot) => (!quick || spot.env === production ? spot.changes : spot.changes.slice(0, 1))); // how a run ended is told from the deployments
       for (const spot of mine) if (!settled(spot)) spot.unread = 'loading';
     }
     return async () => {
       attribute(); // as it was before the first check, which would look for more
-      await Promise.all([moreResults(tip), ...chunks(files.filter((f) => f.next && f.nodes.length < EDITS), FILES).map((group) => readFiles(group, tip, true))]);
+      await Promise.all([moreResults(tip), ...chunks(files.filter((f) => f.next && f.nodes.length < EDITS), FILES_OLDER).map((group) => readFiles(group, tip, true))]);
       attribute();
       await moreResults(tip); // what the older changes need
       await verify((spot) => spot.changes);
@@ -498,7 +501,7 @@ export async function openBoard({ config, github, now, dryRun, cache, early }: O
       await Promise.all(some.map(async (d) => {
         d.ranges = await Promise.all(d.order.slice(0, d.read).map((version, i) => { const older = d.order[i + 1]; return older && codeOf(d.app, version) && codeOf(d.app, older) ? orRefused(rangeOf(d.app.repo, older, version)) : null; }));
       }));
-      await readPaths(repo, some);
+      await readPaths(repo, some, some.every((d) => d.draft.read > 0) ? PATHS_OLDER : FILES);
       for (const { draft, read, ranges, touches } of some) if (read > draft.read) Object.assign(draft, { read, ranges, touches });
       tell?.();
     });
@@ -519,9 +522,9 @@ export async function openBoard({ config, github, now, dryRun, cache, early }: O
     return [...new Set([...draft.app.paths ?? [], ...draft.app.migrations ?? []])].flatMap((path) => lists.map((some) => ({ draft, path, some })));
   };
   const touchKey = (version: string, path: string) => JSON.stringify([version, path]);
-  async function readPaths(repo: string, some: Draft[]) {
+  async function readPaths(repo: string, some: Draft[], size: number) {
     for (let open = some.flatMap(stretchesOf); open.length > 0;) {
-      const histories = await each('Paths', repo, open.map(({ path, some }) => ({ start: some[0]!.version, path })), PATHS, ({ start, path }) => `object(oid: ${JSON.stringify(start)}) { ... on Commit { history(first: 100, path: ${JSON.stringify(path.replace(/\/+$/, ''))}) { pageInfo { hasNextPage } nodes { oid committedDate } } } }`, (commit): Touches => {
+      const histories = await each('Paths', repo, open.map(({ path, some }) => ({ start: some[0]!.version, path })), size, ({ start, path }) => `object(oid: ${JSON.stringify(start)}) { ... on Commit { history(first: 100, path: ${JSON.stringify(path.replace(/\/+$/, ''))}) { pageInfo { hasNextPage } nodes { oid committedDate } } } }`, (commit): Touches => {
         const { nodes, pageInfo } = commit.history;
         return { oids: new Set(nodes.map((n: { oid: Oid }) => n.oid)), oldest: nodes.at(-1)?.committedDate ?? '', complete: !pageInfo.hasNextPage };
       });
