@@ -524,10 +524,11 @@ test('asking: what never changes is not asked twice, and an answer without a cac
 });
 
 test('asking: a sign-in that ends in the middle of a read is no gap', async () => {
-  for (const part of [/Versions/, /Results/, /Blocked/, /Code/, /compare/, /Paths/]) {
+  for (const part of [/Versions/, /Results/, /Blocked/, /History/, /Code/, /compare/, /Paths/]) {
     const w = harborShop();
     let over = false;
-    w.github.instead = (what) => ((over ||= part.test(what)) ? new Response('', { status: 401 }) : undefined);
+    // Without the history of the code everything else is asked too.
+    w.github.instead = (what) => ((over ||= part.test(what)) ? new Response('', { status: 401 }) : /History/.test(what) ? new Response('', { status: 500 }) : undefined);
     await assert.rejects(read(w), (e) => e instanceof Refused && e.problem.code === 'signed-out', String(part));
   }
 });
@@ -559,7 +560,7 @@ test('asking: a failed answer is not kept', async () => {
   w.set('test', w.build());
   const cache = new Map();
   for (const failing of [/Code/, /compare/, /Paths/]) {
-    w.github.instead = (what) => (failing.test(what) ? new Response('', { status: 500 }) : undefined);
+    w.github.instead = (what) => (failing.test(what) || /History/.test(what) ? new Response('', { status: 500 }) : undefined);
     const s = await read(w, cache);
     assert.deepEqual([s.releases.checkout![0]!.changes, s.releases.checkout![0]!.migration], [null, null], String(failing));
     assert.match(gaps(s, 'changes').join(), /GitHub did not answer/, String(failing));
@@ -605,6 +606,188 @@ test('asking: a part of the versions that GitHub could not give is a gap', async
   assert.deepEqual([Object.keys(older.apps.checkout!), older.deployments], [['test'], []]);
 });
 
+// ---- the history of the code, and what it cannot prove
+/** How often each kind of question was asked since the last time. */
+const asked = (w: { github: FakeGitHub }) => {
+  const kinds: Record<string, number> = {};
+  for (const what of w.github.seen.splice(0)) { const kind = what.includes('compare') ? 'compare' : what.split(' ').at(-1)!; if (!/Versions|Results|Blocked/.test(kind)) kinds[kind] = (kinds[kind] ?? 0) + 1; }
+  return kinds;
+};
+const commitsOf = (s: Snapshot) => s.releases.checkout!.map((r) => r.changes?.map((c) => c.commit) ?? null);
+
+test('history: what the versions add is told from it, and a new version needs only its newest part', async () => {
+  const w = checkoutOnly({ paths: undefined });
+  const [a, b, c, d] = [w.build(), w.build('Long '.repeat(20).trim()), w.build(), w.build()];
+  for (const v of [a, c]) w.set('test', v);
+  const cache = new Map();
+  const s = await read(w, cache);
+  assert.deepEqual([commitsOf(s), asked(w)], [[[c, b], null], { History: 1, Paths: 1 }]);
+  assert.equal(s.releases.checkout![0]!.changes![1]!.title, 'Long '.repeat(20).trim(), 'GitHub cuts its own headline');
+  w.set('test', d);
+  assert.deepEqual([commitsOf(await read(w, cache)), asked(w)], [[[d], [c, b], null], { Paths: 1 }], 'it was already read');
+  const e = w.build();
+  w.set('test', e);
+  assert.deepEqual([commitsOf(await read(w, cache)), asked(w)], [[[e], [d], [c, b], null], { History: 1, Paths: 1 }]);
+});
+
+test('history: a version that is not on the default branch is asked for and compared, and not looked for again', async () => {
+  const w = checkoutOnly({ paths: undefined, migrations: undefined });
+  const base = w.build();
+  const side = w.shop.commit({ branch: 'side', parents: [base], message: 'Hotfix' });
+  w.build();
+  for (const v of [base, side]) w.set('test', v);
+  const cache = new Map();
+  assert.deepEqual([commitsOf(await read(w, cache)), asked(w)], [[[side], null], { History: 1, Code: 1, compare: 1 }]);
+  await read(w, cache);
+  assert.deepEqual(asked(w), {});
+  w.set('test', '1'.repeat(40)); // in no branch at all
+  await read(w, cache);
+  assert.deepEqual(asked(w), { History: 1, Code: 1 });
+  await read(w, cache);
+  assert.deepEqual(asked(w), { Code: 1 });
+});
+
+test('history: at most 10 requests, and what is older is compared by GitHub', async () => {
+  const w = checkoutOnly({ paths: undefined, migrations: undefined });
+  w.shop.page = 2;
+  const all = Array.from({ length: 30 }, () => w.build());
+  for (const n of [2, 5, 20, 29]) w.set('test', all[n]!);
+  const between = (older: number, newer: number) => all.slice(older + 1, newer + 1).reverse();
+  assert.deepEqual([commitsOf(await read(w)), asked(w)], [[between(20, 29), between(5, 20), between(2, 5), null], { History: 10, Code: 1, compare: 2 }]);
+});
+
+test('history: a branch that began before what was read is not cut off', async () => {
+  const w = checkoutOnly({ paths: undefined, migrations: undefined });
+  const base = w.build();
+  const side = w.shop.commit({ branch: 'side', parents: [base], message: 'Old work' });
+  const [older, next] = [w.build(), w.build()];
+  const newer = w.shop.commit({ message: 'Merge', parents: [next, side] });
+  for (const v of [older, next, newer]) w.set('test', v);
+  w.shop.page = 3; // the three versions, and not the branch
+  assert.deepEqual([commitsOf(await read(w)), asked(w)], [[[newer, side], [next], null], { History: 1, compare: 1 }]);
+});
+
+test('history: a commit that the older version already has is not added, also when a wrong clock hides that', async () => {
+  const w = checkoutOnly({ paths: undefined, migrations: undefined });
+  const at = (hour: number) => `2026-12-02T${hour}:00:00Z`;
+  const shared = w.shop.commit({ message: 'Shared', at: at(13) });
+  w.shop.commit({ message: 'A clock that is wrong', at: '2026-10-01T00:00:00Z' }); // built on the one above
+  const older = w.shop.commit({ message: 'Older', at: at(15) });
+  const side = w.shop.commit({ branch: 'side', parents: [shared], message: 'Side', at: at(14) });
+  const newer = w.shop.commit({ message: 'Merge', parents: [older, side], at: at(16) });
+  for (const v of [older, newer]) w.set('test', v);
+  w.shop.page = 5; // everything but the wrong one, which alone shows that the older version has the shared one
+  assert.deepEqual(w.shop.log(newer).map((c) => c.message), ['Merge', 'Older', 'Side', 'Shared', 'Start', 'A clock that is wrong']);
+  assert.deepEqual([commitsOf(await read(w)), asked(w)], [[[newer, side], null], { History: 1, Sizes: 1, compare: 1 }]);
+  w.github.instead = (what) => (/Sizes/.test(what) ? new Response('', { status: 500 }) : undefined);
+  assert.deepEqual(commitsOf(await read(w)), [[newer, side], null], 'without the count nothing is proven');
+});
+
+test('history: GitHub counts once for releases that follow each other, and one from a branch in between does not spoil it', async () => {
+  const w = checkoutOnly({ paths: undefined, migrations: undefined });
+  for (let i = 0; i < 9; i++) w.build();
+  const base = w.build();
+  const a = w.build();
+  const side = w.shop.commit({ branch: 'side', parents: [base], message: 'Hotfix' });
+  const b = w.shop.commit({ message: 'Merge', parents: [a, side] });
+  const topic = w.shop.commit({ branch: 'topic', parents: [a], message: 'Topic' });
+  const c = w.shop.commit({ message: 'Merge', parents: [b, topic] });
+  for (const v of [a, side, b, c]) w.set('test', v);
+  w.shop.page = 7;
+  assert.deepEqual([commitsOf(await read(w)), asked(w)], [[[c, topic], [b, a], null, null], { History: 1, Sizes: 1 }]);
+});
+
+test('history: two beginnings that were joined, and a version from before that', async () => {
+  const w = checkoutOnly({ paths: undefined, migrations: undefined });
+  const a = w.build();
+  const other = w.shop.commit({ branch: 'import', parents: [], message: 'Another beginning' });
+  const more = w.shop.commit({ branch: 'import', message: 'More of it' });
+  const joined = w.shop.commit({ message: 'Join', parents: [a, more] });
+  for (const v of [a, more, joined]) w.set('test', v);
+  const s = await read(w);
+  assert.deepEqual([list(s), commitsOf(s), asked(w)], [[joined, more, a], [[joined, a, w.shop.commits.get(a)!.parents[0]], null, null], { History: 1 }]);
+  assert.match(gaps(s, 'changes').join(), new RegExp(`${more.slice(0, 7)}: not built on the release before`));
+});
+
+test('history: a merge of more branches than were asked for is compared by GitHub', async () => {
+  const w = checkoutOnly({ paths: undefined, migrations: undefined });
+  const base = w.build();
+  const sides = Array.from({ length: 11 }, (_, i) => w.shop.commit({ branch: `side${i}`, parents: [base], message: `Side ${i}` }));
+  const merge = w.shop.commit({ message: 'Merge', parents: [base, ...sides] });
+  const next = w.build();
+  for (const v of [base, next]) w.set('test', v);
+  assert.deepEqual([commitsOf(await read(w)), asked(w)], [[[next, merge, ...sides.reverse()], null], { History: 1, compare: 1 }]);
+});
+
+test('history: from an answer with a part missing nothing is taken, and it is asked for again', async () => {
+  const w = checkoutOnly({ paths: undefined, migrations: undefined });
+  const all = [w.build(), w.build(), w.build()];
+  for (const v of all) w.set('test', v);
+  w.shop.page = 2;
+  for (const spoil of [(nodes: any[]) => { nodes[0].parents = null; }, (nodes: any[]) => { nodes[0] = null; }, (nodes: any[]) => { nodes[0].parents.nodes = []; nodes[0].parents.totalCount = 0; }]) {
+    const cache = new Map();
+    w.github.instead = async (what, body) => {
+      if (!what.endsWith('History') || !body.variables.cursor) return undefined;
+      const { instead } = w.github;
+      const whole = await answerOf(w.github, body);
+      w.github.instead = instead;
+      spoil(whole.data.repository.object.history.nodes);
+      return Response.json({ ...whole, errors: [{ type: 'SERVICE_UNAVAILABLE', path: ['repository', 'object', 'history', 'nodes', 0] }] });
+    };
+    w.github.seen = [];
+    const expected = [[all[2]], [all[1]], null];
+    assert.deepEqual(commitsOf(await read(w, cache)), expected);
+    assert.equal(asked(w).compare, 1);
+    w.github.instead = () => undefined;
+    assert.deepEqual(commitsOf(await read(w, cache)), expected);
+    assert.equal(asked(w).History, 2, 'the second read has all of it');
+  }
+});
+
+test('paths: without a merge the newest release tells for all, as far down as its history goes', async () => {
+  const w = checkoutOnly({ migrations: undefined, paths: ['services/checkout'] });
+  const all = Array.from({ length: 12 }, (_, i) => w.build('Work', i % 4 === 3 ? 'README.md' : 'services/checkout/a.ts'));
+  for (const n of [0, 2, 5, 8, 11]) w.set('test', all[n]!);
+  const mine = (older: number, newer: number) => all.slice(older + 1, newer + 1).filter((oid) => all.indexOf(oid) % 4 !== 3).reverse();
+  const expected = [mine(8, 11), mine(5, 8), mine(2, 5), mine(0, 2), null];
+  assert.deepEqual([commitsOf(await read(w)), asked(w)], [expected, { History: 1, Paths: 1 }]);
+  w.shop.page = 5; // of the path: 10, 9, 8, 6, 5. So nobody knows yet whether 4 belongs to 5.
+  assert.deepEqual([commitsOf(await read(w)), asked(w)], [expected, { History: 3, Paths: 2 }]);
+});
+
+test('paths: a commit with a clock that is ahead is not lost behind a long release', async () => {
+  const w = checkoutOnly({ migrations: undefined, paths: ['services/checkout'] });
+  const first = w.build();
+  const ahead = w.shop.commit({ message: 'A clock that is ahead', at: '2027-01-01T00:00:00Z', files: { 'services/checkout/b.ts': '' } });
+  const second = w.shop.commit({ message: 'Docs', at: '2026-12-03T00:00:00Z', files: { 'README.md': '' } });
+  for (let i = 0; i < 101; i++) w.build();
+  for (const v of [first, second, w.shop.branches.main!]) w.set('test', v);
+  assert.deepEqual([commitsOf(await read(w)), asked(w)], [[null, [ahead], null], { History: 2, Paths: 1 }]);
+});
+
+test('paths: a merged commit that a wrong clock hides behind older ones is not lost', async () => {
+  const w = checkoutOnly({ migrations: undefined, paths: ['services/checkout'] });
+  const older = w.build();
+  const mine = w.shop.commit({ branch: 'side', parents: [older], message: 'Mine', files: { 'services/checkout/b.ts': '' } });
+  w.shop.commit({ branch: 'side', message: 'A clock that is behind', at: '2026-10-01T00:00:00Z' });
+  const main = w.shop.commit({ message: 'Work', at: '2026-12-04T00:00:00Z', files: { 'services/checkout/a.ts': 'x' } });
+  const merge = w.shop.commit({ message: 'Merge', parents: [main, w.shop.branches.side!], files: { 'services/checkout/b.ts': '' } });
+  const newest = w.build();
+  for (const v of [older, merge, newest]) w.set('test', v);
+  w.shop.page = 5; // from the newest: everything but the hidden one
+  assert.deepEqual(commitsOf(await read(w)), [[newest], [merge, main, mine], null]);
+});
+
+test('paths: two apps on the same versions ask for a shared path once', async () => {
+  const w = checkoutOnly();
+  const config = board([service('checkout'), service('catalog', { versions: versions('checkout') })]);
+  for (const v of [w.build(), w.build()]) w.set('test', v);
+  let query = '';
+  w.github.instead = (what, body) => { if (what.endsWith('Paths')) query += body.query; return undefined; };
+  await read({ github: w.github, config });
+  assert.equal(query.match(/path: "libs"/g)?.length, 1);
+});
+
 // ---- the words of a gap
 test('gaps: the same gap begins with the same words for everybody, whatever the reason is', async () => {
   const first = {
@@ -619,7 +802,7 @@ test('gaps: the same gap begins with the same words for everybody, whatever the 
   for (const answer of [undefined, new Response('', { status: 401 }), new Response('', { status: 403 }), new Response('', { status: 429, headers: { 'retry-after': '60' } }), new Response('', { status: 500 })]) {
     for (const part of [/Versions/, /Results/, /Blocked/, /Code/, /compare/, /Paths/]) {
       const w = harborShop();
-      w.github.instead = (what, body) => (part.test(what) && !(what.endsWith('Versions') && body.variables.ref === 'refs/heads/main') ? answer?.clone() : undefined);
+      w.github.instead = (what, body) => ((part.test(what) || what.endsWith('History')) && !(what.endsWith('Versions') && body.variables.ref === 'refs/heads/main') ? answer?.clone() : undefined);
       const s = await read(w);
       check(s);
       for (const text of gaps(s, 'version', 'website')) reasons.add(text);
