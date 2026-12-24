@@ -161,6 +161,9 @@ test('a start without an answer: a read settles it only when it shows the run, o
   assert.equal(fate(late, { runs: [run('new', [], 'refused')] }), 'none', 'it started nothing');
   assert.equal(fate(late, { runs: [run('old', ['checkout'])] }), 'none', 'it was there before the start');
   assert.equal(fate(soon, { runs: [run('new', ['checkout'])] }), 'ran');
+  const at281 = (to: string): Run => { const r = run('new', ['checkout'], 'done'); return { ...r, items: r.items.map((i) => ({ ...i, to })) }; };
+  assert.equal(fate(soon, { runs: [at281('2.8.1')] }), 'ran');
+  assert.equal(fate(soon, { runs: [at281('2.8.0')] }), 'held', 'somebody else released another version');
   // The run is over and gone from the list, but Git has what it did.
   assert.equal(fate(late, { deployments: [deployed('new-deployment', 'checkout', '2.8.1')] }), 'ran');
   for (const other of [deployed('old-deployment', 'checkout', '2.8.1'), deployed('x', 'checkout', '2.8.0'), deployed('x', 'catalog', '2.8.1')]) assert.equal(fate(late, { deployments: [other] }), 'none');

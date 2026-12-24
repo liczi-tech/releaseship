@@ -669,6 +669,48 @@ test.describe('approving on a live source', () => {
     await expect(panel(page).getByText('Checkout is still deploying.')).toBeFocused(); // closed too early, still told
   });
 
+  test('what somebody else started does not come into the list', async ({ page }) => {
+    await dashboard(page, 'elsewhere-running');
+    await pick(page, 'Checkout').check();
+    await show(page, 'elsewhere-refused');
+    await expect(panel(page)).toContainText('The workflow refused the list');
+    await expect.poll(() => order(page)).toEqual(['checkout']);
+    await expect(panel(page).getByRole('button', { name: 'Approve and deploy 1 app' })).toBeVisible();
+  });
+
+  test('a start goes along with the board that was on the screen, not with one that arrived since', async ({ page }) => {
+    const trials = () => page.evaluate(() => window.script.trials);
+    // The second workflow of one approval.
+    await dashboard(page, 'trial');
+    await pick(page, 'Checkout').check();
+    await pick(page, 'Search').check();
+    await panel(page).getByRole('button', { name: 'Approve and deploy 2 apps' }).click();
+    await expect.poll(trials).toEqual([true]);
+    await show(page, 'live');
+    await expect(main(page)).not.toContainText('Trial: nothing is deployed');
+    await page.evaluate(() => window.script.answer({ runId: 'run-9' }));
+    await expect.poll(trials).toEqual([true, true]);
+  });
+
+  test('a dialog that was open all the time goes along with the board from when it was opened', async ({ page }) => {
+    const trials = () => page.evaluate(() => window.script.trials);
+    await checkout(page, 'trial');
+    await page.getByRole('button', { name: 'Roll back Checkout to 2.5.0' }).click();
+    await show(page, 'live');
+    await page.getByRole('dialog').getByRole('button', { name: 'Roll back to 2.5.0' }).click();
+    await expect.poll(trials).toEqual([true]);
+  });
+
+  test('once a rollback is on its way, the dialog can be closed but does not say "Cancel"', async ({ page }) => {
+    await checkout(page, 'live');
+    await page.getByRole('button', { name: 'Roll back Checkout to 2.5.0' }).click();
+    const dialog = page.getByRole('dialog');
+    await expect(dialog.getByRole('button', { name: 'Cancel' })).toBeVisible();
+    await dialog.getByRole('button', { name: 'Roll back to 2.5.0' }).click();
+    await expect(dialog.getByRole('button', { name: 'Close' })).toBeVisible();
+    await expect(dialog.getByRole('button', { name: 'Cancel' })).toHaveCount(0);
+  });
+
   test('what a run did not start goes back into the list once', async ({ page }) => {
     await dashboard(page, 'running');
     await show(page, 'run-failed');

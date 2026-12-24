@@ -382,8 +382,8 @@ export interface LostStart {
   known: Set<string>;
   at: number;
 }
-/** Whether a run came after the start and has its app. */
-export const isRunFor = ({ app, known }: Pick<LostStart, 'app' | 'known'>, run: Run) => !known.has(run.id) && run.items.some((i) => i.app === app);
+/** Whether a run came after the start and has its app. One with another version is of somebody else. */
+export const isRunFor = ({ app, to, known }: Pick<LostStart, 'app' | 'to' | 'known'>, run: Run) => !known.has(run.id) && run.items.some((i) => i.app === app && (i.to === null || i.to === to));
 /** What a read says about a start without an answer. `held`: it settles nothing, so the app must not be sent again by itself. */
 export function fateOf({ readAt, runs, deployments, gaps }: Pick<Snapshot, 'readAt' | 'runs' | 'deployments' | 'gaps'>, start: LostStart): 'held' | 'ran' | 'none' {
   // A run that ended may be gone from the list, but its deployment is in Git. One start can show up as both.

@@ -64,8 +64,11 @@ test('what GitHub does not show is named, and never looks healthy', async ({ pag
   await expect(main(page)).toContainText('Changes unknown for 0.4.0, 1.10: the image tag names no commit.');
 });
 
-test('nothing can be approved, rolled back or tried again', async ({ page, live }) => {
-  await expect(row(page, 'Catalog')).toContainText('The board cannot start this release yet');
+test('with an App that may only read, nothing can be approved, rolled back or tried again', async ({ page, live }) => {
+  (live.shop.github.installations[0] as any).permissions.actions = 'read';
+  await page.reload();
+  await expect(main(page)).toContainText('The App lacks a permission for harbor-shop: actions: write. An owner can grant it in the settings of the App.');
+  await expect(row(page, 'Catalog')).toContainText('The App may not start this release');
   for (const { id, name } of [{ id: '', name: 'Harbor Shop' }, ...live.shop.config.apps]) {
     await page.evaluate((to) => { location.hash = to ? `#/apps/${to}` : '#/'; }, id);
     await expect(page.getByRole('heading', { level: 1 })).toHaveText(name);
@@ -73,7 +76,26 @@ test('nothing can be approved, rolled back or tried again', async ({ page, live 
     await expect(page.getByRole('button', { name: /list|approve|roll back|back to|again|sync/i })).toHaveCount(0);
   }
   await expect(page.getByRole('complementary', { name: /^To deploy/ })).toContainText('Nothing chosen yet');
-  expect(live.shop.github.seen.filter((x) => !/^(POST \/graphql \w+|GET \/repos\/harbor-shop\/shop\/compare\/.*|POST \/login\/oauth\/access_token|GET \/user(\/installations)?)$/.test(x))).toEqual([]); // it only read
+  expect(live.shop.github.seen.filter((x) => !/^(POST \/graphql \w+|GET \/repos\/.*|POST \/login\/oauth\/access_token|GET \/user(\/installations)?)$/.test(x))).toEqual([]); // it only read
+});
+
+test('approve one app: the workflow gets exactly that, and the page follows the run until the new version is there', async ({ page, live }) => {
+  const { shop: { github, commits: { one, three } }, pass } = live;
+  const panel = page.getByRole('complementary', { name: /^To deploy/ });
+  await row(page, 'Catalog').getByRole('checkbox').check();
+  await panel.getByRole('button', { name: 'Approve and deploy 1 app' }).click();
+  await expect(panel).toContainText('Waits for its turn');
+  expect(github.dispatched).toEqual([{ ref: 'trial', inputs: { app: 'catalog', several: `catalog@${three}`, in_order: 'false', seen: `catalog@${one}`, block: '', dry_run: 'false' } }]);
+  github.step(3);
+  await pass(10_000);
+  await expect(panel.getByRole('link', { name: 'Running in GitHub' })).toHaveAttribute('href', /^https:\/\/github\.com\/harbor-shop\/infra\/actions\/runs\/1001\/job\/\d+$/);
+  await expect(row(page, 'Catalog').getByRole('checkbox')).toHaveCount(0);
+  github.finish();
+  await pass(10_000);
+  await expect(panel).toContainText('Runs on Production');
+  await expect(cell(page, 'Catalog', 'Production')).toContainText(three.slice(0, 7));
+  await expect(mark(page, 'Catalog', 'Production', 'Healthy')).toBeVisible();
+  expect(github.dispatched).toHaveLength(1);
 });
 
 test('a GitHub that fails keeps the old data with its age, and the next good read replaces it', async ({ page, live }) => {

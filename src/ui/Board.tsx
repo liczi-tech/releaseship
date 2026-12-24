@@ -144,7 +144,8 @@ function BoardOf({ source, viewer }: { source: Source; viewer: Viewer | null }) 
     if (ran.length) setList((now) => new Map([...now].filter(([id]) => !ran.includes(id)))); // it went out after all
     const ours = snapshot.runs.filter((r) => seen.has(r.id) || fresh.includes(r));
 
-    for (const run of ours.filter((r) => r.status !== 'running' && !returned.current.has(r.id))) {
+    // Only what this page started: the list of somebody else must not come into the one that is about to be approved.
+    for (const run of ours.filter((r) => r.startedBy === 'board' && r.status !== 'running' && !returned.current.has(r.id))) {
       returned.current.add(run.id);
       // A rollback was never in the list, so it does not go back there.
       const back = returnedItems({ items: run.items.filter((i) => i.mode !== 'rollback' && i.mode !== 'redeploy') });
