@@ -6,9 +6,9 @@
 production, pick what should go out, approve the list, and take any app back with one click.
 
 > [!IMPORTANT]
-> **Early work.** This repository holds a clickable demo on invented data, and a live page that signs you in with
-> GitHub, shows your own applications and starts your release workflow. So far it has started one only at a GitHub
-> that our tests play, and it is not online yet. See the [roadmap](#roadmap).
+> **Early work.** There is a demo on invented data, and a live page that signs you in with GitHub, shows your own
+> applications and starts your release workflow. Its code has read a real board. Signing in and releasing have only
+> run against a GitHub that our tests play, and the page is not online yet. Next is the [first trial](docs/trial.md).
 
 ![The dashboard: a row per app with its version on test and on production, and the list of apps to approve beside it](docs/board.png)
 
@@ -34,12 +34,12 @@ Argo CD shows clusters; neither shows releases.
 - **Only an overlay.** It starts a workflow you own. Under every list it shows how to do the same in GitHub.
 - **Light and dark theme,** following the system unless you choose.
 
-Two ways to ship are planned, because repositories differ:
+There are two kinds of target, because repositories differ:
 
 | Target | What the button does | Fits |
 | --- | --- | --- |
 | `pin` | starts a workflow that writes the version into the app's production file; Argo CD syncs that app | a repository with one Kustomize folder per app |
-| `tag` | pushes a version tag on the tested commit | an app that already deploys from `v*` tags |
+| `tag`, planned | pushes a version tag on the tested commit. Until then the board shows the tag to push by hand | an app that already deploys from `v*` tags |
 
 ## Try the demo
 
@@ -53,16 +53,24 @@ npm run bundle   # or one HTML file: dist/releaseship-demo.html
 
 Tick **Make the next deployment fail** and approve a list, to see how an app gets back to a working version.
 
-## The live page
+## Use it on your repositories
 
-It is a static page with one small function for the sign-in. Put it on Cloudflare Pages with a GitHub App of your own:
-[docs/hosting.md](docs/hosting.md). It opens the board that a repository describes in
-[one file](docs/configuration.md): `https://<address>/?board=harbor-shop/infra`.
+1. **Your pipeline.** The board starts a workflow that you own, and shows the results that Argo CD reports to GitHub.
+   What both have to do: [docs/requirements.md](docs/requirements.md). This is most of the work, and it is useful
+   without the board.
+2. **One file.** `.github/releaseship.json` in the repository with that workflow lists environments, targets and apps.
+   Start from [examples/monorepo.json](examples/monorepo.json) or [examples/tag-per-app.json](examples/tag-per-app.json).
+   Every field: [docs/configuration.md](docs/configuration.md).
+3. **The page and its GitHub App.** Liczi Tech will run one for everybody at `https://releaseship.dev/`. You can also run
+   the same page [yourself](docs/hosting.md), with [an App of your own](docs/github-app.md#the-app-people-sign-in-with).
+   Either App is installed only on the repositories you choose.
+4. **A trial.** With `"dryRun": true` in the file the workflow only shows its plan. The way from there to the first real
+   release: [docs/trial.md](docs/trial.md).
 
-`npm start` serves the same page and function on http://127.0.0.1:8791, for development. Without an App, nobody can sign
-in there. [How to use one](CONTRIBUTING.md#the-live-page-on-your-computer).
+Then open `https://<address>/?board=harbor-shop/infra`. What the page can do with your token, and what could go wrong:
+[SECURITY.md](SECURITY.md). To develop it, see [CONTRIBUTING.md](CONTRIBUTING.md#the-live-page-on-your-computer).
 
-## How it will work
+## How it works
 
 ```mermaid
 sequenceDiagram
@@ -84,18 +92,7 @@ sequenceDiagram
 ```
 
 You sign in with GitHub and the board acts with your own permissions. Git and GitHub hold all the
-state, so there is no database. CI never gets access to the cluster.
-**What your pipeline needs for this: [docs/requirements.md](docs/requirements.md).** The workflow half of the
-picture was built and tried on GitHub. The board starts it, so far only in tests.
-What is being built now: [docs/plan.md](docs/plan.md). Details and open questions: [docs/design.md](docs/design.md).
-How to host the page yourself: [docs/hosting.md](docs/hosting.md).
-
-## Configuration
-
-One JSON file lists environments, targets and apps. Start from
-[examples/monorepo.json](examples/monorepo.json) or
-[examples/tag-per-app.json](examples/tag-per-app.json); every field is in
-[docs/configuration.md](docs/configuration.md).
+state, so there is no database. CI never gets access to the cluster. More in [docs/design.md](docs/design.md).
 
 ## Is it for you?
 
@@ -105,11 +102,13 @@ the [comparison](docs/comparison.md).
 
 ## Roadmap
 
-1. Demo, rules and configuration format.
-2. Read-only board on real repositories (this: built, and next tried with a real App).
-3. Deploy and rollback by tag.
-4. Deploy and rollback by version file.
-5. Health from Argo CD on the board.
+- **Built:** the demo, the board on real repositories with the results from Argo CD, and releases and rollbacks by
+  version file.
+- **Next:** the first sign-in and the [first trial](docs/trial.md) at the real GitHub.
+- **Then:** the release workflow and the Argo CD settings as a template, and the public page for everybody.
+- **Later:** releases by tag, and drift between the cluster and Git.
+
+The tasks, and where each one stands: [docs/plan.md](docs/plan.md).
 
 ## License
 

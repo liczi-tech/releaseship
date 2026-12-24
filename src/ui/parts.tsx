@@ -7,7 +7,7 @@ import liczi from './liczi.svg';
 import { Arrow, Mark, type MarkKind } from './marks.tsx';
 
 const PHASES = ['Writing the version', 'Argo CD is syncing', 'Checking health'];
-export const NO_ANSWER = 'No result. Look in GitHub before you try again.';
+export const NO_ANSWER = 'Not known how it went. Look in GitHub before you start it again.';
 
 export const plural = (n: number, word: string) => `${n} ${word}${n === 1 ? '' : 's'}`;
 /** Null when the time is not known, so it can be left out of a sentence. */

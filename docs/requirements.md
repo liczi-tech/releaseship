@@ -32,12 +32,12 @@ The board starts it with `workflow_dispatch` and these inputs. The names are the
 
 | Input | Meaning |
 | --- | --- |
-| `several` | `app@version, app@version`, in order. The board always sends versions, so what was approved goes out even if test moved on |
+| `several` | `app@version, app@version`, in order. The board always sends it, also for one app, so what was approved goes out even if test moved on |
 | `in_order` | each app waits until the one before runs |
 | `seen` | `app@version` for every app of the list, in any order: what production ran when the person looked. A tag that names no commit comes whole and without quotes. If it runs another version at the click, refuse the whole list, unless it already runs the version asked for. Empty when a person starts it in GitHub |
-| `block` | a reason; the version production leaves is refused from then on |
-| `app`, `action`, `version` | for a person in GitHub: one app from a list, "what test runs" / "the previous version" / "this version" |
-| `dry_run` | show the plan and stop |
+| `block` | a reason; the version production leaves is refused from then on. It belongs to the whole call and not to an app in the list, so refuse it together with more than one app |
+| `app`, `action`, `version` | for a person in GitHub: one app from a list, "what test runs" / "the previous version" / "this version". Ignore them when `several` is set. GitHub refuses a start without a required input, so the board sends `app` with the first app of its list, and that app has to be one of the choices |
+| `dry_run` | show the plan and stop: no job of an app may run. The board only asks for it. If such a job ran anyway, the page says so |
 
 How it should behave:
 
@@ -50,9 +50,9 @@ How it should behave:
   waits for the names of the jobs, and one more start of any app has to wait too.
 - **Name the jobs so that the board can read them:** `plan` checks the list, and each other job has the id of its app as
   its name. Any other job is ignored, so an app cannot be called `plan`.
-- **Say why you refuse:** each reason as its own line `::error::Refused: …` in the job `plan`, at most 10. The board shows
-  them as they are. Without them it only links to the job. The same works in the job of an app, for example
-  `::error::checkout FAILED: …` or `::error::checkout is UNKNOWN: …`.
+- **Say why you refuse:** each reason as its own line `::error::Refused: …` in the job `plan`. GitHub keeps at most 10
+  such lines per step, so write no more. The board shows them as they are. Without them it only links to the job. The same
+  works in the job of an app, for example `::error::checkout FAILED: …` or `::error::checkout is UNKNOWN: …`.
 - **Say when the script itself broke:** `::error::BROKEN: …`. In the job `plan` nothing was released. In the job of an app
   nobody knows, so the board shows that app as unknown, whatever else is reported.
 - **Treat every input as hostile.** Whoever may start the workflow can put anything into it, also without the board.

@@ -134,7 +134,7 @@ function RunNote({ run, back }: { run: Run; back: number }) {
   if (trial) return <div className="advice"><p>{TRIAL}</p>{link}{returned ? <p>{returned}</p> : null}</div>;
   if (run.status === 'refused') return <div className="advice warn"><p className="top">The workflow refused the list</p>{run.refusal.map((text) => <p key={text}>{text}</p>)}{link}{returned ? <p>{returned}</p> : null}</div>;
   const told = (...states: RunItem['state'][]) => run.items.some((i) => states.includes(i.state));
-  if (run.status === 'unknown' && !told('waiting', 'running', 'unknown')) return <div className="advice warn"><p>{NO_ANSWER}</p>{link}</div>;
+  if (run.status === 'unknown' && !told('waiting', 'running', 'unknown')) return <div className="advice warn"><p>{told('not-started') ? 'The run ended before every app had started.' : NO_ANSWER}</p>{link}{returned ? <p>{returned}</p> : null}</div>;
   if (run.status === 'failed' && !told('failed', 'unknown', 'not-started')) return <div className="advice warn"><p>The run failed, but not at one of the apps.</p>{link}</div>;
   return returned ? <p className="advice warn">{returned}</p> : null;
 }

@@ -1,7 +1,7 @@
 // Turns GitHub's answers into what the board shows. What it cannot find out becomes a gap, never a good guess.
 import { parse } from 'yaml';
 import { Refused, type App, type BoardConfig, type Change, type Deployment, type EnvId, type Gap, type Place, type Release, type Snapshot, type VersionFile } from '../contract.ts';
-import { deployMode, isObject } from '../model.ts';
+import { deployMode, isObject, SHORT } from '../model.ts';
 import type { GitHub, GraphqlError } from './client.ts';
 import { between, MOST, type CodeCommit, type Graph, type Oid, type Range } from './history.ts';
 
@@ -251,7 +251,7 @@ export async function readBoard({ config, github, now, dryRun, cache }: { config
   const reading = Promise.all([...branches].map(([key, mine]) => { const [repo, branch] = JSON.parse(key); return readBranch(repo, branch, mine); }));
 
   // ---- blocked versions
-  async function readBlocked(id: string): Promise<{ app: string; version: string; reason: string }[]> {
+  async function readBlocked(id: string): Promise<{ app: string; version: string; reason: string; /** Where it stands. */ place: string }[]> {
     const target = config.targets[id]!;
     const lost = (why: string) => { gap(null, null, 'blocks', why, `"${id}"`); return []; };
     if (target.type !== 'pin') return lost('releases by tag have no list of them.');
@@ -263,9 +263,8 @@ export async function readBoard({ config, github, now, dryRun, cache }: { config
     if (typeof blob?.text !== 'string' || blob.isTruncated) return lost(`${file} on branch ${branch} of ${repo} cannot be read.`);
     const { blocked } = readYaml(blob.text);
     if (!Array.isArray(blocked)) return lost(`${file} has no list "blocked".`);
-    const entries = blocked.flatMap((e) => (isObject(e) && typeof e.app === 'string' && typeof e.version === 'string' ? [{ app: e.app, version: e.version, reason: typeof e.reason === 'string' && e.reason.trim() || 'No reason was given.' }] : []));
-    if (entries.length < blocked.length) lost(`an entry in ${file} has no app or no version.`);
-    return entries;
+    const text = (v: unknown) => (typeof v === 'string' ? v : '');
+    return blocked.map((e, i) => ({ app: text(e?.app), version: text(e?.version), reason: text(e?.reason).trim() || 'No reason was given.', place: `entry ${i + 1} of ${file}` }));
   }
   const targets = [...new Set(config.apps.flatMap((a) => a.target ?? []))];
   const [blocks] = await Promise.all([Promise.all(targets.map(async (id) => [id, await readBlocked(id)] as const)), reading]);
@@ -330,6 +329,17 @@ export async function readBoard({ config, github, now, dryRun, cache }: { config
     const before = mine.filter((s) => s !== prod).at(-1);
     return { app, mine, prod, before, order: orderOf(app, before, prod), ranges: [], touches: new Map() };
   });
+
+  // Whoever wrote an entry thinks that it blocks. So one that can never match is named. Where versions can be other tags, such as 1.10, nobody can tell.
+  const onlyCommits = (draft: Draft | undefined) => Boolean(draft?.order.length && draft.order.every((v) => SHORT.test(v)));
+  for (const [id, entries] of blocks) for (const { app, version, place } of entries) {
+    const mine = drafts.find((d) => d.app.id === app) ?? drafts.find((d) => d.app.id.toLowerCase() === app.toLowerCase());
+    const why = !app || !version ? 'It needs an app and a version.'
+      : mine && mine.app.id !== app ? `This board writes the app as ${mine.app.id}.`
+        : SHORT.test(version) || mine?.order.includes(version) || !(/^sha-/i.test(version) || onlyCommits(mine)) ? null : 'A version is 7 to 40 characters of a commit, only 0 to 9 and a to f, with or without sha- in front.';
+    const cut = (value: string, name: string) => (value.length > 60 ? `${value.slice(0, 60)}…` : value || `no ${name}`);
+    if (why) gap(null, null, 'blocks', `the board cannot use ${place} (${cut(app, 'app')}, ${cut(version, 'version')}). ${why}`, `"${id}"`);
+  }
 
   /** What the newer commit adds to the older one. */
   const rangeOf = (repo: string, older: Oid, newer: Oid) => once([repo, older, newer], async (): Promise<Range> => {

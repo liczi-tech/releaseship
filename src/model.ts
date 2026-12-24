@@ -220,7 +220,8 @@ export const WHY_NOT: Record<Why, { code: ProblemCode; text: string }> = {
   'by-hand': { code: 'not-releasable', text: 'goes to production another way.' },
 };
 
-const SHORT = /^(?:sha-)?[0-9a-f]{7,40}$/;
+/** A commit, whole or cut, as the tag of an image has it. */
+export const SHORT = /^(?:sha-)?[0-9a-f]{7,40}$/;
 const IMAGE_TAG = /^[A-Za-z0-9_][A-Za-z0-9._-]{0,127}$/;
 /** One line without control characters, and not only spaces. */
 const REASON = /^(?=.*\S)[^\p{Cc}\p{Cs}\u2028\u2029]{1,200}$/u;

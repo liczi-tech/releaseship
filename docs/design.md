@@ -1,7 +1,8 @@
 # Design
 
-What is planned, what has been tried, and what is still open. The page signs people in, reads GitHub and starts
-releases, so far only against a GitHub that the tests play.
+How it works, what has been tried, and what is still open. The page signs people in, reads GitHub and starts releases.
+Its code has read a real board. Signing in and starting ran only against a GitHub that the tests play; the
+[first trial](trial.md) changes that.
 
 ## Parts
 
@@ -112,6 +113,9 @@ versions in one repository, measured on a fake GitHub (`test/requests.test.ts`):
 | Looking at it, per visible tab | 8 a minute, about 500 an hour | the same, and 1 REST a minute for the runs of each workflow |
 | While a release runs, per tab | 2 to 3 REST every 10 seconds, about 1,000 an hour | the same; every 30 seconds with few left |
 
+**On the real GitHub,** with a board of 13 apps and 278 versions (December 2026): the first read took 54 requests and 19
+seconds, and 220 and 40 before 09. GitHub accepted every query. So the page says that a large board can take half a minute.
+
 - **Several tabs** each read for themselves, and a hidden one reads nothing. Five visible ones are fine while nobody
   releases. During a release each of them also uses about 1,000 REST requests an hour, so five would reach the
   limit.
@@ -214,6 +218,15 @@ Sync status matters most where production is synced by hand: a merged version is
 We also tried a dark map with light running from each waiting app to a gate, and dropped it: it looked good
 and read badly. The matrix answers "what runs where" faster.
 
+### Runs that ended
+
+GitHub does not say in the list of runs how each app went. That takes one more request per run, so the page asks only for
+runs that are active, that it saw active, or that ended in the last 10 minutes. How an older one ended stays unknown, and
+the page does not mention it. In the morning the dashboard and **Deployments** say what became of a release of last
+evening, because that comes from Git and Argo CD. Only a list that the workflow refused leaves no trace there: look in
+GitHub. When this tab sent the start itself and lost the answer, the page shows the old run too and says "Not known how it
+went", because that is not a failure.
+
 ## Rollback
 
 - **What you can go back to:** versions that ran on production. A release that was skipped there never
@@ -234,10 +247,16 @@ and read badly. The matrix answers "what runs where" faster.
 
 ## Open questions
 
-- **Version numbers.** The board needs a Git tag per release for "2.8.1". Without one it shows the commit.
-- **Sync status on the board.** Results arrive as commit statuses. Drift does not yet, because Git alone cannot
-  tell that a cluster differs from it.
-- **"Healthy on test" in the workflow** needs test to report commit statuses too. Until it does, the rule is missing
-  when the board is down.
+- **Drift.** Git alone cannot tell that a cluster differs from it, so the live board never says "in sync" or "out of sync".
+- **A version that is a release number** and not a commit. The board shows it, but cannot release it
+  (task 10 in the [plan](plan.md)).
+- **What only the real GitHub can show:** the sign-in, the answer to a start, and a job that releases ([trial](trial.md)).
+
+Answered since:
+
+- **Version numbers.** The live board shows the first 7 characters of the commit. It does not read Git tags.
+- **"Healthy on test" in the workflow** needs test to report commit statuses too, like production
+  ([requirements](requirements.md#4-results-in-github)). For an app whose test reports nothing, `"gate": "none"` switches
+  the check of the board off (decision 16).
 
 Decisions and their reasons: [decisions.md](decisions.md).

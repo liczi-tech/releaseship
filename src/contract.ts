@@ -65,7 +65,7 @@ export interface RunItem {
   /** Which of the three steps, when the source knows it (demo). */
   phase: 0 | 1 | 2 | null;
   url: string | null;
-  /** What the workflow said when it went wrong here, in its own words. */
+  /** What the workflow said when it went wrong here, in its own words, and that it ran an app in a trial. */
   notes?: string[];
 }
 export interface Run {

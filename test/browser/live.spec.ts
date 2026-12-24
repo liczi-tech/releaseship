@@ -1,28 +1,56 @@
 // The live page in a browser, signed in as mona: what it shows of GitHub. How a person gets there is in login.spec.ts.
+import { readFile } from 'node:fs/promises';
 import { expect, test as base, type Page } from '@playwright/test';
-import { file, kustomization } from '../fixtures/harbor-shop.ts';
-import { FILE, main, NOW, openShop, row, signIn, type Shop } from './shop.ts';
+import type { BoardConfig } from '../../src/contract.ts';
+import { file, harborShop, INFRA, kustomization, readyShop } from '../fixtures/harbor-shop.ts';
+import { FILE, main, NOW, openShop, row, signIn, type Played, type Shop } from './shop.ts';
 
-interface Live {
-  shop: Shop;
+interface Live<S extends Played> {
+  shop: Shop<S>;
   /** Lets the time pass for GitHub and for the page, which then asks again. */
   pass: (ms: number) => Promise<void>;
 }
-/** Each test has a shop of its own. Every message in the console fails it: a broken header shows up there. */
-const test = base.extend<{ live: Live }>({
+/**
+ * Each test has a shop of its own, with Mona in front of it. Every message in the console fails it: a broken header shows
+ * up there. So does a token that goes anywhere but to GitHub and into the request that ends it.
+ */
+const inFrontOf = <S extends Played>(make: () => S) => base.extend<{ live: Live<S> }>({
   live: [async ({ page, context }, use) => {
-    const shop = await openShop(context);
+    const shop = await openShop(context, make());
     let now = NOW;
     shop.github.now = () => now;
     await page.clock.install({ time: NOW });
     const answer = await page.goto(shop.board);
     expect(answer?.headers()['content-security-policy']).toContain("default-src 'none'");
     await signIn(page);
-    await use({ shop, pass: async (ms) => { now += ms; await page.clock.fastForward(ms); } });
+    await use({ shop: shop as Shop<S>, pass: async (ms) => { now += ms; await page.clock.fastForward(ms); } });
+    for (const { url, headers: { authorization = '', ...headers }, body } of await shop.sent()) {
+      const { origin, pathname } = new URL(url);
+      expect(url + JSON.stringify(headers) + (origin === shop.origin && pathname === '/api/end' ? '' : body)).not.toContain('ghu_');
+      expect(authorization === '' || origin === 'https://api.github.com', url).toBe(true);
+    }
     await shop.close();
   }, { auto: true }],
 });
+const test = inFrontOf(harborShop);
+/** Catalog, Checkout and Mailer are healthy on test and wait for production. */
+const ready = inFrontOf(readyShop);
 
+const MINUTE = 60_000;
+const HOUR = 60 * MINUTE;
+const short = (commit: string) => commit.slice(0, 7);
+const panel = (page: Page) => page.getByRole('complementary', { name: /^To deploy/ });
+const pick = (page: Page, name: string) => page.getByRole('checkbox', { name: new RegExp(`^Add ${name} `) });
+const approve = (page: Page) => panel(page).getByRole('button', { name: /^Approve and deploy/ });
+const grip = (page: Page, name: string) => panel(page).getByRole('button', { name: new RegExp(`^Move ${name}, `) });
+const order = (page: Page) => panel(page).locator('[data-app]').evaluateAll((rows) => rows.map((r) => (r as HTMLElement).dataset.app));
+/** The line of one app in what was approved. */
+const approved = (page: Page, name: string) => panel(page).locator('ul').getByRole('listitem').filter({ has: page.getByRole('link', { name, exact: true }) });
+/** The line of one release on the page of its app. */
+const release = (page: Page, version: string) => page.getByRole('row').filter({ has: page.getByRole('rowheader', { name: new RegExp(`^${short(version)}`) }) });
+const go = (page: Page, hash: string) => page.evaluate((to) => { location.hash = to; }, hash);
+/** Writes another file for the board. */
+const write = ({ infra, config }: Played, change: (c: BoardConfig) => void) => { const c = structuredClone(config); change(c); infra.commit({ files: { [FILE]: JSON.stringify(c) } }); };
 const cell = (page: Page, name: string, env: 'Test' | 'Production') => row(page, name).getByRole('cell').nth(env === 'Test' ? 1 : 2);
 const mark = (page: Page, name: string, env: 'Test' | 'Production', says: string) => cell(page, name, env).getByRole('img', { name: says, exact: true });
 
@@ -155,14 +183,489 @@ test('the board of a branch says so on every page, and another board has nothing
   expect(page.url()).toBe(`${origin}/?board=harbor-shop/infra`);
 });
 
-test('at 360 px no page is wider than the window, in light and dark', async ({ page, live }) => {
-  await page.setViewportSize({ width: 360, height: 740 });
-  for (const colorScheme of ['light', 'dark'] as const) {
+test('at 360 px, in light and dark, no page is wider than the window and "Made by Liczi Tech" is there and covers nothing', async ({ page, live }) => {
+  const maker = page.getByRole('link', { name: 'Liczi Tech' });
+  await pick(page, 'Catalog').check(); // the list lies over the page here
+  for (const [width, colorScheme] of [[360, 'light'], [360, 'dark'], [1280, 'light']] as const) {
+    await page.setViewportSize({ width, height: 740 });
     await page.emulateMedia({ colorScheme });
     for (const { id, name } of [{ id: '', name: 'Harbor Shop' }, ...live.shop.config.apps]) {
-      await page.evaluate((to) => { location.hash = to ? `#/apps/${to}` : '#/'; }, id);
+      await go(page, id ? `#/apps/${id}` : '#/');
       await expect(page.getByRole('heading', { level: 1 })).toHaveText(name);
-      expect(await page.evaluate(() => document.documentElement.scrollWidth), name).toBeLessThanOrEqual(360);
+      expect(await page.evaluate(() => document.documentElement.scrollWidth), name).toBeLessThanOrEqual(width);
+      await page.evaluate(() => scrollTo(0, document.documentElement.scrollHeight));
+      await expect(maker).toHaveCount(1);
+      const [made, list] = [(await maker.boundingBox())!, (await panel(page).boundingBox())!];
+      expect(made.y >= list.y + list.height || made.y + made.height <= list.y || made.x + made.width <= list.x, `${name} ${width}`).toBe(true);
+      expect(await maker.evaluate((a) => { const { x, y, width: w, height: h } = a.getBoundingClientRect(); return document.elementFromPoint(x + w / 2, y + h / 2) === a; }), `${name} ${width}: it can be clicked`).toBe(true);
     }
   }
+});
+
+// ---- the way of a release. Every line of step 1 in docs/tasks/05-live-end-to-end.md is a test in this file.
+ready('an app without a result on test cannot be added, and the page says why', async ({ page, live: { shop: { infra, shop }, pass } }) => {
+  await expect(pick(page, 'Catalog')).toBeVisible();
+  const latest = shop.commit({ message: 'Latest', files: { 'services/catalog/a.ts': 'Latest' } });
+  infra.commit({ files: { [file('test', 'catalog')]: kustomization({ catalog: `sha-${latest}` }) } }); // Argo CD says nothing about it
+  await pass(MINUTE);
+  await expect(row(page, 'Catalog')).toContainText(`${short(latest)} has no result on Test yet`);
+  await expect(pick(page, 'Catalog')).toHaveCount(0);
+  await expect(pick(page, 'Checkout')).toBeVisible();
+  await go(page, '#/apps/catalog');
+  await expect(release(page, latest)).toContainText('No result on Test yet');
+  await expect(release(page, latest).getByRole('button')).toHaveCount(0);
+});
+
+ready('an app that is only shown and one that goes out by tag: what waits, the manual step, and no checkbox', async ({ page, live: { shop, pass } }) => {
+  await expect(pick(page, 'Catalog')).toBeVisible();
+  write(shop, (c) => {
+    c.targets.tags = { type: 'tag', repo: INFRA, prefix: 'v' };
+    c.apps.find((a) => a.id === 'catalog')!.target = null;
+    c.apps.find((a) => a.id === 'checkout')!.target = 'tags';
+  });
+  await pass(MINUTE);
+  for (const [name, why] of [['Catalog', 'Goes to production another way'], ['Checkout', 'Releases by tag are not built yet']] as const) {
+    await expect(row(page, name)).toContainText(`1 release${why}`);
+    await expect(row(page, name).getByRole('checkbox')).toHaveCount(0);
+  }
+  await expect(pick(page, 'Mailer')).toBeVisible();
+  await go(page, '#/apps/catalog');
+  await expect(main(page)).toContainText('1 release waits for Production. The board only shows this app.');
+  await expect(page.getByRole('button', { name: /list|roll back/i })).toHaveCount(0);
+  await go(page, '#/apps/checkout');
+  await expect(main(page)).toContainText(`1 release waits for Production.Push a new tag that starts with v to ${INFRA}, on this commit${shop.commits.next}`);
+  await expect(page.getByRole('button', { name: /list|roll back/i })).toHaveCount(0);
+});
+
+ready('add two, order them, approve: both go through, one after the other, and the dashboard shows them without a reload', async ({ page, live: { shop: { github, commits: { now, next } }, pass } }) => {
+  await page.evaluate(() => { (window as any).samePage = true; });
+  await pick(page, 'Catalog').check();
+  await pick(page, 'Checkout').check();
+  await panel(page).getByRole('button', { name: 'Move Checkout up' }).click();
+  await expect.poll(() => order(page)).toEqual(['checkout', 'catalog']);
+  await approve(page).click();
+  await expect(approved(page, 'Checkout')).toContainText('Waits for its turn');
+  expect(github.dispatched).toEqual([{ ref: 'main', inputs: { app: 'checkout', several: `checkout@${next}, catalog@${next}`, in_order: 'true', seen: `checkout@${now}, catalog@${now}`, block: '', dry_run: 'false' } }]);
+  github.step(3);
+  await pass(10_000);
+  await expect(approved(page, 'Checkout')).toContainText('Running in GitHub');
+  await expect(approved(page, 'Catalog')).toContainText('Waits for its turn');
+  github.finish();
+  await pass(10_000);
+  for (const name of ['Checkout', 'Catalog']) {
+    await expect(approved(page, name)).toContainText('Runs on Production');
+    await expect(cell(page, name, 'Production')).toContainText(short(next));
+    await expect(mark(page, name, 'Production', 'Healthy')).toBeVisible();
+  }
+  await expect(cell(page, 'Mailer', 'Production')).toContainText(short(now));
+  expect(await page.evaluate(() => (window as any).samePage)).toBe(true);
+  expect(github.dispatched).toHaveLength(1);
+});
+
+ready('three in an order and the second fails: the third is back in the list, and nothing claims what runs for the second', async ({ page, live: { shop: { github, commits: { now, next } }, pass } }) => {
+  for (const name of ['Catalog', 'Checkout', 'Mailer']) await pick(page, name).check();
+  await panel(page).getByRole('button', { name: 'In this order' }).click();
+  github.failing.add('checkout');
+  await approve(page).click();
+  await expect(approved(page, 'Mailer')).toContainText('Waits for its turn');
+  github.finish();
+  await pass(10_000);
+  await expect(approved(page, 'Catalog')).toContainText('Runs on Production');
+  await expect(approved(page, 'Checkout')).toContainText('Failed. What runs now is not known.');
+  await expect(approved(page, 'Checkout')).toContainText(`checkout FAILED: Argo CD reports a failure for sha-${next}`);
+  await expect(panel(page)).toContainText('1 app after it did not start and is back in the list.');
+  await expect.poll(() => order(page)).toEqual(['mailer']);
+  await expect(cell(page, 'Checkout', 'Production')).toHaveText(`Not known${short(next)} failed`);
+  await expect(cell(page, 'Mailer', 'Production')).toContainText(short(now));
+  await go(page, '#/apps/checkout');
+  await expect(main(page)).toContainText(`${short(next)} failed. What runs now is not known.`);
+  await expect(main(page)).not.toContainText(/still runs|Running now/);
+  await go(page, '#/deployments');
+  await expect(main(page).getByRole('listitem').filter({ hasText: 'Checkout' }).filter({ hasText: 'Running now' })).toHaveCount(0);
+  expect(github.dispatched).toHaveLength(1);
+});
+
+ready('a rollback with a block and a reason: the workflow gets both, and the version is blocked, with a link instead of a button', async ({ page, live: { shop: { github, commits: { before, now } }, pass } }) => {
+  await go(page, '#/apps/checkout');
+  await page.getByRole('button', { name: `Roll back Checkout to ${short(before)}` }).click();
+  const dialog = page.getByRole('dialog', { name: 'Roll back Checkout' });
+  await dialog.getByRole('textbox', { name: 'Reason for blocking' }).fill('Refunds are paid twice');
+  await dialog.getByRole('button', { name: `Roll back to ${short(before)}` }).click();
+  await expect(dialog).toBeHidden();
+  expect(github.dispatched.map((d) => d.inputs)).toEqual([{ app: 'checkout', several: `checkout@${before}`, in_order: 'false', seen: `checkout@${now}`, block: 'Refunds are paid twice', dry_run: 'false' }]);
+  github.finish();
+  await pass(10_000);
+  await expect(release(page, before)).toContainText('Running now');
+  await expect(release(page, now)).toContainText('BlockedRefunds are paid twice');
+  await expect(release(page, now).getByRole('link', { name: `Unblock ${short(now)} in GitHub` })).toHaveAttribute('href', `https://github.com/${INFRA}/blob/main/k8s/blocked.yaml`);
+  await expect(page.getByRole('button', { name: /^Unblock/ })).toHaveCount(0);
+});
+
+ready('a rollback starts while the same app is still deploying', async ({ page, live: { shop: { github, commits: { before, next } }, pass } }) => {
+  await pick(page, 'Checkout').check();
+  await approve(page).click();
+  await expect(approved(page, 'Checkout')).toContainText('Waits for its turn');
+  github.step(4); // it is written, and Argo CD is at it
+  await pass(MINUTE);
+  await go(page, '#/apps/checkout');
+  await expect(page.getByRole('list', { name: 'The way to Production' })).toContainText('Running in GitHub');
+  await page.getByRole('button', { name: `Roll back Checkout to ${short(before)}` }).click();
+  await page.getByRole('dialog').getByRole('button', { name: `Roll back to ${short(before)}` }).click();
+  await expect(page.getByRole('dialog')).toHaveCount(0);
+  expect(github.dispatched.map((d) => [d.inputs.several, d.inputs.seen])).toEqual([[`checkout@${next}`, expect.any(String)], [`checkout@${before}`, `checkout@${next}`]]);
+  github.finish();
+  await pass(10_000);
+  await expect(release(page, before)).toContainText('Running now');
+});
+
+ready('the workflow refuses with two sentences: both are on the page, and the list is back', async ({ page, live: { shop: { github, set, commits: { before } }, pass } }) => {
+  await pick(page, 'Catalog').check();
+  await pick(page, 'Checkout').check();
+  await approve(page).click();
+  await expect(approved(page, 'Checkout')).toContainText('Waits for its turn');
+  await expect(approve(page)).toHaveCount(0);
+  set('prod', before, ['catalog', 'checkout']); // before the workflow looked
+  github.finish();
+  await pass(10_000);
+  await expect(panel(page)).toContainText('The workflow refused the list');
+  for (const app of ['catalog', 'checkout']) await expect(panel(page)).toContainText(`Refused: ${app} changed on prod since this run started: it runs sha-${before}. Look again`);
+  await expect(panel(page)).toContainText('2 apps are back in the list.');
+  await expect.poll(() => order(page)).toEqual(['catalog', 'checkout']);
+  await expect(cell(page, 'Catalog', 'Production')).toContainText(short(before));
+  expect(github.dispatched).toHaveLength(1);
+});
+
+ready('somebody changed production in between: the page says so, shows the new version, and starts nothing', async ({ page, live: { shop: { github, set, commits: { before, now } } } }) => {
+  await pick(page, 'Checkout').check();
+  await expect(cell(page, 'Checkout', 'Production')).toContainText(short(now));
+  set('prod', before, ['checkout']);
+  await approve(page).click();
+  await expect(panel(page)).toContainText(`Git now asks for Checkout ${short(before)}. Look at the board again before you release.`);
+  await expect(cell(page, 'Checkout', 'Production')).toContainText(short(before));
+  expect(github.dispatched).toEqual([]);
+});
+
+ready('the answer is lost: look in GitHub, the app is held after one start, and a rollback needs a confirmation', async ({ page, live: { shop: { github, expected, commits: { before } }, pass } }) => {
+  await pick(page, 'Checkout').check();
+  await page.clock.pauseAt(NOW + MINUTE); // or the next read, 5 seconds later, finds the run
+  github.losesAnswers = true;
+  expected.push(/ERR_FAILED/);
+  await approve(page).click();
+  await expect(panel(page)).toContainText('so it may have started. Look in GitHub first.');
+  await expect(panel(page).getByRole('link', { name: 'Look in GitHub first' })).toHaveAttribute('href', `https://github.com/${INFRA}/actions/workflows/promote.yml`);
+  await expect(row(page, 'Checkout').getByRole('checkbox')).toHaveCount(0);
+  await expect(approve(page)).toHaveCount(0);
+  expect(github.dispatched).toHaveLength(1);
+
+  github.losesAnswers = false;
+  await go(page, '#/apps/checkout');
+  await page.getByRole('button', { name: `Roll back Checkout to ${short(before)}` }).click();
+  const dialog = page.getByRole('dialog');
+  const send = dialog.getByRole('button', { name: `Roll back to ${short(before)}` });
+  await send.click();
+  await expect(dialog).toBeVisible();
+  expect(github.dispatched).toHaveLength(1);
+  await dialog.getByRole('checkbox', { name: /^Start this anyway/ }).check();
+  await send.click();
+  await expect(dialog).toBeHidden();
+  expect(github.dispatched.map((d) => d.inputs.several.split('@')[1]).at(-1)).toBe(before);
+  expect(github.dispatched).toHaveLength(2);
+
+  await pass(10_000); // now the first run is found
+  await expect(panel(page)).not.toContainText('may have started');
+});
+
+ready('a row is dragged, or the focus is in the search field, while new data arrives: neither is lost', async ({ page, live: { shop: { set, commits: { before, next } }, pass } }) => {
+  for (const name of ['Catalog', 'Checkout', 'Mailer']) await pick(page, name).check();
+  const [from, to] = [(await grip(page, 'Catalog').boundingBox())!, (await grip(page, 'Mailer').boundingBox())!];
+  const x = from.x + from.width / 2;
+  await page.mouse.move(x, from.y + from.height / 2);
+  await page.mouse.down();
+  await page.mouse.move(x, to.y + to.height / 2, { steps: 8 });
+  const held = (await grip(page, 'Catalog').boundingBox())!.y;
+  expect(held).toBeGreaterThan(from.y + 40);
+  set('prod', next, ['checkout']); // somebody else released it, so it leaves the list
+  await pass(MINUTE);
+  await expect(cell(page, 'Checkout', 'Production')).toContainText(short(next)); // the new data is there
+  expect((await grip(page, 'Catalog').boundingBox())!.y).toBe(held);
+  expect(await order(page)).toEqual(['catalog', 'checkout', 'mailer']);
+  await page.mouse.up();
+  await expect.poll(() => order(page)).toEqual(['mailer', 'catalog']);
+
+  const find = page.getByRole('searchbox', { name: 'Find an app' });
+  await find.click();
+  await page.keyboard.type('ck');
+  await page.keyboard.press('ArrowLeft');
+  set('prod', before, ['checkout']);
+  await pass(MINUTE);
+  await expect(cell(page, 'Checkout', 'Production')).toContainText(short(before));
+  await expect(find).toBeFocused();
+  await page.keyboard.type('e');
+  await expect(find).toHaveValue('cek');
+});
+
+ready('a trial says so on every page and sends dry_run; when somebody ends it while the list is open, the approval is refused', async ({ page, live: { shop, pass } }) => {
+  const { github, commits: { now } } = shop;
+  write(shop, (c) => { c.dryRun = true; });
+  await pass(MINUTE);
+  for (const to of ['#/apps/checkout', '#/deployments', '#/']) {
+    await go(page, to);
+    await expect(main(page).getByText('Trial: nothing is deployed', { exact: true })).toBeVisible();
+  }
+  await pick(page, 'Checkout').check();
+  await approve(page).click();
+  await expect(approved(page, 'Checkout')).toContainText('Waits for its turn');
+  expect(github.dispatched.map((d) => d.inputs.dry_run)).toEqual(['true']);
+  github.finish();
+  await pass(10_000);
+  await expect(panel(page)).toContainText('Trial: the workflow accepted the list, and nothing was deployed.');
+  await expect.poll(() => order(page)).toEqual(['checkout']);
+  await expect(cell(page, 'Checkout', 'Production')).toContainText(short(now));
+
+  write(shop, () => {});
+  await approve(page).click();
+  await expect(panel(page)).toContainText('The file of the board changed since you looked, for example what is released and how. Look at the board again before you release.');
+  await expect(panel(page)).toContainText('The trial is over: what you approve from now on is deployed. The list was emptied, so choose again.');
+  await expect(main(page)).not.toContainText('Trial: nothing is deployed');
+  await expect(approve(page)).toHaveCount(0); // the list is empty: nothing goes out for real with the next click
+  expect(github.dispatched).toHaveLength(1);
+});
+
+ready('the first read takes long: the page says that it is still reading, and how long a large board can take', async ({ page, live: { shop: { github } } }) => {
+  let done = () => {};
+  const wait = new Promise<undefined>((resolve) => { done = () => resolve(undefined); });
+  await expect(page.getByRole('table')).toBeVisible();
+  github.instead = (what) => (what.startsWith('POST /graphql') ? wait : undefined);
+  await page.reload();
+  await expect(main(page)).toContainText('Reading the versions… A large board can take half a minute.');
+  await expect(page.getByRole('table')).toHaveCount(0);
+  done();
+  await expect(page.getByRole('table')).toBeVisible();
+  await expect(main(page)).not.toContainText('Reading the versions');
+});
+
+ready('the 8 hours end while a release is running: the page says so, and after a new sign-in the run is still there', async ({ page, live: { shop: { github, commits: { next } }, pass } }) => {
+  await pick(page, 'Checkout').check();
+  await approve(page).click();
+  await expect(approved(page, 'Checkout')).toContainText('Waits for its turn');
+  github.step(3);
+  await pass(8 * HOUR);
+  await expect(main(page)).toContainText('Your sign-in has ended. Sign in again.What you see was read');
+  await signIn(page);
+  await expect(approved(page, 'Checkout')).toContainText('Running in GitHub');
+  await expect(pick(page, 'Checkout')).toHaveCount(0);
+  github.finish();
+  await pass(10_000);
+  await expect(approved(page, 'Checkout')).toContainText('Runs on Production');
+  await expect(cell(page, 'Checkout', 'Production')).toContainText(short(next));
+  expect(github.dispatched).toHaveLength(1);
+});
+
+ready('a reload during a release: still signed in, and the run is there again with its apps', async ({ page, live: { shop: { github }, pass } }) => {
+  await pick(page, 'Catalog').check();
+  await pick(page, 'Checkout').check();
+  await approve(page).click();
+  await expect(approved(page, 'Checkout')).toContainText('Waits for its turn');
+  github.step(3);
+  await page.reload();
+  await expect(page.getByRole('banner')).toContainText('Signed in as mona');
+  for (const name of ['Catalog', 'Checkout']) {
+    await expect(approved(page, name)).toContainText('Running in GitHub');
+    await expect(pick(page, name)).toHaveCount(0);
+  }
+  github.finish();
+  await pass(10_000);
+  for (const name of ['Catalog', 'Checkout']) await expect(approved(page, name)).toContainText('Runs on Production');
+  expect(github.dispatched).toHaveLength(1);
+});
+
+ready('two people approve the same app at the same moment: one goes out, and the other page says why not', async ({ page, browser, live: { shop, pass } }) => {
+  const { github, commits: { next } } = shop;
+  const latest = shop.shop.commit({ message: 'Latest', files: { 'services/checkout/a.ts': 'Latest' } });
+  shop.set('test', latest, ['checkout']);
+  const context = await browser.newContext();
+  await shop.join(context);
+  const other = await context.newPage();
+  await other.clock.install({ time: NOW });
+  await other.goto(shop.board);
+  await signIn(other, 'hubert');
+  await go(other, '#/apps/checkout');
+  await other.getByRole('button', { name: `Add to the list: Checkout ${short(next)}` }).click();
+  await pass(MINUTE);
+  await page.getByRole('checkbox', { name: `Add Checkout ${short(latest)} to the list` }).check();
+
+  // Both starts leave before GitHub has either.
+  let both = () => {};
+  const wait = new Promise<undefined>((done) => { both = () => done(undefined); });
+  let sent = 0;
+  github.instead = (what) => { if (!what.endsWith('/dispatches')) return undefined; if (++sent === 2) both(); return wait; };
+  await Promise.all([approve(page).click(), approve(other).click()]);
+  await expect.poll(() => github.runs.length).toBe(2);
+  const mine = github.runs.filter((r) => r.actor.login === 'mona');
+  github.finish(mine);
+  github.finish();
+  await pass(10_000);
+  await other.clock.fastForward(10_000);
+  await expect(approved(page, 'Checkout')).toContainText('Runs on Production');
+  await expect(panel(other)).toContainText('The workflow refused the list');
+  await expect(panel(other)).toContainText(`Refused: checkout changed on prod since this run started: it runs sha-${latest}. Look again`);
+  await go(page, '#/');
+  await go(other, '#/');
+  for (const one of [page, other]) await expect(cell(one, 'Checkout', 'Production')).toContainText(short(latest));
+  expect(shop.infra.log(shop.infra.branches.main!).filter((c) => c.message.startsWith('Release '))).toHaveLength(1);
+  await context.close();
+});
+
+ready('signing in as a second person: nothing of the first one is left, neither data nor list', async ({ page, live: { shop: { github, board } } }) => {
+  await pick(page, 'Checkout').check();
+  await page.getByRole('searchbox').fill('Check');
+  await approve(page).click();
+  await expect(approved(page, 'Checkout')).toContainText('Waits for its turn');
+  github.finish();
+  await pick(page, 'Checkout').waitFor({ state: 'detached' });
+  await page.getByRole('searchbox').fill('');
+  await pick(page, 'Mailer').check();
+  await page.getByRole('button', { name: 'Sign out' }).click();
+  await expect(main(page)).toContainText('You are signed out.');
+  await signIn(page, 'hubert');
+  await expect(row(page, 'Mailer')).toBeVisible();
+  await expect(panel(page)).toContainText('Nothing chosen yet');
+  await expect(pick(page, 'Mailer')).not.toBeChecked();
+  await expect(page.getByText('mona')).toHaveCount(0);
+  // The next one may not even see the repository.
+  await page.getByRole('button', { name: 'Sign out' }).click();
+  await expect.poll(() => github.tokens.size).toBe(0);
+  github.people.mona!.hidden.add(INFRA);
+  await signIn(page);
+  await expect(main(page)).toContainText(`There is no board in ${INFRA}, or GitHub does not show it to you.`);
+  expect(page.url()).toBe(board);
+  expect(await page.evaluate(() => document.documentElement.outerHTML + JSON.stringify({ ...sessionStorage, ...localStorage }))).not.toMatch(/hubert|Harbor Shop|Mailer|Checkout/);
+});
+
+ready('somebody without write access approves: GitHub refused, and nothing started', async ({ page, live: { shop: { github, expected, commits: { now } } } }) => {
+  github.people.mona!.readOnly = true;
+  expected.push(/status of 403/);
+  await pick(page, 'Checkout').check();
+  await approve(page).click();
+  await expect(panel(page)).toContainText(`GitHub refused the start. Either you have no write access to ${INFRA}, or the App lacks "Actions: write" or is not installed there. Nothing was started.`);
+  await expect.poll(() => order(page)).toEqual(['checkout']);
+  await expect(cell(page, 'Checkout', 'Production')).toContainText(short(now));
+  expect([github.dispatched.length, github.runs]).toEqual([1, []]);
+});
+
+ready('with the keyboard only: from the dashboard to an approved list in an order', async ({ page, live: { shop: { github, commits: { next } }, pass } }) => {
+  await expect(page.getByRole('table')).toBeVisible();
+  const tabTo = async (goal: ReturnType<typeof pick>) => {
+    for (let i = 0; i < 60; i++) {
+      await page.keyboard.press('Tab');
+      if (await goal.evaluate((el) => el === document.activeElement)) return;
+    }
+    throw new Error('Tab does not lead there');
+  };
+  await tabTo(pick(page, 'Catalog'));
+  await page.keyboard.press('Space');
+  await tabTo(pick(page, 'Checkout'));
+  await page.keyboard.press('Space');
+  await tabTo(grip(page, 'Checkout'));
+  await page.keyboard.press('ArrowUp');
+  await expect.poll(() => order(page)).toEqual(['checkout', 'catalog']);
+  await expect(page.getByRole('status')).toHaveText('Checkout is now 1 of 2. Apps deploy in this order.');
+  await tabTo(approve(page));
+  await page.keyboard.press('Enter');
+  await expect(approved(page, 'Checkout')).toContainText('Waits for its turn');
+  expect(github.dispatched.map((d) => [d.inputs.several, d.inputs.in_order])).toEqual([[`checkout@${next}, catalog@${next}`, 'true']]);
+  await expect(panel(page).getByRole('heading', { level: 2 })).toBeFocused(); // the button is gone
+  github.finish();
+  await pass(10_000);
+  await expect(page.getByRole('status')).toContainText(`Checkout ${short(next)} runs on Production`);
+});
+
+ready('the board of the example, and GitHub shows none of its repositories: every app says what cannot be read', async ({ page, live: { shop: { github, origin, expected } } }) => {
+  const example: BoardConfig = JSON.parse(await readFile(new URL('../../examples/monorepo.json', import.meta.url), 'utf8'));
+  for (const repo of new Set(example.apps.flatMap((a) => [a.repo, ...Object.values(a.versions).map((v) => v.repo)]))) github.people.mona!.hidden.add(repo);
+  await page.goto(`${origin}/?board=${INFRA}`);
+  await expect(main(page)).toContainText(`There is no board in ${INFRA}, or GitHub does not show it to you.`);
+  await expect(page.getByRole('table')).toHaveCount(0);
+
+  // The same file where the person can read it. A board starts only workflows beside its file, so the target moves too.
+  example.targets.cluster!.repo = 'harbor-shop/board';
+  github.repo('harbor-shop/board').commit({ files: { [FILE]: JSON.stringify(example) } });
+  expected.push(/status of 404/); // its workflow is not there either
+  await page.goto(`${origin}/?board=harbor-shop/board`);
+  await expect(main(page)).toContainText('Runs are not visible for promote.yml: GitHub does not show this to your account, or it does not exist.');
+  await expect(main(page)).toContainText('Blocked versions are not known for "cluster": the configuration names no file for them.');
+  for (const { name } of example.apps) {
+    await expect(row(page, name)).toContainText(`Version not readable: GitHub does not show ${INFRA} to your account, or it does not exist.`);
+    await expect(row(page, name).getByRole('checkbox')).toHaveCount(0);
+  }
+  await expect(page.getByRole('img', { name: 'Healthy' })).toHaveCount(0);
+  await expect(page.getByRole('columnheader', { name: /^Production/ })).toContainText(`0 healthy, ${example.apps.length} not known`);
+});
+
+ready('a release from last evening, opened in the morning: what became of it is there, and nothing else claims a failure', async ({ page, live: { shop: { github, commits: { now, next } }, pass } }) => {
+  const start = (app: string) => github.dispatch(INFRA, 'promote.yml', { ref: 'main', inputs: { app, several: `${app}@${next}`, in_order: 'false', seen: `${app}@${now}`, block: '', dry_run: 'false' } }, github.people.hubert!);
+  start('catalog');
+  github.failing.add('checkout');
+  start('checkout');
+  await page.getByRole('button', { name: 'Sign out' }).click();
+  github.finish();
+  await pass(12 * HOUR);
+  await signIn(page);
+  await expect(mark(page, 'Catalog', 'Production', 'Healthy')).toBeVisible();
+  await expect(cell(page, 'Catalog', 'Production')).toContainText(`${short(next)}12 hours ago`);
+  await expect(mark(page, 'Checkout', 'Production', 'Failed')).toBeVisible();
+  await expect(panel(page)).toContainText('Nothing chosen yet'); // nobody looks up how such an old run ended, so the page does not mention it
+});
+
+ready('a start whose answer got lost, and nobody looked until its run was over: not known is not a failure', async ({ page, live: { shop: { github, expected, commits: { next } }, pass } }) => {
+  await pick(page, 'Checkout').check();
+  await page.clock.pauseAt(NOW + MINUTE); // the computer sleeps
+  github.losesAnswers = true;
+  expected.push(/ERR_FAILED/);
+  await approve(page).click();
+  await expect(panel(page)).toContainText('so it may have started. Look in GitHub first.');
+  github.losesAnswers = false;
+  github.finish();
+  await pass(HOUR);
+  const line = approved(page, 'Checkout');
+  await expect(line).toContainText('Not known how it went. Look in GitHub before you start it again.');
+  await expect(line.getByRole('link', { name: /^Not known how/ })).toHaveAttribute('href', `https://github.com/${INFRA}/actions/runs/1001`);
+  await expect(line.getByRole('img', { name: 'No result' })).toBeVisible();
+  await expect(panel(page)).not.toContainText(/failed/i);
+  await expect(cell(page, 'Checkout', 'Production')).toContainText(short(next));
+  await expect(mark(page, 'Checkout', 'Production', 'Healthy')).toBeVisible();
+});
+
+ready('a trial that the workflow does not obey: the page does not say that nothing was deployed', async ({ page, live: { shop, pass } }) => {
+  const { github, commits: { next } } = shop;
+  write(shop, (c) => { c.dryRun = true; });
+  await pass(MINUTE);
+  await expect(main(page).getByText('Trial: nothing is deployed', { exact: true })).toBeVisible();
+  await pick(page, 'Checkout').check();
+  await approve(page).click();
+  await expect(approved(page, 'Checkout')).toContainText('Waits for its turn');
+  github.runs[0]!.inputs.dry_run = 'false'; // a workflow that does not know the input
+  github.finish();
+  await pass(10_000);
+  await expect(cell(page, 'Checkout', 'Production')).toContainText(short(next));
+  await expect(approved(page, 'Checkout')).toContainText('This was a trial, but the workflow ran the job of this app. Look whether it was deployed.');
+  await expect(panel(page)).not.toContainText(/nothing was deployed/i);
+});
+
+ready('a list that somebody cancels in GitHub: what ran, what did not start, and nothing is "not known"', async ({ page, live: { shop: { github }, pass } }) => {
+  await pick(page, 'Catalog').check();
+  await pick(page, 'Checkout').check();
+  await panel(page).getByRole('button', { name: 'In this order' }).click();
+  await approve(page).click();
+  await expect(approved(page, 'Checkout')).toContainText('Waits for its turn');
+  const [run] = github.runs;
+  while (run!.jobs.find((j) => j.name === 'catalog')?.status !== 'completed') github.step();
+  github.cancel(run!);
+  await pass(10_000);
+  await expect(approved(page, 'Catalog')).toContainText('Runs on Production');
+  await expect(panel(page)).toContainText('The run ended before every app had started.');
+  await expect(panel(page)).toContainText('1 app after it did not start and is back in the list.');
+  await expect(panel(page).getByRole('link', { name: 'Open the run in GitHub' })).toHaveAttribute('href', `https://github.com/${INFRA}/actions/runs/1001`);
+  await expect(panel(page)).not.toContainText('Not known how it went');
+  await expect.poll(() => order(page)).toEqual(['checkout']);
 });

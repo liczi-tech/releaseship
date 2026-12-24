@@ -415,9 +415,9 @@ test('deployments: production only, with who, from, mode and result', async () =
 // ---- rule 9: blocked versions
 test('blocked: entries match by 7 to 40 characters, with or without sha-, and folded text is read whole', async () => {
   const w = checkoutOnly();
-  const [a, b, c, d] = [w.build(), w.build(), w.build(), w.build()];
-  for (const v of [a, b, c, d]) w.set('test', v);
-  w.infra.commit({ files: { 'k8s/blocked.yaml': `blocked:\n- app: checkout\n  version: ${a.slice(0, 7)}\n  reason: 'Refunds: paid\n    twice'\n  by: tom\n- app: checkout\n  version: sha-${b}\n  reason: B\n- app: checkout\n  version: ${c.slice(0, 6)}\n  reason: too short\n- app: catalog\n  version: ${d}\n  reason: another app\n- app: checkout\n  version: '9999999'\n  reason: nothing\n` } });
+  const [a, b, d] = [w.build(), w.build(), w.build()];
+  for (const v of [a, b, d]) w.set('test', v);
+  w.infra.commit({ files: { 'k8s/blocked.yaml': `blocked:\n- app: checkout\n  version: ${a.slice(0, 7)}\n  reason: 'Refunds: paid\n    twice'\n  by: tom\n- app: checkout\n  version: sha-${b}\n  reason: B\n- app: catalog\n  version: ${d}\n  reason: another app\n- app: checkout\n  version: '9999999'\n  reason: nothing\n` } });
   const s = await read(w);
   assert.deepEqual(s.blocked, { [`checkout@${a}`]: 'Refunds: paid twice', [`checkout@${b}`]: 'B' });
   assert.deepEqual(gaps(s, 'blocks', null), []);
@@ -443,8 +443,44 @@ test('blocked: no file in the target, no such file, or one that cannot be unders
   }
   w.infra.commit({ files: { 'k8s/blocked.yaml': `blocked:\n- app: checkout\n- app: checkout\n  version: ${v}\n` } });
   const half = await read(w);
-  assert.equal(gaps(half, 'blocks', null).length, 1);
+  assert.deepEqual(gaps(half, 'blocks', null), ['Blocked versions are not known for "cluster": the board cannot use entry 1 of k8s/blocked.yaml (checkout, no version). It needs an app and a version.']);
   assert.deepEqual(Object.keys(half.blocked), [`checkout@${v}`], 'what can be read still counts');
+});
+
+test('blocked: an entry with a typing mistake blocks nothing, so it is named and the rest still counts', async () => {
+  const w = checkoutOnly();
+  const [a, b] = [w.build(), w.build()];
+  for (const v of [a, b]) w.set('test', v);
+  const version = 'A version is 7 to 40 characters of a commit, only 0 to 9 and a to f, with or without sha- in front.';
+  const entry = (app: string, version: string) => `- app: ${app}\n  version: ${version}\n  reason: x\n`;
+  for (const [text, named] of [
+    [entry('checkout', a.slice(0, 6)), `(checkout, ${a.slice(0, 6)}). ${version}`],
+    [entry('checkout', `sha-${a.slice(0, 12).toUpperCase()}`), `(checkout, sha-${a.slice(0, 12).toUpperCase()}). ${version}`],
+    [entry('checkout', `${a}0`), `(checkout, ${a}0). ${version}`],
+    [entry('checkout', "''"), '(checkout, no version). It needs an app and a version.'],
+    [entry('checkout', '[1]'), '(checkout, no version). It needs an app and a version.'],
+    [entry("''", a), `(no app, ${a}). It needs an app and a version.`],
+    [`- version: ${a}\n`, `(no app, ${a}). It needs an app and a version.`],
+    ['- checkout\n', '(no app, no version). It needs an app and a version.'],
+    [entry('Checkout', a), `(Checkout, ${a}). This board writes the app as checkout.`],
+    [entry('checkout', 'x'.repeat(500)), `(checkout, ${'x'.repeat(60)}…). ${version}`],
+  ] as const) {
+    w.infra.commit({ files: { 'k8s/blocked.yaml': `blocked:\n${entry('checkout', b)}${text}` } });
+    const s = await read(w);
+    assert.deepEqual(gaps(s, 'blocks', null), [`Blocked versions are not known for "cluster": the board cannot use entry 2 of k8s/blocked.yaml ${named}`]);
+    assert.deepEqual(Object.keys(s.blocked), [`checkout@${b}`]);
+  }
+  w.infra.commit({ files: { 'k8s/blocked.yaml': `blocked:\n${entry('checkout', 'abc')}${entry('checkout', 'abd')}` } });
+  assert.equal(gaps(await read(w), 'blocks', null).length, 2, 'each on its own');
+  // An old version is not on the board any more, and the file can have apps that this board does not show, with tags of their own.
+  w.infra.commit({ files: { 'k8s/blocked.yaml': `blocked:\n${entry('checkout', '1234567')}${entry('payments', a)}${entry('payments', '1.10')}` } });
+  assert.deepEqual(gaps(await read(w), 'blocks', null), []);
+  w.infra.commit({ files: { 'k8s/blocked.yaml': `blocked:\n${entry('payments', 'sha-abc')}` } });
+  assert.match(gaps(await read(w), 'blocks', null).join(), /entry 1 of .* \(payments, sha-abc\)/, 'a commit for sure');
+  // Nor is a tag wrong that the board has not read: older than what it read, or not on test yet.
+  w.infra.commit({ files: { 'k8s/blocked.yaml': `blocked:\n${entry('checkout', '1.9')}` } });
+  w.set('test', '1.10');
+  assert.deepEqual(gaps(await read(w), 'blocks', null), []);
 });
 
 test('blocked: an entry without a reason still blocks', async () => {
@@ -464,7 +500,8 @@ test('blocked: an image tag with a short commit matches too, in both directions'
     const w = checkoutOnly();
     w.set('test', tag);
     w.infra.commit({ files: { 'k8s/blocked.yaml': `blocked:\n- app: checkout\n  version: ${entry}\n  reason: Broken\n` } });
-    assert.deepEqual((await read(w)).blocked, { [`checkout@${tag}`]: 'Broken' }, `${tag} ${entry}`);
+    const s = await read(w);
+    assert.deepEqual([s.blocked, gaps(s, 'blocks', null)], [{ [`checkout@${tag}`]: 'Broken' }, []], `${tag} ${entry}`);
   }
 });
 

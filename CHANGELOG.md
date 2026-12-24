@@ -43,3 +43,10 @@ Format: [Keep a Changelog](https://keepachangelog.com/).
 - A trial: `"dryRun": true` in the file of the board. When it ends, the list is emptied. An unknown field at the top of that file is now an error.
 - Opening or reloading a board costs far fewer requests: 23 instead of 1,076 for 30 apps of 30 versions, or 198 when there
   are merge commits between them. When few are left for the hour, the board reads every 5 minutes and says so.
+- An entry in the file of blocked versions that blocks nothing because of a typing mistake is named on the board.
+- When a trial ends, the page says so also when it refuses an approval at the same moment.
+- When the workflow does run an app in a trial, the page says that instead of "nothing was deployed".
+- A list that somebody cancels in GitHub reads "The run ended before every app had started", with what is back in the list.
+- "No result. Look in GitHub before you try again." now reads "Not known how it went. Look in GitHub before you start it
+  again.", and the first read says how long it can take.
+- A checklist for the first trial, from a dry run to one app for real: `docs/trial.md`.

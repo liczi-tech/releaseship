@@ -357,6 +357,13 @@ test('nothing starts when the file, the versions or the results cannot be read',
     await w.release(w.deploy());
     assert.equal(w.starts(), 1);
   });
+  await t.test('nor is an entry with a typing mistake: the page names it, and the workflow checks the file', async (t) => {
+    const w = await ready(t);
+    w.infra.commit({ files: { 'k8s/blocked.yaml': `blocked:\n- app: checkout\n  version: ${w.commits.next.slice(0, 6)}\n  reason: x\n` } });
+    await w.release(w.deploy());
+    assert.equal(w.starts(), 1);
+    assert.match(w.source.getSnapshot()!.gaps.map((g) => g.text).join(), new RegExp(`cannot use entry 1 of k8s/blocked.yaml \\(checkout, ${w.commits.next.slice(0, 6)}\\)`));
+  });
 });
 
 test('a repository that was renamed: GitHub would lead to its new owner, so nothing starts', async (t) => {
