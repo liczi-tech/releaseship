@@ -237,6 +237,151 @@ test('releases: tested is the last result on test, also from an earlier time the
   assert.deepEqual((await tested()).at(-1), ['1', 'failed']);
 });
 
+// ---- the gate: over all the times when test asked for exactly this version, the newest result counts, as in the workflow
+/** Production runs 1. Test had 2 with these results, one per time there, and 3 failed after each of them. Now Git asks for 2 again. */
+function backOnTest(...results: (string | null)[]) {
+  const w = checkoutOnly();
+  const [one, two, three] = [w.build(), w.build(), w.build()];
+  w.result(w.set('test', one), 'test', 'SUCCESS');
+  w.result(w.set('prod', one), 'prod', 'SUCCESS');
+  const times = results.map((state) => {
+    const oid = w.set('test', two);
+    if (state) w.result(oid, 'test', state);
+    w.result(w.set('test', three), 'test', 'FAILURE');
+    return oid;
+  });
+  return { ...w, one, two, three, times, back: w.set('test', two) };
+}
+const gate = (w: { config: BoardConfig }, s: Snapshot, version: string) => releaseAction(w.config, w.config.apps[0]!, { ...s, can: { targets: ['pin'] } }, version);
+const DEPLOY = { action: 'deploy' };
+const UNCONFIRMED = { action: null, why: 'unconfirmed' };
+const UNHEALTHY = { action: null, why: 'unhealthy' };
+
+test('gate: test confirmed 2, the migration of 3 failed, Git went back to 2, and nothing is ever reported again: 2 can be released', async () => {
+  const w = backOnTest('SUCCESS');
+  w.infra.commit({ message: 'Something else' }); // no result on a later commit either
+  const s = await read(w);
+  assert.deepEqual(gate(w, s, w.two), DEPLOY);
+  assert.deepEqual(gate(w, s, w.three), { action: null, why: 'not-tested' });
+  assert.deepEqual(place(s), { version: w.two, health: 'unknown', at: w.infra.commits.get(w.back)!.at, confirmedAt: w.infra.commits.get(w.times[0]!)!.statuses[0]!.createdAt }, 'nobody reported a health for now');
+  assert.deepEqual(gaps(s, 'result'), [`No result for ${w.two.slice(0, 7)} on Test: none was found since it came back.`]);
+});
+
+test('gate: 2 is refused when it never had a result, whatever 1 and 3 had', async () => {
+  for (const w of [backOnTest(), backOnTest(null), backOnTest(null, null)]) {
+    const s = await read(w);
+    assert.deepEqual([gate(w, s, w.two), place(s)!.confirmedAt], [UNCONFIRMED, undefined]);
+  }
+  const w = backOnTest(null);
+  w.result(w.set('test', w.three), 'test', 'SUCCESS'); // of 3, and not of 2
+  w.set('test', w.two);
+  assert.deepEqual(gate(w, await read(w), w.two), UNCONFIRMED);
+});
+
+test('gate: a success of 2 is not one of 3', async () => {
+  const w = checkoutOnly();
+  const [one, two, three] = [w.build(), w.build(), w.build()];
+  w.set('prod', one);
+  w.result(w.set('test', two), 'test', 'SUCCESS');
+  w.set('test', three);
+  const s = await read(w);
+  assert.deepEqual([gate(w, s, three), gate(w, s, two)], [UNCONFIRMED, DEPLOY]);
+});
+
+test('gate: the newest result of 2 counts, also when an older one is a success', async () => {
+  for (const [results, expected] of [[['SUCCESS', 'FAILURE'], UNHEALTHY], [['SUCCESS', 'ERROR'], UNHEALTHY], [['SUCCESS', 'PENDING'], UNCONFIRMED], [['SUCCESS', 'EXPECTED'], UNCONFIRMED],
+    [['SUCCESS', 'FAILURE', null], UNHEALTHY], [['FAILURE', 'SUCCESS'], DEPLOY], [['PENDING', 'SUCCESS', null], DEPLOY]] as const) {
+    const w = backOnTest(...results);
+    const s = await read(w);
+    assert.deepEqual([gate(w, s, w.two), place(s)!.health, place(s)!.confirmedAt !== undefined], [expected, 'unknown', expected === DEPLOY], results.join());
+  }
+  for (const [state, expected] of [['FAILURE', UNHEALTHY], ['PENDING', UNCONFIRMED], ['SUCCESS', DEPLOY]] as const) {
+    const w = backOnTest('SUCCESS');
+    w.result(w.back, 'test', state); // of now
+    const s = await read(w);
+    assert.deepEqual([gate(w, s, w.two), place(s)!.confirmedAt], [expected, undefined], state);
+  }
+  const w = backOnTest('SUCCESS');
+  w.result(w.times[0]!, 'test', 'FAILURE', '2026-12-23T09:59:00Z');
+  w.infra.commits.get(w.times[0]!)!.statuses.shift(); // GitHub gives the newest one per name
+  w.result(w.back, 'test', 'SUCCESS');
+  assert.deepEqual(gate(w, await read(w), w.two), UNHEALTHY, 'the time of the result decides, not the order of the commits');
+});
+
+test('gate: the same tag with another digest is another image, so the result from before does not count for it', async () => {
+  const w = checkoutOnly();
+  const [one, two, three] = [w.build(), w.build(), w.build()];
+  const pin = (digest: string) => `sha-${two}\n  digest: sha256:${digest}`;
+  w.set('prod', one);
+  w.result(w.set('test', pin('a')), 'test', 'SUCCESS');
+  w.result(w.set('test', three), 'test', 'FAILURE');
+  w.set('test', pin('a'));
+  assert.deepEqual(gate(w, await read(w), two), DEPLOY);
+  w.set('test', pin('b'));
+  assert.deepEqual(gate(w, await read(w), two), UNCONFIRMED, 'the digest changed while it was there');
+  w.result(w.set('test', three), 'test', 'FAILURE');
+  assert.deepEqual(gate(w, await read(w), two), UNCONFIRMED, 'also when test has moved on');
+  w.set('test', pin('b'));
+  assert.deepEqual(gate(w, await read(w), two), UNCONFIRMED);
+});
+
+test('gate: the result from before is looked for on older pages, and what cannot be read does not count', async () => {
+  const w = checkoutOnly();
+  const [one, two, three] = [w.build(), w.build(), w.build()];
+  w.set('prod', one);
+  w.result(w.set('test', two), 'test', 'SUCCESS');
+  for (let i = 0; i < 150; i++) w.infra.commit();
+  w.result(w.set('test', three), 'test', 'FAILURE');
+  w.set('test', two);
+  assert.deepEqual(gate(w, await read(w), two), DEPLOY);
+  assert.equal(w.github.seen.filter((x) => x.endsWith('Results')).length, 2);
+  for (const readable of [1, 0]) {
+    let page = 0;
+    w.github.instead = (what) => (what.endsWith('Results') && ++page > readable ? new Response('', { status: 502 }) : undefined);
+    const s = await read(w);
+    assert.deepEqual(gate(w, s, two), UNCONFIRMED);
+    assert.match(gaps(s, 'result').join(), /GitHub did not answer/);
+    assert.ok(s.gaps.some((g) => g.env === 'test' && g.unread));
+  }
+});
+
+test('gate: an older success does not count while the commit of a newer time was not read', async () => {
+  // GitHub lists commits by their date. The one that brought 2 back has a date from long ago, so it stands behind everything else.
+  for (const later of [false, true]) {
+    const w = backOnTest('SUCCESS');
+    const late = w.infra.commits.get(w.back)!;
+    late.at = '2026-12-01T00:00:01Z';
+    w.result(w.back, 'test', 'FAILURE', '2026-12-20T00:00:00Z');
+    if (later) { w.result(w.set('test', w.three), 'test', 'FAILURE'); w.set('test', w.two); } // now it is one in between
+    for (let i = 0; i < 3; i++) w.infra.commit();
+    assert.deepEqual(gate(w, await read(w), w.two), UNHEALTHY);
+    w.github.instead = async (what, body) => {
+      if (!what.endsWith('Results')) return undefined;
+      const answer = await answerOf(w.github, body);
+      w.github.instead = again;
+      const { history } = answer.data.repository.object;
+      const from = history.nodes.findIndex((n: { oid: string }) => n.oid === w.back);
+      history.nodes.splice(from, 1);
+      history.pageInfo = { hasNextPage: true, endCursor: '1' };
+      return Response.json(answer);
+    };
+    const again = (what: string) => (what.endsWith('Results') ? new Response('', { status: 502 }) : undefined);
+    const s = await read(w);
+    assert.deepEqual([gate(w, s, w.two), place(s)!.confirmedAt], [UNCONFIRMED, undefined], String(later));
+  }
+});
+
+test('gate: a newer result that cannot be checked does not let an older success through', async () => {
+  // The failure of now sits on a later commit. There are merges, so the board looks what the file said there, and GitHub does not answer.
+  const w = backOnTest('SUCCESS');
+  w.infra.commit({ message: 'Merge', parents: [w.infra.commit({ branch: 'side', parents: [w.back] }), w.back] });
+  w.result(w.infra.branches.main!, 'test', 'FAILURE');
+  assert.deepEqual(gate(w, await read(w), w.two), UNHEALTHY);
+  w.github.instead = (what) => (what.endsWith('Files') ? new Response('', { status: 502 }) : undefined);
+  const s = await read(w);
+  assert.deepEqual([gate(w, s, w.two), place(s)!.health, place(s)!.confirmedAt], [UNCONFIRMED, 'unknown', undefined]);
+});
+
 test('releases: an app without a test environment has only those of production, and a gap', async () => {
   const w = checkoutOnly({ gate: 'none', versions: { prod: versions('checkout').prod! } });
   w.result(w.set('prod', w.build()), 'prod', 'SUCCESS');
