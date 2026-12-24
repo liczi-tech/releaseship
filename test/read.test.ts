@@ -459,6 +459,23 @@ test('gate: no more pages are read than the answer needs', async () => {
   assert.deepEqual([await pages({}, null), await pages({}, 'SUCCESS'), await pages({ gate: 'none' }, null)], [2, 1, 1]);
 });
 
+test('gate: of two results at the same second the bad one counts', async () => {
+  for (const results of [['SUCCESS', 'FAILURE'], ['FAILURE', 'SUCCESS']]) {
+    const w = backOnTest(null, null);
+    for (const [i, state] of results.entries()) w.result(w.times[i]!, 'test', state, '2026-12-20T00:00:00Z');
+    const s = await read(w);
+    assert.deepEqual([gate(w, s, w.two).action, place(s)!.confirmedAt], [null, undefined], results.join());
+  }
+});
+
+test('place: production does not say that an earlier result counts', async () => {
+  const w = checkoutOnly();
+  w.result(w.set('prod', '1'), 'prod', 'SUCCESS');
+  w.result(w.set('prod', '2'), 'prod', 'FAILURE');
+  const back = w.set('prod', '1');
+  assert.deepEqual(place(await read(w), 'prod'), { version: '1', health: 'unknown', at: w.infra.commits.get(back)!.at });
+});
+
 test('gate: a newer result that cannot be checked does not let an older success through', async () => {
   // The failure of now sits on a later commit. There are merges, so the board looks what the file said there, and GitHub does not answer.
   const w = backOnTest('SUCCESS');
