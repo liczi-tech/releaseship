@@ -365,7 +365,16 @@ ready('the answer is lost: look in GitHub, the app is held after one start, and 
   await send.click();
   await expect(dialog).toBeVisible();
   expect(github.dispatched).toHaveLength(1);
-  await dialog.getByRole('checkbox', { name: /^Start this anyway/ }).check();
+  const sure = dialog.getByRole('checkbox', { name: /^Start this anyway/ });
+  await expect(sure).toBeFocused(); // the browser asks for it
+  const reason = dialog.getByRole('textbox', { name: 'Reason for blocking' });
+  await reason.press('Enter');
+  await expect(reason).toBeFocused(); // Enter in a field does not even ask
+  await sure.check();
+  await sure.press('Enter');
+  await page.waitForTimeout(300);
+  await expect(send).toBeEnabled({ timeout: 2_000 });
+  expect(github.dispatched).toHaveLength(1);
   await send.click();
   await expect(dialog).toBeHidden();
   expect(github.dispatched.map((d) => d.inputs.several.split('@')[1]).at(-1)).toBe(before);
@@ -613,9 +622,62 @@ for (const { from, hash, opens, confirms, next } of WAYS) {
     await page.keyboard.up('Enter');
     await expect(confirm).toBeEnabled();
     expect(github.dispatched).toEqual([]);
-    await page.keyboard.press('Enter');
+    await expect(next === 'SUCCESS' ? dialog.getByRole('combobox') : confirm).toBeFocused();
+    await confirm.press('Enter');
     await expect(dialog).toBeHidden();
     expect(github.dispatched).toHaveLength(1);
+  });
+}
+
+for (const by of ['Tab and Enter', 'a click'] as const) {
+  ready(`Enter in a field of the dialog starts nothing, only its button does: ${by}`, async ({ page, live: { shop: { github, set, commits: { before, now, next } }, pass } }) => {
+    set('prod', next, ['checkout'], 'SUCCESS'); // so there are two versions to go back to
+    await pass(MINUTE);
+    await expect(cell(page, 'Checkout', 'Production')).toContainText(short(next));
+    await go(page, '#/apps/checkout');
+    const opener = page.getByRole('button', { name: /^Roll back Checkout$/ });
+    await opener.press('Enter');
+    const dialog = page.getByRole('dialog', { name: 'Roll back Checkout' });
+    const choice = dialog.getByRole('combobox', { name: 'Version to go back to' });
+    const block = dialog.getByRole('checkbox', { name: /^Block / });
+    const reason = dialog.getByRole('textbox', { name: 'Reason for blocking' });
+    const confirm = dialog.getByRole('button', { name: /^Roll back to/ });
+    const enterDoesNothing = async (field: Locator) => {
+      await expect(field).toBeFocused();
+      await page.keyboard.press('Enter');
+      await page.waitForTimeout(300); // a start would be on its way by now
+      await expect(confirm).toBeEnabled({ timeout: 2_000 }); // it is disabled while it sends, and gone after that
+      await expect(field).toBeFocused();
+      expect(github.dispatched).toEqual([]);
+      if (await field.evaluate((el) => el.matches(':open'))) await page.keyboard.press('Escape'); // on Linux Enter opens the list of the choice
+    };
+    await expect(choice).toHaveValue(now);
+    await enterDoesNothing(choice);
+    await page.keyboard.press('Escape');
+    await expect(page.locator('dialog')).toHaveCount(0);
+    await expect(opener).toBeFocused();
+    await opener.press('Enter');
+    await expect(choice).toBeFocused();
+
+    // On a Mac the arrow opens a list of the system, which gets no keys from a test. Typing chooses there without opening it.
+    if (process.platform === 'darwin') await page.keyboard.type(short(before));
+    else await page.keyboard.press('ArrowDown');
+    await expect(choice).toHaveValue(before);
+    await enterDoesNothing(choice);
+    await page.keyboard.press('Tab');
+    await enterDoesNothing(block);
+    await expect(block).toBeChecked();
+    await page.keyboard.press('Tab');
+    await page.keyboard.type('Refunds are paid twice');
+    await enterDoesNothing(reason);
+
+    if (by === 'a click') await confirm.click();
+    else {
+      for (const button of [dialog.getByRole('button', { name: 'Cancel' }), confirm]) { await page.keyboard.press('Tab'); await expect(button).toBeFocused(); }
+      await page.keyboard.press('Enter');
+    }
+    await expect(dialog).toBeHidden();
+    expect(github.dispatched.map((d) => [d.inputs.several, d.inputs.block])).toEqual([[`checkout@${before}`, 'Refunds are paid twice']]);
   });
 }
 
