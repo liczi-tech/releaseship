@@ -60,6 +60,21 @@ test('gate: an older version needs a good last result on test, when the source t
   assert.deepEqual(act('2.8.0', tested()), { action: 'deploy' });
 });
 
+test('gate: a good result from before counts only while nothing is known about now', () => {
+  const confirmedAt = '2026-12-24T08:00:00Z';
+  const tested = (place: Facts['apps'][string][string], result: 'healthy' | 'failed' | 'unknown' = 'healthy') => facts((s) => { s.apps.checkout!.test = place; s.releases.checkout![0]!.tested = result; });
+  assert.deepEqual(act('2.8.1', tested({ version: '2.8.1', health: 'unknown', confirmedAt })), { action: 'deploy' });
+  assert.deepEqual(act('2.8.1', tested({ version: '2.8.1', health: 'unknown' })), { action: null, why: 'unconfirmed' });
+  assert.deepEqual(act('2.8.1', tested({ version: '2.8.1', health: 'syncing', confirmedAt })), { action: null, why: 'unconfirmed' });
+  assert.deepEqual(act('2.8.1', tested({ version: '2.8.1', health: 'degraded', confirmedAt })), { action: null, why: 'unhealthy' });
+  for (const version of ['2.8.0', null]) assert.deepEqual(act('2.8.1', tested({ version, wanted: '2.8.1', health: 'unknown', confirmedAt })), { action: null, why: 'unhealthy' }, 'something else runs there');
+  // The newest result of all decides, also against what is reported now.
+  for (const health of ['healthy', 'unknown'] as const) {
+    assert.deepEqual(act('2.8.1', tested({ version: '2.8.1', health, confirmedAt }, 'failed')), { action: null, why: 'unhealthy' });
+    assert.deepEqual(act('2.8.1', tested({ version: '2.8.1', health, confirmedAt }, 'unknown')), { action: null, why: 'unconfirmed' });
+  }
+});
+
 test('what was recorded about a version decides whether it ran on production', () => {
   type Status = Facts['deployments'][number]['status'];
   const recorded = (...results: Status[]) => act('2.5.0', facts((s) => {

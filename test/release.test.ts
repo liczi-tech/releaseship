@@ -3,7 +3,7 @@ import test, { type TestContext } from 'node:test';
 import assert from 'node:assert/strict';
 import { Refused, type BoardConfig, type Problem, type ProblemCode, type ReleaseRequest, type Snapshot } from '../src/contract.ts';
 import { checkFresh, checkRequest, fullVersion } from '../src/model.ts';
-import { INFRA, readyShop } from './fixtures/harbor-shop.ts';
+import { file, INFRA, kustomization, readyShop } from './fixtures/harbor-shop.ts';
 import { FILE, HOUR, settled, tabs } from './live-page.ts';
 
 /** Three apps that wait, and Mona in front of them. */
@@ -216,6 +216,15 @@ test('check 8: blocked, not-tested, unhealthy, unconfirmed, never-ran, current. 
     });
     await refused(w, { ...w.back(), items: [{ app: 'checkout', from: w.shop.branches.main!, to: w.commits.next }] }, 'never-ran', { app: 'checkout' });
   });
+});
+
+test('check 8: test confirmed the version, the next one failed, and nothing was reported since Git went back: it is started, once', async (t) => {
+  const w = await ready(t);
+  w.set('test', w.shop.commit({ message: 'Newer', files: { 'services/checkout/a.ts': 'Newer' } }), ['checkout'], 'FAILURE');
+  w.infra.commit({ files: { [file('test', 'checkout')]: kustomization({ checkout: `sha-${w.commits.next}` }) } });
+  await w.release(w.deploy());
+  assert.deepEqual([w.starts(), w.github.dispatched[0].inputs.several], [1, `checkout@${w.commits.next}`]);
+  assert.equal(w.source.getSnapshot()!.apps.checkout!.test!.health, 'unknown');
 });
 
 test('check 9, bad-request: only a rollback blocks a version', async (t) => {

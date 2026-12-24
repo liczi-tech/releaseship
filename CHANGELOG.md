@@ -62,3 +62,4 @@ Format: [Keep a Changelog](https://keepachangelog.com/).
   Every board has a link "All boards". The last 10 boards you opened are on top, also those on another branch.
 - That list is kept in your browser, so it is there at once the next time: names, titles and times, until you sign out or
   for 7 days (`SECURITY.md`).
+- A version that test confirmed can be released also when the next one failed there, Git went back, and Argo CD had nothing to report.

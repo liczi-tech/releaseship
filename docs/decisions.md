@@ -60,7 +60,8 @@ These stand unless the owner changes them. Each names the task that builds it.
     the API. Without any, the board says the workflow refused and links to the job. *Rejected:* searching the job
     log, whose text has no fixed form.
 16. **No result on test means not releasable** for an app with the gate `healthy` (01). *Rejected:* a warning only.
-    An app whose test reports nothing yet can say `"gate": "none"`.
+    An app whose test reports nothing yet can say `"gate": "none"`. Which result counts when a version was on test more
+    than once: [requirements](requirements.md#4-results-in-github).
 17. **A version whose result is unknown can still be rolled back to**, and the board says that nobody recorded
     whether it ran (01). A version that only ever failed is not offered. In an incident a labelled choice is
     better than none. *Rejected:* only confirmed versions.

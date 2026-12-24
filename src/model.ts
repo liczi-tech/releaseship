@@ -5,7 +5,7 @@ import type { Abilities, App, AppId, BoardConfig, Deployment, EnvId, Gap, Mode, 
 /** What the rules need to know. A `Snapshot` has it, and so has the data of the demo. */
 export interface Facts {
   releases: Record<AppId, Pick<Release, 'version' | 'tested'>[]>;
-  apps: Record<AppId, Record<EnvId, Pick<Place, 'version' | 'wanted' | 'health' | 'sync'>>>;
+  apps: Record<AppId, Record<EnvId, Pick<Place, 'version' | 'wanted' | 'health' | 'sync' | 'confirmedAt'>>>;
   deployments: Pick<Deployment, 'app' | 'from' | 'to' | 'status'>[];
   blocked: Record<string, string>;
   /** Missing: every kind of target can be started. */
@@ -196,14 +196,12 @@ export function releaseAction(config: BoardConfig, app: App, state: Facts, versi
     const ahead = there ? deployMode(state.releases[app.id], wanted(there), version) : null;
     if (!there || ahead === null) return { action: null, why: 'unknown' };
     if (ahead === 'deploy') return { action: null, why: 'not-tested' };
-    if (ahead === 'redeploy') {
-      if (there.wanted || there.health === 'degraded') return { action: null, why: 'unhealthy' };
-      if (there.health !== 'healthy') return { action: null, why: 'unconfirmed' };
-    } else {
-      const tested = state.releases[app.id]?.find((r) => r.version === version)?.tested;
-      if (tested === 'failed') return { action: null, why: 'unhealthy' };
-      if (tested === 'unknown') return { action: null, why: 'unconfirmed' };
-    }
+    // The newest result of all the times it was there decides, as in the workflow. What is known about now can only refuse.
+    const tested = state.releases[app.id]?.find((r) => r.version === version)?.tested;
+    const now = ahead === 'redeploy' ? there : null;
+    if (tested === 'failed' || now?.wanted || now?.health === 'degraded') return { action: null, why: 'unhealthy' };
+    const confirmed = !now || now.health === 'healthy' || (now.health === 'unknown' && now.confirmedAt !== undefined);
+    if (tested === 'unknown' || !confirmed) return { action: null, why: 'unconfirmed' };
   }
   return { action: 'deploy' };
 }

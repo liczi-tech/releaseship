@@ -5,7 +5,7 @@ import { appStatus, earlierVersions, gateEnv, releaseAction, type Status } from 
 import { useBoard, type BoardView, type Environment, type Page } from './context.ts';
 import { NOT_VISIBLE, Reason } from './Dashboard.tsx';
 import { Mark } from './marks.tsx';
-import { AfterFailure, ago, BackButton, Cell, healthOf, ManualSteps, Nothing, Outside, PickButton, plural, Progress, RunCell, RunMark, sentence, Ver, What, WithAction } from './parts.tsx';
+import { AfterFailure, ago, BackButton, Cell, CountsFromBefore, healthOf, ManualSteps, Nothing, Outside, PickButton, plural, Progress, RunCell, RunMark, sentence, Ver, What, WithAction } from './parts.tsx';
 
 const NO_RECORD = 'No result was recorded for this version';
 
@@ -205,6 +205,7 @@ export function AppPage({ app, from, arrived }: { app: App; from: Page; arrived:
       </div>
       <Notices app={app} st={st} />
       {gaps.length ? <ul className="advice">{gaps.map((g) => <li key={g.what + g.env + g.text}>{g.text}</li>)}</ul> : null}
+      {st.kind === 'ready' ? <CountsFromBefore app={app} v={st.to!} className="advice" /> : null}
       <Flow app={app} st={st} arrived={arrived} />
       {releases.length ? <div className="card">
         <table className="versions">

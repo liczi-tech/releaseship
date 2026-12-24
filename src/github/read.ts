@@ -1,7 +1,7 @@
 // Turns GitHub's answers into what the board shows. What it cannot find out becomes a gap, never a good guess.
 import { parse } from 'yaml';
 import { Refused, type App, type BoardConfig, type Change, type Deployment, type EnvId, type Gap, type Place, type Release, type Snapshot, type VersionFile } from '../contract.ts';
-import { deployMode, isObject, SHORT } from '../model.ts';
+import { deployMode, gateEnv, isObject, SHORT } from '../model.ts';
 import type { GitHub, GraphqlError } from './client.ts';
 import { between, MOST, type CodeCommit, type Graph, type Oid, type Range } from './history.ts';
 
@@ -27,7 +27,7 @@ type Result = 'healthy' | 'failed' | 'syncing' | 'unknown';
 /** A commit that gave an app another version in one environment. */
 interface VersionChange { /** null: the file cannot be read there. */ version: string | null; from: string | null; oid: Oid; at: string; by: string | null; /** The oldest commit read, so it may have been so before. */ edge: boolean }
 /** One app in one environment, and what is known about it. */
-interface Spot { app: App; env: EnvId; source: VersionFile; /** Newest first. */ changes: VersionChange[]; results: Map<Oid, { state: Result; at: string; /** The commit it was reported for. */ on: Oid }> }
+interface Spot { app: App; env: EnvId; source: VersionFile; /** The image that Git asks for now. */ pin?: string; /** Newest first. */ changes: VersionChange[]; results: Map<Oid, { state: Result; at: string; /** The commit it was reported for. */ on: Oid }>; /** As in `Place`. */ confirmedAt?: string }
 /** The commits that touch a path, back from one commit. */
 interface Touches { oids: Set<Oid>; oldest: string; complete: boolean }
 /** One app, and what is found out about its releases on the way. */
@@ -47,13 +47,14 @@ function readYaml(text: string | null | undefined): Record<string, unknown> {
   } catch { return {}; }
 }
 
-/** The version of an image in a Kustomization: the commit its tag names, else the tag. Null when the file does not say one clearly. */
-export function versionOf(text: string | null | undefined, image: string): string | null {
+/** The version of an image in a Kustomization: the commit its tag names, else the tag. Null when the file does not say one clearly. The pin tells the same tag with another digest apart. */
+function pinOf(text: string | null | undefined, image: string): { version: string | null; pin: string } {
   const { images } = readYaml(text);
   const mine = Array.isArray(images) ? images.filter((i) => isObject(i) && i.name === image) : [];
-  const tag = mine.length === 1 ? mine[0].newTag : null;
-  return typeof tag === 'string' && tag !== '' ? COMMIT.exec(tag)?.[1] ?? tag : null;
+  const { newTag: tag, newName, digest } = mine.length === 1 ? mine[0] : {};
+  return { version: typeof tag === 'string' && tag !== '' ? COMMIT.exec(tag)?.[1] ?? tag : null, pin: JSON.stringify([tag, newName, digest]) };
 }
+export const versionOf = (text: string | null | undefined, image: string) => pinOf(text, image).version;
 
 /** Whether an entry in the list of blocked versions means this one. Both can be a commit cut to 7 characters or more. */
 function sameVersion(entry: string, version: string): boolean {
@@ -197,6 +198,7 @@ export async function readBoard({ config, github, now, dryRun, cache }: { config
         if (!history || spoils(errors, `f${i}`)) { lost(users, `GitHub did not give the history of ${file}.`); continue; }
         for (const spot of users) {
           spot.changes = versionChanges(history, spot.source.image);
+          spot.pin = pinOf(textAt(history.nodes[0]), spot.source.image).pin;
           if (spot.changes[0]?.version == null) {
             lost([spot], history.nodes[0]?.file ? `${file} on branch ${branch} of ${repo} has no readable tag for ${spot.source.image}.` : `There is no ${file} on branch ${branch} of ${repo}.`);
           }
@@ -211,9 +213,16 @@ export async function readBoard({ config, github, now, dryRun, cache }: { config
 
     const commits: BranchCommit[] = [];
     const read = new Set<Oid>();
-    const current = mine.flatMap((s) => (s.changes[0]?.version == null ? [] : [s.changes[0].oid]));
+    /** The gate counts results from an earlier time of the version too. */
+    const counts = ({ app, env }: Spot) => app.gate !== 'none' && gateEnv(config, app) === env;
+    /** Whether a commit was not read that can have a result which counts: the one of now, and without a result of now those of every earlier time. */
+    const open = (spot: Spot) => {
+      const [now, ...older] = spot.changes;
+      return now?.version != null && (!read.has(now.oid) || (counts(spot) && !spot.results.has(now.oid) && older.some((c) => c.version === now.version && !read.has(c.oid))));
+    };
+    const context = ({ app, env }: Spot) => `argocd/${env}/${app.id}`;
     let problem = '';
-    for (let page = 0, cursor: string | null = null; page < PAGES && current.some((oid) => !read.has(oid)); page++) {
+    for (let page = 0, cursor: string | null = null; page < PAGES && mine.some(open); page++) {
       const answer: Refused | Answer = await orRefused(query(`query Results($owner: String!, $name: String!, $tip: GitObjectID!, $cursor: String) {
         repository(owner: $owner, name: $name) { object(oid: $tip) { ... on Commit { history(first: 100, after: $cursor) { pageInfo { hasNextPage endCursor }
           nodes { oid parents(first: 10) { nodes { oid } } status { contexts { context state createdAt } } } } } } } }`, { ...inRepo(repo), tip, cursor }));
@@ -221,27 +230,52 @@ export async function readBoard({ config, github, now, dryRun, cache }: { config
       if (!history) { problem = answer instanceof Refused ? answer.problem.text : 'GitHub gave only a part of them.'; break; }
       commits.push(...history.nodes);
       for (const { oid } of history.nodes) read.add(oid);
+      const after = descendants(commits);
+      for (const spot of mine) spot.results = resultsOf(spot.changes, context(spot), commits, after);
       if (!history.pageInfo.hasNextPage) break;
       cursor = history.pageInfo.endCursor;
     }
-    const after = descendants(commits);
-    for (const spot of mine) spot.results = resultsOf(spot.changes, `argocd/${spot.env}/${spot.app.id}`, commits, after);
     // Where branches were merged, Git can leave a change out of the history of a file. So look what the file said at the commit with the result.
     const doubtful = commits.some((c) => c.parents.nodes.length > 1) ? mine.flatMap((spot) => spot.changes.flatMap(({ oid, version }) => {
       const on = spot.results.get(oid)?.on ?? oid;
       return on === oid ? [] : [{ spot, oid, version, look: { on, file: spot.source.file } }];
     })) : [];
-    const texts = await each('Files', repo, doubtful.map((d) => d.look), FILES, ({ on, file }) => `object(oid: ${JSON.stringify(on)}) { ... on Commit { file(path: ${JSON.stringify(file)}) { object { ... on Blob { text isTruncated } } } } }`, textAt);
+    const filesAt = (looks: { on: Oid; file: string }[]) => each('Files', repo, looks, FILES, ({ on, file }) => `object(oid: ${JSON.stringify(on)}) { ... on Commit { file(path: ${JSON.stringify(file)}) { object { ... on Blob { text isTruncated } } } } }`, textAt);
+    const texts = await filesAt(doubtful.map((d) => d.look));
     for (const [i, { spot, oid, version }] of doubtful.entries()) {
       const text = texts[i];
-      if (text instanceof Refused || versionOf(text, spot.source.image) !== version) spot.results.delete(oid);
+      if (text instanceof Refused) spot.results.get(oid)!.state = 'unknown'; // it stays, or an older success would count instead
+      else if (versionOf(text, spot.source.image) !== version) spot.results.delete(oid);
+    }
+    /**
+     * When the image that Git asks for now was reported healthy, if that is the newest result of it. What the file said at the
+     * commit with a result decides, because its history can lack changes. Where nobody can tell, nothing older counts.
+     */
+    async function confirmed(spot: Spot): Promise<string | undefined> {
+      const { file, image } = spot.source;
+      const results = commits.flatMap(({ oid, status }) => (status?.contexts ?? []).filter((c) => c.context === context(spot)).map((c) => ({ oid, at: c.createdAt, good: RESULTS[c.state] === 'healthy' })))
+        .sort((a, b) => newestFirst(a, b) || Number(a.good) - Number(b.good));
+      // shortcut: 100 results are 10 requests for an app, once per tab. Look further when a version is refused because more were reported after it.
+      for (const some of chunks(results.slice(0, 100), FILES)) {
+        const texts = await filesAt(some.map(({ oid }) => ({ on: oid, file })));
+        for (const [i, { at, good }] of some.entries()) {
+          const text = texts[i];
+          const there = text instanceof Refused ? null : pinOf(text, image);
+          if (there?.version == null) return undefined;
+          if (there.pin === spot.pin) return good ? at : undefined;
+        }
+      }
+      return undefined;
     }
     for (const spot of mine) {
       const [now] = spot.changes;
       if (now?.version == null || (spot.results.get(now.oid)?.state ?? 'unknown') !== 'unknown') continue;
-      gap(spot.app, spot.env, 'result', read.has(now.oid) ? `none was found${now.edge ? ' in what was read' : ''}. Argo CD has to report it to GitHub.`
+      const unread = open(spot);
+      if (counts(spot) && !unread && lastResult(spot, now.version) === 'healthy') spot.confirmedAt = await confirmed(spot);
+      gap(spot.app, spot.env, 'result', spot.confirmedAt ? 'none was found since it came back.'
+        : read.has(now.oid) && !(problem && unread) ? `none was found${now.edge ? ' in what was read' : ''}. Argo CD has to report it to GitHub.`
         : problem || `it went there before the last ${commits.length} commits of ${repo}, so nobody looked it up.`, `${short(now.version)} on ${envName(spot.env)}`);
-      if (problem && !read.has(now.oid)) gaps.at(-1)!.unread = true;
+      if (problem && unread) gaps.at(-1)!.unread = true;
     }
     if (commits.length && mine.some((s) => s.changes.slice(1).some((c) => !read.has(c.oid)))) {
       gap(null, null, 'result', `only the last ${commits.length} commits of ${repo}, branch ${branch}, were read.`, 'older deployments');
@@ -476,12 +510,12 @@ export async function readBoard({ config, github, now, dryRun, cache }: { config
     const last = (spot?.changes ?? []).flatMap((c) => (c.version === version ? spot!.results.get(c.oid) ?? [] : [])).sort(newestFirst)[0];
     return last?.state === 'healthy' || last?.state === 'failed' ? last.state : 'unknown';
   }
-  function placeOf({ changes: [now], results }: Spot): Place | null {
+  function placeOf({ changes: [now], results, confirmedAt }: Spot): Place | null {
     if (now?.version == null) return null;
     const state = results.get(now.oid)?.state ?? 'unknown';
     const at = now.edge ? null : now.at;
     // Which version runs after a failure is not in Git.
-    return state === 'failed' ? { version: null, wanted: now.version, health: 'unknown', at } : { version: now.version, health: state, at };
+    return state === 'failed' ? { version: null, wanted: now.version, health: 'unknown', at } : { version: now.version, health: state, at, ...(confirmedAt ? { confirmedAt } : {}) };
   }
   const deploymentsOf = ({ app, source, changes, results }: Spot, releases: Release[]): Deployment[] => changes.flatMap(({ version, from, oid, at, by, edge }, i) => {
     if (version === null) return [];

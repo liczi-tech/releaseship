@@ -4,7 +4,7 @@ import type { App, AppId, Problem, Release, Run, RunItem, Version } from '../con
 import { moveBefore, releaseAction, splitByTarget, type PlanItem } from '../model.ts';
 import { useBoard } from './context.ts';
 import { Cross, Dots, Mark, Up, type MarkKind } from './marks.tsx';
-import { AppLink, Count, LookInGitHub, ManualSteps, Migration, Move, NO_ANSWER, NOT_CHECKED, Outside, plural, Progress, RunMark, uncheckedMigrations, Ver } from './parts.tsx';
+import { AppLink, Count, CountsFromBefore, LookInGitHub, ManualSteps, Migration, Move, NO_ANSWER, NOT_CHECKED, Outside, plural, Progress, RunMark, uncheckedMigrations, Ver } from './parts.tsx';
 
 interface Props {
   /** The runs to tell about, newest first. */
@@ -225,6 +225,7 @@ export function ReleaseList({ inOrder, setInOrder, open, setOpen, sending, appro
                 <div className="grow"><AppLink app={app} at={`list-${app.id}`} /><div className="sub"><Move app={app.id} from={from} to={to} /></div>
                   <div className="sub">{plural(releases.length, 'release')} {releases.some((r) => r.migration) ? <Migration /> : null}</div>
                   {uncheckedMigrations(releases) ? <div className="sub">{NOT_CHECKED}</div> : null}
+                  <CountsFromBefore app={app} v={to} />
                   {refusals.filter((p) => p.app === app.id).map((p, n) => <Refusal key={n} problem={p} />)}
                 </div>
                 {rows.length > 1 && i > 0 ? <button className="remove" aria-label={`Move ${app.name} up`} title="Move up" onClick={() => moveBy(app.id, -1)}><Up /></button> : null}

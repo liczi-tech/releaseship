@@ -37,6 +37,11 @@ export interface Place {
   /** Demo only. The live board cannot see drift, so it leaves this out and must not say "in sync". */
   sync?: 'out';
   at: string | null;
+  /**
+   * Before production, and only while `health` is unknown: this version was there before, and its newest result was good.
+   * When that was reported. The gate counts it (decision 16), and it must not be shown as the health of now.
+   */
+  confirmedAt?: string;
 }
 export interface Change { commit: string; title: string; by: string; migration: boolean | null }
 export interface Release {

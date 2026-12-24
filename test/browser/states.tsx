@@ -70,6 +70,8 @@ const ROWS: Record<string, (s: Snapshot) => void> = {
   'by-hand': (s) => { checkout(s).target = null; },
   'by-hand-tag': (s) => { checkout(s).target = 'website'; },
   unconfirmed: (s) => { s.apps.checkout!.test!.health = 'unknown'; },
+  // Test had it before, and nothing was reported since it came back.
+  'confirmed-before': (s) => { Object.assign(s.apps.checkout!.test!, { health: 'unknown', at: before(20), confirmedAt: before(180) }); },
   'newest-unknown': (s) => {
     delete checkout(s).versions.test; checkout(s).gate = 'none'; delete s.apps.checkout!.test;
     s.releases.checkout!.splice(0, 2); s.gaps.push({ app: 'checkout', env: null, what: 'newest', text: 'New builds are not visible: this app has no environment before production.' });
