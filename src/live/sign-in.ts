@@ -63,8 +63,8 @@ export function createSignIn({ storage, location, history, fetch, now, kept }: T
   /** Signs out here at once, then ends the token. Whether nothing is left alive at GitHub. */
   async function end(): Promise<boolean> {
     const mine = session();
-    // After `cameBack` the storage can be an old copy. Removing what is not in it would not reach the real one, so it is written first.
     kept.clear();
+    // After `cameBack` the storage can be an old copy. Removing what is not in it would not reach the real one, so it is written first.
     try { storage.setItem('session', ''); } catch { /* nothing can be kept here, so nothing is */ }
     storage.removeItem('session');
     storage.removeItem('sign-in');
