@@ -109,7 +109,8 @@ footer { display: none; } /* only on a narrow page */
 .boards input[type="search"] { width: 100%; min-height: 44px; }
 .links a { display: block; margin-inline: -10px; padding: 10px; border-radius: 8px; text-decoration: none; }
 .links a:hover { background: var(--hover); }
-.links span { display: block; }
+.links span { display: block; overflow: clip; } /* a title can have a tower of marks on one letter */
+.links .sub { direction: ltr; unicode-bidi: bidi-override; } /* in the order in which it is written, or two branches could look the same */
 .links .top { color: var(--link); }
 .links:empty { display: none; }
 

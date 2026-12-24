@@ -117,7 +117,7 @@ test('two tabs: one signs out while the other still reads, and its late answer d
   await expect(main(page)).not.toContainText('Asking GitHub again…');
   expect(await entry(page)).toBe(null);
   // Both in the same moment: what this tab wrote before it heard of the sign-out goes too.
-  await page.evaluate(() => { localStorage.setItem('boards', 'late'); dispatchEvent(new StorageEvent('storage', { key: 'boards', newValue: null })); });
+  await page.evaluate(() => { localStorage.setItem('boards', JSON.stringify({ person: 1, at: 1, list: null, recent: [] }).replace('1,"list"', `${Date.now()},"list"`)); dispatchEvent(new StorageEvent('storage', { key: 'boards', newValue: null })); });
   expect(await entry(page)).toBe(null);
 });
 
@@ -254,6 +254,24 @@ test('attack: a hostile title and hostile names stay text, and a link leads only
   expect(links).toEqual([[`/?board=${INFRA}`, `${INFRA}, default branch`], [`/?board=${INFRA}`, INFRA], [`/?board=harbor-shop/${'x'.repeat(100)}`, `harbor-shop/${'x'.repeat(100)}`]]);
   expect(await main(page).innerText()).not.toMatch(/[\u202a-\u202e\u2066-\u2069]/);
   expect(await page.evaluate(() => [document.querySelectorAll('main img[src="x"], script:not([src]), a[href^="javascript"]').length, (window as any).hacked, document.documentElement.scrollWidth])).toEqual([0, undefined, 360]);
+});
+
+test('attack: a title with a tower of marks does not cover the name of its repository, and two branches do not look the same', async ({ page, shop }) => {
+  const nameOf = async (branch: string, name: string) => {
+    shop.infra.commit({ branch, files: { [FILE]: JSON.stringify({ ...shop.config, title: name }) } });
+    await page.goto(`${shop.board}&branch=${encodeURIComponent(branch)}`);
+    if (await signInButton(page).isVisible()) await signIn(page);
+    await expect(title(page)).toHaveText(name);
+    await page.goto(shop.origin);
+    await found(page);
+    const { x, y, width, height } = (await card(page, 'Recent').getByRole('link').first().locator('.sub').boundingBox())!;
+    return page.screenshot({ clip: { x, y: y + 2, width, height: height - 2 } }); // the two lines share a row of pixels
+  };
+  await page.goto(shop.board);
+  await signIn(page);
+  const plain = await nameOf('demo', 'Harbor');
+  expect(plain.equals(await nameOf('demo', `H${'\u0333'.repeat(150)}arbor`)), 'the name is drawn as without the marks').toBe(true);
+  expect((await nameOf('\u05d0\u05d1/1', 'Harbor')).equals(await nameOf('1/\u05d0\u05d1', 'Harbor'))).toBe(false);
 });
 
 test('attack: what is in the storage and is not from this page is deleted, and nothing of it is shown', async ({ page, shop }) => {

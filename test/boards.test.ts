@@ -420,3 +420,46 @@ test('a board that the page has left starts nothing any more, also when the appr
   await assert.rejects(w.source.release(request, seen), /Sign in again/); // the next call of a list with several targets
   assert.deepEqual(w.github.dispatched, []);
 });
+
+test('boards: when the sign-in ends the names leave the page, at that moment and when a sleeping tab is shown again', async (t) => {
+  const w = page(t);
+  await w.signedIn();
+  await w.pass(8 * HOUR - 60_001);
+  assert.ok(boards(w)!.accounts);
+  await w.pass(1);
+  assert.deepEqual([boards(w), problem(w)], [null, { code: 'signed-out', text: 'Your sign-in has ended. Sign in again.' }]);
+  await w.signedIn();
+  await w.show(false);
+  w.clock.now += 9 * DAY; // no timer runs while a computer sleeps
+  await w.show(true);
+  assert.deepEqual([boards(w), problem(w)?.code], [null, 'signed-out']);
+});
+
+test('kept: what a tab wrote in the same moment in which another one signed out, or in which another person signed in, goes too', () => {
+  const left = new Map<string, string>();
+  const kept = createKept({ storage: { getItem: (k) => left.get(k) ?? null, setItem: (k, v) => { left.set(k, v); }, removeItem: (k) => { left.delete(k); } }, now: () => 1 });
+  const of = (person: number) => { left.clear(); kept.begin(person); return left.get('boards')!; };
+  const [first, second] = [of(1), of(2)];
+  const heard = (newValue: string | null, key = 'boards') => { left.set('boards', first); kept.heard({ key, newValue }); return left.has('boards'); };
+  assert.equal(heard(null), false);
+  assert.equal(heard(second), false);
+  kept.begin(1);
+  kept.opened(1, { repo: INFRA, branch: null, title: 'x' });
+  assert.equal(heard(left.get('boards')!), true, 'another tab of the same person');
+  assert.equal(heard(null, 'theme'), true);
+});
+
+test('a page that was left asks nothing and keeps nothing any more, whatever still calls it', async (t) => {
+  const w = page(t);
+  await w.signedIn();
+  for (const address of ['/', `/?board=${INFRA}`]) {
+    await w.tab.open(address);
+    await w.load();
+    const before = w.shared.get('boards');
+    w.source.close();
+    asked(w);
+    w.source.refresh();
+    await w.pass(120_000);
+    assert.deepEqual([asked(w), w.shared.get('boards')], [[], before], address);
+  }
+});

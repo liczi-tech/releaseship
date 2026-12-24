@@ -1,7 +1,7 @@
 import { createRoot } from 'react-dom/client';
 import './ui/style.css';
 import { boardFrom } from './live/board-file.ts';
-import { createKept, isDeleted } from './live/kept.ts';
+import { createKept } from './live/kept.ts';
 import { createSignIn, type Trouble } from './live/sign-in.ts';
 import { createLiveSource } from './live/source.ts';
 import { Board } from './ui/Board.tsx';
@@ -13,7 +13,7 @@ function storage(name: 'sessionStorage' | 'localStorage') {
 
 const now = () => Date.now();
 const kept = createKept({ storage: storage('localStorage'), now });
-addEventListener('storage', (e) => { if (isDeleted(e)) kept.clear(); });
+addEventListener('storage', (e) => kept.heard(e));
 const login = createSignIn({ storage: storage('sessionStorage'), location, history, fetch, now, kept });
 const root = createRoot(document.getElementById('root')!);
 

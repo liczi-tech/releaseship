@@ -89,8 +89,10 @@ export function createKept({ storage, now }: { storage: Pick<Storage, 'getItem' 
       if (kept) write({ ...kept, recent: [{ repo, branch, title: oneLine(title), at: now() }, ...others].slice(0, MOST_RECENT) });
     },
     clear,
+    /** Another tab changed the storage. If it deleted the entry or began one for another person, what this tab wrote in the same moment goes too. */
+    heard({ key, newValue }: Pick<StorageEvent, 'key' | 'newValue'>) {
+      if (key === KEY && (newValue === null ? undefined : checked(newValue, now())?.person) !== read()?.person) clear();
+    },
   };
 }
 export type KeptBoards = ReturnType<typeof createKept>;
-/** Another tab deleted the entry. What this one wrote in the same moment goes too. */
-export const isDeleted = ({ key, newValue }: Pick<StorageEvent, 'key' | 'newValue'>) => key === KEY && newValue === null;

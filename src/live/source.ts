@@ -109,6 +109,7 @@ export function createLiveSource({ login, trouble, board, kept, fetch, now }: Op
   }
   /** The end of the sign-in, when it is one. The snapshot stays, with its age. */
   function isSignedOut(): boolean {
+    if (closed) return true; // the page that asks is gone, and it may still have a list to send
     if (login.session()) return false;
     if (viewer && problem?.code !== 'signed-out') {
       drop();
@@ -183,7 +184,11 @@ export function createLiveSource({ login, trouble, board, kept, fetch, now }: Op
     if (my === mine) plan(next());
   }
   const looked = () => {
-    if (board) { plan(next()); watch(); } else if (last === -Infinity && !document.hidden) void look(); // once, and then when somebody asks
+    if (board) { plan(next()); return watch(); }
+    if (document.hidden || isSignedOut()) return;
+    clearTimeout(timer);
+    timer = setTimeout(isSignedOut, login.session()!.until - now()); // names do not stay on the screen for the next person
+    if (last === -Infinity) void look(); // once, and then when somebody asks
   };
 
   /** Reads everything again, checks, and starts at once. Nothing here is ever tried a second time. */
@@ -236,7 +241,7 @@ export function createLiveSource({ login, trouble, board, kept, fetch, now }: Op
     refresh: () => { if (!board) return void look(); again = true; plan(PAUSE); },
     close() { closed = true; drop(); },
     async release(request, seen) {
-      if (closed || isSignedOut()) throw signedOut(); // closed: the page that asks is gone, and it may still have a list to send
+      if (isSignedOut()) throw signedOut();
       const wrong = checkRequest(seen.config, request);
       if (wrong) throw new Refused(wrong);
       const apps = request.items.map((i) => i.app);
