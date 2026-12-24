@@ -375,7 +375,7 @@ ready('the answer is lost: look in GitHub, the app is held after one start, and 
   await expect(panel(page)).not.toContainText('may have started');
 });
 
-ready('a row is dragged, or the focus is in the search field, while new data arrives: neither is lost', async ({ page, live: { shop: { set, commits: { before } }, pass } }) => {
+ready('a row is dragged, or the focus is in the search field, while new data arrives: neither is lost', async ({ page, live: { shop: { set, commits: { before, next } }, pass } }) => {
   for (const name of ['Catalog', 'Checkout', 'Mailer']) await pick(page, name).check();
   const [from, to] = [(await grip(page, 'Catalog').boundingBox())!, (await grip(page, 'Mailer').boundingBox())!];
   const x = from.x + from.width / 2;
@@ -384,12 +384,13 @@ ready('a row is dragged, or the focus is in the search field, while new data arr
   await page.mouse.move(x, to.y + to.height / 2, { steps: 8 });
   const held = (await grip(page, 'Catalog').boundingBox())!.y;
   expect(held).toBeGreaterThan(from.y + 40);
-  set('prod', before, ['mailer']);
+  set('prod', next, ['checkout']); // somebody else released it, so it leaves the list
   await pass(MINUTE);
-  await expect(cell(page, 'Mailer', 'Production')).toContainText(short(before)); // the new data is there
+  await expect(cell(page, 'Checkout', 'Production')).toContainText(short(next)); // the new data is there
   expect((await grip(page, 'Catalog').boundingBox())!.y).toBe(held);
+  expect(await order(page)).toEqual(['catalog', 'checkout', 'mailer']);
   await page.mouse.up();
-  await expect.poll(() => order(page)).toEqual(['checkout', 'mailer', 'catalog']);
+  await expect.poll(() => order(page)).toEqual(['mailer', 'catalog']);
 
   const find = page.getByRole('searchbox', { name: 'Find an app' });
   await find.click();
