@@ -539,7 +539,7 @@ export async function openBoard({ config, github, now, dryRun, cache, early }: O
     }
   }
 
-  function releasesOf({ app, mine: [first], before, prod, order, ranges: found, touches, read }: Draft): Release[] {
+  function releasesOf({ app, mine: [first], before, prod, order, ranges: found, touches, read, unread }: Draft): Release[] {
     const code = (version: string) => codeOf(app, version);
     // Why something is not known, with the versions it is true for: one gap instead of one per release.
     const reasons = { changes: new Map<string, string[]>(), migrations: new Map<string, string[]>() };
@@ -551,7 +551,8 @@ export async function openBoard({ config, github, now, dryRun, cache, early }: O
       if (own instanceof Refused) return because(version, own.problem.text);
       if (!older) return null; // the oldest release that is known has nothing to be compared with
       const range = found[i];
-      if (!range) return because(version, 'the commit of the release before is not known.');
+      const last = known.get(codeKey(app.repo, older));
+      if (!range) return because(version, last instanceof Refused && isOutage(last) ? last.problem.text : 'the commit of the release before is not known.');
       if (range instanceof Refused) return because(version, range.problem.text);
       if (!range.ahead) return because(version, 'not built on the release before.');
       if (!range.whole) because(version, `there are more than ${MOST} commits since the release before.`);
@@ -579,7 +580,7 @@ export async function openBoard({ config, github, now, dryRun, cache, early }: O
       const reached = began(first!.changes, version);
       const release: Release = {
         version, label: short(version), commit: commit?.oid ?? null, title: commit?.title ?? '', by: commit?.by ?? '', at: !reached || reached.edge ? null : reached.at,
-        migration: null, tested: lastResult(before, version), changes: null, ...(i >= read ? { unread: 'loading' } : missing(version, i) ? { unread: 'failed' } : {}),
+        migration: null, tested: lastResult(before, version), changes: null, ...(i >= read ? { unread: unread ?? 'loading' } : missing(version, i) ? { unread: 'failed' } : {}),
       };
       if (!range) return release;
       const refused = all.map((path) => historyOf(version, path)).find((h) => h instanceof Refused);
