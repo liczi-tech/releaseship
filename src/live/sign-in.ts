@@ -3,6 +3,7 @@
 import type { Viewer } from '../contract.ts';
 import { createGitHub } from '../github/client.ts';
 import { isObject } from '../model.ts';
+import type { KeptBoards } from './kept.ts';
 
 const MINUTE = 60_000;
 const LONGEST_S = 8 * 3600;
@@ -28,13 +29,15 @@ interface Tab {
   history: Pick<History, 'replaceState'>;
   fetch: typeof globalThis.fetch;
   now: () => number;
+  /** The list of boards that this browser keeps for one person. */
+  kept: Pick<KeptBoards, 'begin' | 'clear'>;
 }
 
 const base64url = (bytes: Uint8Array) => btoa(String.fromCharCode(...bytes)).replaceAll('+', '-').replaceAll('/', '_').replaceAll('=', '');
 const random = () => base64url(crypto.getRandomValues(new Uint8Array(32)));
 const isViewer = (v: unknown): v is Viewer => isObject(v) && typeof v.id === 'number' && typeof v.login === 'string';
 
-export function createSignIn({ storage, location, history, fetch, now }: Tab) {
+export function createSignIn({ storage, location, history, fetch, now, kept }: Tab) {
   function stored(key: 'sign-in' | 'session' | 'came-back'): unknown {
     try { return JSON.parse(storage.getItem(key) ?? 'null'); } catch { return null; }
   }
@@ -61,6 +64,7 @@ export function createSignIn({ storage, location, history, fetch, now }: Tab) {
   async function end(): Promise<boolean> {
     const mine = session();
     // After `cameBack` the storage can be an old copy. Removing what is not in it would not reach the real one, so it is written first.
+    kept.clear();
     try { storage.setItem('session', ''); } catch { /* nothing can be kept here, so nothing is */ }
     storage.removeItem('session');
     storage.removeItem('sign-in');
@@ -70,6 +74,12 @@ export function createSignIn({ storage, location, history, fetch, now }: Tab) {
   return {
     /** Null when nobody is signed in, or not any more. */
     session,
+
+    /** The name of the App in addresses at GitHub. Null: our function does not say. */
+    async slug(): Promise<string | null> {
+      const { slug } = await ask('/api/app');
+      return typeof slug === 'string' && /^[A-Za-z0-9-]+$/.test(slug) ? slug : null;
+    },
 
     /** Only after a click. Leaves for GitHub and resolves to null, or says why not. `forget` clears the page: the browser may bring it back for the next person. */
     async start(forget: () => void): Promise<Trouble | null> {
@@ -114,6 +124,7 @@ export function createSignIn({ storage, location, history, fetch, now }: Tab) {
         if (!isViewer(viewer) || until <= now()) throw new Error('not usable');
         const { id, login, name } = viewer;
         storage.setItem('session', JSON.stringify({ token, until, viewer: { id, login, name } } satisfies Session));
+        kept.begin(id);
       } catch {
         void endToken(token);
         return 'failed';
