@@ -635,3 +635,37 @@ ready('a start whose answer got lost, and nobody looked until its run was over: 
   await expect(cell(page, 'Checkout', 'Production')).toContainText(short(next));
   await expect(mark(page, 'Checkout', 'Production', 'Healthy')).toBeVisible();
 });
+
+ready('a trial that the workflow does not obey: the page does not say that nothing was deployed', async ({ page, live: { shop, pass } }) => {
+  const { github, commits: { next } } = shop;
+  write(shop, (c) => { c.dryRun = true; });
+  await pass(MINUTE);
+  await expect(main(page).getByText('Trial: nothing is deployed', { exact: true })).toBeVisible();
+  await pick(page, 'Checkout').check();
+  await approve(page).click();
+  await expect(approved(page, 'Checkout')).toContainText('Waits for its turn');
+  github.runs[0]!.inputs.dry_run = 'false'; // a workflow that does not know the input
+  github.finish();
+  await pass(10_000);
+  await expect(cell(page, 'Checkout', 'Production')).toContainText(short(next));
+  await expect(approved(page, 'Checkout')).toContainText('This was a trial, but the workflow ran the job of this app. Look whether it was deployed.');
+  await expect(panel(page)).not.toContainText(/nothing was deployed/i);
+});
+
+ready('a list that somebody cancels in GitHub: what ran, what did not start, and nothing is "not known"', async ({ page, live: { shop: { github }, pass } }) => {
+  await pick(page, 'Catalog').check();
+  await pick(page, 'Checkout').check();
+  await panel(page).getByRole('button', { name: 'In this order' }).click();
+  await approve(page).click();
+  await expect(approved(page, 'Checkout')).toContainText('Waits for its turn');
+  const [run] = github.runs;
+  while (run!.jobs.find((j) => j.name === 'catalog')?.status !== 'completed') github.step();
+  github.cancel(run!);
+  await pass(10_000);
+  await expect(approved(page, 'Catalog')).toContainText('Runs on Production');
+  await expect(panel(page)).toContainText('The run ended before every app had started.');
+  await expect(panel(page)).toContainText('1 app after it did not start and is back in the list.');
+  await expect(panel(page).getByRole('link', { name: 'Open the run in GitHub' })).toHaveAttribute('href', `https://github.com/${INFRA}/actions/runs/1001`);
+  await expect(panel(page)).not.toContainText('Not known how it went');
+  await expect.poll(() => order(page)).toEqual(['checkout']);
+});

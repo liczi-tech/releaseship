@@ -472,8 +472,14 @@ test('blocked: an entry with a typing mistake blocks nothing, so it is named and
   }
   w.infra.commit({ files: { 'k8s/blocked.yaml': `blocked:\n${entry('checkout', 'abc')}${entry('checkout', 'abd')}` } });
   assert.equal(gaps(await read(w), 'blocks', null).length, 2, 'each on its own');
-  // An old version is not on the board any more, and the file can have apps that this board does not show.
-  w.infra.commit({ files: { 'k8s/blocked.yaml': `blocked:\n${entry('checkout', '1234567')}${entry('payments', a)}` } });
+  // An old version is not on the board any more, and the file can have apps that this board does not show, with tags of their own.
+  w.infra.commit({ files: { 'k8s/blocked.yaml': `blocked:\n${entry('checkout', '1234567')}${entry('payments', a)}${entry('payments', '1.10')}` } });
+  assert.deepEqual(gaps(await read(w), 'blocks', null), []);
+  w.infra.commit({ files: { 'k8s/blocked.yaml': `blocked:\n${entry('payments', 'sha-abc')}` } });
+  assert.match(gaps(await read(w), 'blocks', null).join(), /entry 1 of .* \(payments, sha-abc\)/, 'a commit for sure');
+  // Nor is a tag wrong that the board has not read: older than what it read, or not on test yet.
+  w.infra.commit({ files: { 'k8s/blocked.yaml': `blocked:\n${entry('checkout', '1.9')}` } });
+  w.set('test', '1.10');
   assert.deepEqual(gaps(await read(w), 'blocks', null), []);
 });
 

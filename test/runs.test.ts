@@ -127,6 +127,17 @@ test('runs, the state of a run: every line of the table', async () => {
   assert.deepEqual([trial.dryRun, trial.status], [true, 'unknown'], 'a trial counts only when the plan succeeded');
 });
 
+test('runs, a trial in which the workflow did run an app: never "nothing was deployed", whatever the job says', async () => {
+  const notes = ['This was a trial, but the workflow ran the job of this app. Look whether it was deployed.'];
+  for (const conclusion of ['success', 'failure', 'cancelled']) {
+    const found = await one({ display_title: `Show checkout@${TWO}, catalog@${TWO}` }, [planned, job('checkout', { conclusion, steps: [step(conclusion)] }), job('catalog', { conclusion: 'skipped' })]);
+    assert.deepEqual([found.dryRun, found.status, ...states(found)], [true, 'unknown', 'checkout unknown', 'catalog not-started'], conclusion);
+    assert.deepEqual(found.items.map((i) => i.notes), [notes, undefined], conclusion);
+  }
+  const going = await one({ display_title: `Show checkout@${TWO}`, status: 'in_progress', conclusion: null }, [planned, job('checkout', { status: 'in_progress', conclusion: null, steps: [step(null, 'in_progress')] })]);
+  assert.deepEqual([going.status, ...states(going), going.items[0]!.notes], ['running', 'checkout running', notes]);
+});
+
 test('runs, a refusal: every sentence of the workflow, and nothing else', async () => {
   const note = (message: string, annotation_level = 'failure') => ({ annotation_level, title: '', message, path: '.github' });
   const why = async (notes: any[] | Response, plan = refusedPlan) => { const r = await one({}, [plan, skipped], [], notes); assert.equal(r.status, 'refused'); return [r.refusal, r.url!.replace(`https://github.com/${INFRA}/actions/runs/`, '')]; };

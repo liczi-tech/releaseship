@@ -469,6 +469,14 @@ test.describe('approving on a live source', () => {
     await page.evaluate(() => window.script.answer({ refuse: { code: 'busy', text: 'Checkout is still deploying.', app: 'checkout' } }));
     await expect(panel(page).getByText('Checkout is still deploying.')).toBeFocused();
     await panel(page).getByRole('button', { name: 'Close' }).click();
+    // Refused once more: only the last answer counts.
+    await page.getByRole('button', { name: 'Roll back Checkout to 2.4.0' }).click();
+    await page.getByRole('dialog').getByRole('button', { name: 'Roll back to 2.4.0' }).click();
+    await page.keyboard.press('Escape');
+    await page.evaluate(() => window.script.answer({ refuse: { code: 'busy', text: 'Checkout is deploying again.', app: 'checkout' } }));
+    await expect(panel(page).getByText('Checkout is deploying again.')).toBeFocused();
+    await expect(panel(page)).not.toContainText('Checkout is still deploying.');
+    await panel(page).getByRole('button', { name: 'Close' }).click();
     await page.evaluate(() => { window.script.answers = [{ runId: 'run-1' }]; });
     await page.getByRole('button', { name: 'Roll back Checkout to 2.4.0' }).click();
     await page.getByRole('dialog').getByRole('button', { name: 'Roll back to 2.4.0' }).click();
@@ -852,6 +860,16 @@ test.describe('approving on a live source', () => {
     await show(page, 'live');
     await pick(page, 'Search').check(); // chosen again
     await expect(panel(page).getByRole('button', { name: 'Approve and deploy 1 app' })).toBeEnabled();
+  });
+
+  test('when somebody puts the trial back, the page does not say any more that it is over', async ({ page }) => {
+    await dashboard(page, 'trial');
+    await pick(page, 'Checkout').check();
+    await show(page, 'live');
+    await expect(panel(page)).toContainText('The trial is over');
+    await show(page, 'trial');
+    await expect(main(page)).toContainText('Trial: nothing is deployed');
+    await expect(panel(page)).not.toContainText('The trial is over');
   });
 
   test('an open rollback keeps saying and sending the same, also when the history is gone from the next read', async ({ page }) => {

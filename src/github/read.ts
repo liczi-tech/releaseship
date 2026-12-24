@@ -330,12 +330,13 @@ export async function readBoard({ config, github, now, dryRun, cache }: { config
     return { app, mine, prod, before, order: orderOf(app, before, prod), ranges: [], touches: new Map() };
   });
 
-  // Whoever wrote an entry thinks that it blocks. So one that can never match is named.
+  // Whoever wrote an entry thinks that it blocks. So one that can never match is named. Where versions can be other tags, such as 1.10, nobody can tell.
+  const onlyCommits = (draft: Draft | undefined) => Boolean(draft?.order.length && draft.order.every((v) => SHORT.test(v)));
   for (const [id, entries] of blocks) for (const { app, version, place } of entries) {
     const mine = drafts.find((d) => d.app.id === app) ?? drafts.find((d) => d.app.id.toLowerCase() === app.toLowerCase());
     const why = !app || !version ? 'It needs an app and a version.'
       : mine && mine.app.id !== app ? `This board writes the app as ${mine.app.id}.`
-        : SHORT.test(version) || mine?.order.includes(version) ? null : 'A version is 7 to 40 characters of a commit, only 0 to 9 and a to f, with or without sha- in front.';
+        : SHORT.test(version) || mine?.order.includes(version) || !(/^sha-/i.test(version) || onlyCommits(mine)) ? null : 'A version is 7 to 40 characters of a commit, only 0 to 9 and a to f, with or without sha- in front.';
     const cut = (value: string, name: string) => (value.length > 60 ? `${value.slice(0, 60)}…` : value || `no ${name}`);
     if (why) gap(null, null, 'blocks', `the board cannot use ${place} (${cut(app, 'app')}, ${cut(version, 'version')}). ${why}`, `"${id}"`);
   }

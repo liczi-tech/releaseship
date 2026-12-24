@@ -76,6 +76,8 @@ interface Started { id: string | null; url: string | null; apps: AppId[]; known:
 const isRunOf = (s: Started, run: Run) => (s.id ? run.id === s.id : !s.known.has(run.id) && run.items.some((i) => s.apps.includes(i.app) && (i.to === null || run.startedBy === 'board')));
 const isVisible = (s: Started, { runs }: Snapshot) => runs.some((r) => isRunOf(s, r));
 
+const TRIAL_OVER: Problem = { code: 'moved', text: 'The trial is over: what you approve from now on is deployed. The list was emptied, so choose again.' };
+
 /** A board of its own for each person: the list, the search and what was said belong to who is signed in. */
 export function Board({ source }: { source: Source }) {
   const viewer = useSyncExternalStore(source.subscribe, () => source.getViewer?.() ?? null);
@@ -166,9 +168,10 @@ function BoardOf({ source, viewer }: { source: Source; viewer: Viewer | null }) 
     // What was chosen while nothing could happen must not go out for real with the same click.
     if (old?.dryRun && !snapshot.dryRun && latest.current.size) {
       setList(new Map());
-      setRefusals([{ code: 'moved', text: 'The trial is over: what you approve from now on is deployed. The list was emptied, so choose again.' }]);
+      setRefusals([TRIAL_OVER]);
       setSheet(true);
     }
+    if (old && !old.dryRun && snapshot.dryRun) setRefusals((now) => now.filter((p) => p !== TRIAL_OVER)); // it is back
 
     // Only what this page started: the list of somebody else must not come into the one that is about to be approved.
     for (const run of ours.filter((r) => r.startedBy === 'board' && r.status !== 'running' && !r.missing && !returned.current.has(r.id))) {
@@ -289,7 +292,7 @@ function BoardOf({ source, viewer }: { source: Source; viewer: Viewer | null }) 
   }
   function refuse(problems: Problem[]) {
     if (problems.length === 0) return;
-    setRefusals((now) => [...now, ...problems]); // the read before a start can have said that the trial is over
+    setRefusals((now) => [...now.filter((p) => p === TRIAL_OVER), ...problems]); // the read before this start can have ended the trial
     setSheet(true); // on a narrow page the text would stay hidden
   }
   async function approve() {

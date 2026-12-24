@@ -23,6 +23,7 @@ interface Known {
 /** A start of this tab. */
 interface Start extends Approved { /** Null while its run is not known. */ id: string | null; inOrder: boolean; dryRun: boolean; /** The runs from before it. */ before: Set<string> }
 
+const RAN_IN_TRIAL = 'This was a trial, but the workflow ran the job of this app. Look whether it was deployed.';
 const ENTRY = /^([A-Za-z0-9][\w.-]*)(?:@([\w.-]+))?$/;
 /** The apps and versions in the name of a run, "Release checkout@…, catalog@…". `whole`: it is such a list and nothing else. */
 export function listIn(title: string): { whole: boolean; apps: { app: AppId; to: string | null }[] } {
@@ -143,14 +144,15 @@ export function createRuns({ github, person, now }: { github: GitHub; /** Who is
       if (job.status !== 'completed') return 'unknown';
       if (neverRan(job)) return run.attempt > 1 ? 'unknown' : 'not-started'; // an earlier try may have written
       if (said.get(job.id)?.some((text) => text.startsWith('BROKEN: '))) return 'unknown'; // the script stopped, maybe after it had written
+      if (dryRun) return 'unknown'; // a workflow that does not obey `dry_run`: what this job did is not what its name says
       const failed = reported(app, to) === 'failed';
       if (job.conclusion === 'success') return failed ? 'unknown' : 'done'; // two sources disagree
       return failed && ['failure', 'timed_out'].includes(job.conclusion ?? '') ? 'failed' : 'unknown';
     };
     const told = items.map((item): RunItem => {
       const job = jobOf(item.app);
-      const notes = job && said.get(job.id);
-      return { app: item.app, from: item.from, to: item.to, mode: item.mode, state: stateOf(item), phase: null, url: job ? `${page}/job/${job.id}` : null, ...(notes?.length ? { notes } : {}) };
+      const notes = [...(job && said.get(job.id)) ?? [], ...(dryRun && job && ['in_progress', 'completed'].includes(job.status) && !neverRan(job) ? [RAN_IN_TRIAL] : [])];
+      return { app: item.app, from: item.from, to: item.to, mode: item.mode, state: stateOf(item), phase: null, url: job ? `${page}/job/${job.id}` : null, ...(notes.length ? { notes } : {}) };
     });
     const refusal = (refused && said.get(plan!.id)) || [];
     const all = (state: RunItem['state']) => told.length > 0 && told.every((i) => i.state === state);
