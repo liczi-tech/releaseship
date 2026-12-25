@@ -28,6 +28,7 @@ export const Arrow = () => <Icon name="arrow" d="M2.5 8h10M9 4.5L12.5 8 9 11.5" 
 export const Check = () => <Icon name="check" d="M3 8.5l3.2 3.2L13 4.8" />;
 export const Up = () => <Icon name="up" d="M8 13V3.5M4 7l4-4 4 4" />;
 export const Cross = () => <Icon name="cross" d="M4 4l8 8M12 4l-8 8" />;
+export const Question = () => <Icon name="question" d="M8 14.3A6.3 6.3 0 1 0 8 1.7a6.3 6.3 0 0 0 0 12.6M6.2 6.3a1.85 1.85 0 1 1 2.7 1.6c-.6.4-.9.7-.9 1.3M8 11.4h.01" />;
 export const Dots = () => (
   <svg className="dots" viewBox="0 0 10 16" aria-hidden="true">
     {[3, 8, 13].flatMap((y) => [2.5, 7.5].map((x) => <circle key={`${x} ${y}`} cx={x} cy={y} r={1.3} />))}

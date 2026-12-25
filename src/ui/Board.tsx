@@ -13,6 +13,7 @@ import { keepOrder, readOrder } from './order.ts';
 import { ago, Maker, partNow } from './parts.tsx';
 import { ReleaseList, TRIAL, type Refusal } from './ReleaseList.tsx';
 import { SideBar } from './SideBar.tsx';
+import { Corner, keepOffered, Tour, TOUR_START, wasOffered, type TourAt } from './Tour.tsx';
 import { OpenBoard, SignInButton, Welcome } from './Welcome.tsx';
 
 interface Route { app: AppId | null; page: Page; /** What the address says, which can be wrong. */ to: string | null }
@@ -114,13 +115,14 @@ const NOTHING: Map<AppId, Version> = new Map();
 const TRIAL_OVER: Problem = { code: 'moved', text: 'The trial is over: what you approve from now on is deployed. The list was emptied, so choose again.' };
 
 /** A board of its own for each person: the list, the search and what was said belong to who is signed in. */
-export function Board({ source, home }: { source: Source; /** From the demo: the page with the sign-in. */ home?: string | undefined }) {
+interface FromDemo { /** The page with the sign-in. */ home?: string | undefined; /** Offers the tour once on each device, or begins it at once. */ tour?: 'offer' | 'start' }
+export function Board({ source, ...demo }: { source: Source } & FromDemo) {
   useOnePress();
   const viewer = useSyncExternalStore(source.subscribe, () => source.getViewer?.() ?? null);
-  return <BoardOf key={viewer?.id} source={source} viewer={viewer} home={home} />;
+  return <BoardOf key={viewer?.id} source={source} viewer={viewer} {...demo} />;
 }
 
-function BoardOf({ source, viewer, home }: { source: Source; viewer: Viewer | null; home: string | undefined }) {
+function BoardOf({ source, viewer, home, tour: how }: { source: Source; viewer: Viewer | null } & FromDemo) {
   const snapshot = useSyncExternalStore(source.subscribe, source.getSnapshot);
   const problem = useSyncExternalStore(source.subscribe, source.getProblem);
   const boards = useSyncExternalStore(source.subscribe, () => source.getBoards?.() ?? null);
@@ -148,7 +150,15 @@ function BoardOf({ source, viewer, home }: { source: Source; viewer: Viewer | nu
   const [arrived, setArrived] = useState<{ app: AppId; env: EnvId | null } | null>(null);
   const [, tick] = useReducer((n: number) => n + 1, 0);
 
-  const route = useRoute(() => { setQuestion(null); setSheet(false); });
+  const [tour, setTour] = useState<TourAt | null>(() => (how === 'start' ? TOUR_START : null));
+  const [offered, setOffered] = useState(() => how !== undefined && !wasOffered(() => localStorage));
+  /** How far down the page was when the tour began. Null: the person went on to another page, so nothing goes back. */
+  const scrolled = useRef<number | null>(null);
+  const there = useRoute(() => { setQuestion(null); setSheet(false); setTour(null); scrolled.current = null; });
+  /** The tour shows its pages without going there, so at the end everything is where it was. */
+  const route: Route = tour ? { ...there, app: tour.app, page: 'dashboard' } : there;
+  const startTour = () => { scrolled.current = scrollY; setTour(TOUR_START); };
+  const noOffer = () => { if (how) keepOffered(() => localStorage); setOffered(false); };
   const app = snapshot?.config.apps.find((a) => a.id === route.app) ?? null;
   const page = route.app && !app ? 'dashboard' : route.page;
   const goals = snapshot ? releaseEnvs(snapshot.config) : [];
@@ -272,6 +282,13 @@ function BoardOf({ source, viewer, home }: { source: Source; viewer: Viewer | nu
     }
     if (news.length) say(news.join('. '));
   }, [snapshot, seen, started, lost]);
+  useEffect(() => { if (!snapshot) setTour(null); }, [snapshot === null]);
+  useLayoutEffect(() => {
+    if (tour) return noOffer; // however it ends
+    if (scrolled.current === null) return;
+    scrollTo(0, scrolled.current);
+    document.getElementById('tour')?.focus({ preventScroll: true });
+  }, [tour === null]);
   useFocusKept();
 
   /** Apps that cannot be released before the rest of the board is there. */
@@ -309,6 +326,7 @@ function BoardOf({ source, viewer, home }: { source: Source; viewer: Viewer | nu
     <>
       <a className="skip" href="#main" onClick={(e) => { e.preventDefault(); document.getElementById('main')!.focus(); }}>Skip to the content</a>
       <SideBar snapshot={snapshot} goal={chosen?.id ?? null} link={link} app={app?.id ?? null} page={page} failing={failing} setFailing={source.failNext && ((on) => { setFailing(on); source.failNext!(on); })} viewer={over ? null : viewer} home={home} signOut={source.signOut && (() => void source.signOut!())} />
+      <Corner start={snapshot && startTour} decline={offered && !tour ? noOffer : null} />
       <main id="main" tabIndex={-1}>{inside}</main>
       <div id="toast" className={toast.on ? 'on' : ''} aria-hidden="true">{toast.text ? <><Mark kind={toast.bad ? 'bad' : 'ok'} />{toast.text}</> : null}</div>
       <footer><Maker /></footer>
@@ -472,13 +490,13 @@ function BoardOf({ source, viewer, home }: { source: Source; viewer: Viewer | nu
             {where}
             {app ? <AppPage key={app.id} app={app} from={route.page} arrived={arrived?.app === app.id ? arrived.env : null} />
               : page === 'deployments' ? <Deployments about={about} setAbout={setAbout} />
-                : <Dashboard find={find} setFind={setFind} order={order} setOrder={(to) => { keepOrder(() => localStorage, to); setOrder(to); }} open={open} toggle={(id) => setOpen((now) => { const next = new Set(now); if (!next.delete(id)) next.add(id); return next; })} />}
+                : <Dashboard find={tour ? '' : find} setFind={setFind} order={order} setOrder={(to) => { keepOrder(() => localStorage, to); setOrder(to); }} open={open} toggle={(id) => setOpen((now) => { const next = new Set(now); if (!next.delete(id)) next.add(id); return next; })} />}
             {missing.length && !problem ? <div className="alert soft"><div className="grow"><p className="top">GitHub did not give everything about {missing.map((a) => a.name).join(', ')}</p><p>The rest of the board is right. The board tries again with the next read.</p></div>
               <button className="btn quiet" onClick={() => source.refresh()}>Read again</button></div> : null}
             {late.length ? <ul className="alert soft">{late.map((g) => <li key={g.text}>{g.text}</li>)}</ul> : null}
           </div>
           <ReleaseList runs={snapshot.runs.filter((r) => seen.has(r.id) || started.some((s) => isRunOf(s, r)))} sent={sent} held={held} refusals={refusals} inOrder={ordered.has(view.goal.id)} setInOrder={(on) => setOrdered((now) => { const next = new Set(now); if (on) next.add(view.goal.id); else next.delete(view.goal.id); return next; })}
-            open={sheet} setOpen={setSheet} sending={sending || over} approve={() => void approve()} say={say}
+            open={sheet && !tour} setOpen={setSheet} sending={sending || over} approve={() => void approve()} say={say}
             allow={(id, env) => { setLost((all) => all.filter((s) => s.app !== id || s.env !== env)); say(`${nameOf(id)} can be released again${named(env, 'to')}`); }}
             clear={sent.some((s) => !isLate(s)) ? null : () => { setSeen(new Set()); setStarted([]); setRefusals([]); setSheet(false); }} />
         </>,
@@ -487,6 +505,7 @@ function BoardOf({ source, viewer, home }: { source: Source; viewer: Viewer | nu
       {question ? <BoardContext value={{ ...at(question.env), snapshot: question.seen, config: question.seen.config, goal: question.seen.config.environments.find((e) => e.id === question.env)!, label: (id, version) => versionLabel(question.seen, id, version), unreadTo: (a, version) => unreadTo(question.seen.config, a, question.seen, version, question.env) }}>
         <AskDialog question={question} changed={!sameFacts(question.seen, snapshot, question.app.id)} send={(request, anyway) => send(request, anyway, question.seen)} close={() => setQuestion(null)} refuse={(p) => refuse([p], question.env)} />
       </BoardContext> : null}
+      {tour ? <Tour at={tour} go={setTour} end={() => setTour(null)} /> : null}
     </BoardContext>
   );
 }
