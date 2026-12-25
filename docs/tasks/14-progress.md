@@ -29,7 +29,7 @@ the bar is full before something proved it.
 | --- | --- | --- |
 | Requested | "Checking and requesting…" | GitHub gave the number of the run |
 | Pipeline checks | "Pipeline checks" | the job `plan` ended well, or the job of the app began |
-| Written to Git | "Writing to Git", or "Waits for Catalog" | the job of the app began, and Git asks for this version since this try of the run began |
+| Written to Git | "The workflow is working on it. Nothing new in Git yet", or "Waits for Catalog" | the job of the app began, and Git asks for this version since this try of the run began |
 | Argo CD deploys | "Argo CD deploys", and "No news yet. A few minutes are normal." until the first status | Argo CD reported `success` for this version since then |
 | Healthy | "Healthy, and the workflow is ending" | the run ended too: "Healthy after 5 min 5 s" |
 

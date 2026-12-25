@@ -71,3 +71,5 @@ Format: [Keep a Changelog](https://keepachangelog.com/).
   it are what happens now, the time, and one link to GitHub. It is the same for a rollback, for somebody else's release and after a
   reload. No part is full before something proved it.
 - A run that ended without an error, but for which Argo CD reported nothing, does not say "Runs on Production" any more.
+- While the workflow prepares a version, the page says "The workflow is working on it. Nothing new in Git yet" and not "Writing to Git".
+  After two minutes it adds that tests and builds can take a while.

@@ -250,7 +250,7 @@ ready('add two, order them, approve: both go through, one after the other, and t
   expect(github.dispatched).toEqual([{ ref: 'main', inputs: { app: 'checkout', several: `checkout@${next}, catalog@${next}`, in_order: 'true', seen: `checkout@${now}, catalog@${now}`, block: '', dry_run: 'false' } }]);
   github.step(3);
   await pass(10_000);
-  await expect(approved(page, 'Checkout')).toContainText('Writing to Git');
+  await expect(approved(page, 'Checkout')).toContainText('The workflow is working on it. Nothing new in Git yet');
   await expect(approved(page, 'Catalog')).toContainText('Waits for Checkout');
   github.finish();
   await pass(10_000);
@@ -463,7 +463,7 @@ ready('the 8 hours end while a release is running: the page says so, and after a
   await pass(8 * HOUR);
   await expect(main(page)).toContainText('Your sign-in has ended. Sign in again.What you see was read');
   await signIn(page);
-  await expect(approved(page, 'Checkout')).toContainText('Writing to Git');
+  await expect(approved(page, 'Checkout')).toContainText('The workflow is working on it. Nothing new in Git yet');
   await expect(pick(page, 'Checkout')).toHaveCount(0);
   github.finish();
   await pass(10_000);
@@ -481,7 +481,7 @@ ready('a reload during a release: still signed in, and the run is there again wi
   await page.reload();
   await expect(page.getByRole('banner')).toContainText('Signed in as mona');
   for (const name of ['Catalog', 'Checkout']) {
-    await expect(approved(page, name)).toContainText('Writing to Git');
+    await expect(approved(page, name)).toContainText('The workflow is working on it. Nothing new in Git yet');
     await expect(pick(page, name)).toHaveCount(0);
   }
   github.finish();
@@ -889,7 +889,7 @@ for (const [width, colorScheme] of [[1280, 'light'], [1280, 'dark'], [360, 'ligh
     github.step(3);
     await pass(10_000);
     const job = new RegExp(`^${RUN}/job/\\d+$`);
-    await everywhere('Writing to Git', 'Part 3 of 5: Written to Git', job);
+    await everywhere('The workflow is working on it. Nothing new in Git yet', 'Part 3 of 5: Written to Git', job);
     github.step();
     await pass(10_000);
     await everywhere('No news yet. A few minutes are normal.', 'Part 4 of 5: Argo CD deploys', job);
@@ -916,7 +916,7 @@ for (const [width, colorScheme] of [[1280, 'light'], [1280, 'dark'], [360, 'ligh
     await expect(mark(page, 'Checkout', 'Production', 'Healthy')).toBeVisible();
     expect(github.dispatched).toHaveLength(1);
     const heard: string[] = await page.evaluate(() => (window as any).heard);
-    for (const words of ['Checking and requesting', 'Pipeline checks', 'Writing to Git', 'Argo CD deploys', 'Healthy, and the workflow is ending', 'runs on Production']) expect(heard.filter((x) => x.includes(words)), words).toHaveLength(1);
+    for (const words of ['Checking and requesting', 'Pipeline checks', 'The workflow is working on it. Nothing new in Git yet', 'Argo CD deploys', 'Healthy, and the workflow is ending', 'runs on Production']) expect(heard.filter((x) => x.includes(words)), words).toHaveLength(1);
     expect(heard.join()).not.toMatch(/\d (s|min)\b/);
   });
 }

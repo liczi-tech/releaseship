@@ -86,16 +86,21 @@ export function lasting(ms: number): string | null {
   const [s, min] = [Math.floor(ms / 1000), Math.floor(ms / 60_000)];
   return min >= 60 ? `${Math.floor(min / 60)} h ${min % 60} min` : min ? `${min} min ${s % 60} s` : `${s} s`;
 }
-/** Runs in the page, and nothing is asked for it. */
-function Elapsed({ since, after }: { since: string; after: string }) {
+/** Milliseconds until now. It runs in the page, and nothing is asked for it. */
+function usePassed(since: string): number {
   const [, tick] = useReducer((n: number) => n + 1, 0);
   useEffect(() => { const timer = setInterval(tick, 1000); return () => clearInterval(timer); }, []);
-  const text = lasting(Date.now() - Date.parse(since));
+  return Date.now() - Date.parse(since);
+}
+function Elapsed({ since, after }: { since: string; after: string }) {
+  const text = lasting(usePassed(since));
   return text && <>{after}<span className="time">{text}</span></>;
 }
+/** With `late` it waits for that many milliseconds of the time that stands above it. */
+const Hint = ({ since, late, children }: { since: string; late: number; children: string }) => (usePassed(since) < late ? null : <span className="hint">{children}</span>);
 
 /** What goes on in the present part, in words. */
-export function partNow(run: Run, item: RunItem, nameOf: (app: AppId) => string): { text: string; hint?: string } {
+export function partNow(run: Run, item: RunItem, nameOf: (app: AppId) => string): { text: string; hint?: string; late?: number } {
   const { part, state, result } = item;
   if (part === 0) return { text: run.url ? 'Requested, but GitHub has not shown the run yet' : 'Checking and requesting…' };
   if (part === 1) return { text: 'Pipeline checks' };
@@ -104,7 +109,8 @@ export function partNow(run: Run, item: RunItem, nameOf: (app: AppId) => string)
     const first = run.inOrder && run.items[run.items.indexOf(item) - 1];
     return { text: first && first.state !== 'done' ? `Waits for ${nameOf(first.app)}` : 'Waits for its turn' };
   }
-  if (part === 2) return { text: 'Writing to Git' };
+  // Nobody can see what the job does before it writes. "New", because Git can have this version already when it is synced again.
+  if (part === 2) return { text: 'The workflow is working on it. Nothing new in Git yet', hint: 'Tests and builds can take a while.', late: 120_000 };
   if (result === 'failed') return { text: 'Argo CD reports a failure' };
   if (part === 4) return { text: result === 'done' ? 'Healthy, and the workflow is ending' : 'Argo CD deploys once more' };
   return { text: 'Argo CD deploys', ...(result ? {} : { hint: 'No news yet. A few minutes are normal.' }) };
@@ -134,13 +140,14 @@ export const Way = ({ run, item, at = item.part, look }: { run: Run; item: RunIt
 export function Progress({ run, item }: { run: Run; item: RunItem }) {
   const { config, over } = useBoard();
   if (item.state === 'unknown') return <>{NO_ANSWER}<Way run={run} item={item} look="lost" /></>;
-  const { text, hint } = partNow(run, item, (id) => config.apps.find((a) => a.id === id)?.name ?? id);
+  const since = run.since ?? run.at;
+  const { text, hint, late = -Infinity } = partNow(run, item, (id) => config.apps.find((a) => a.id === id)?.name ?? id);
   const waits = item.state === 'waiting' && item.part === 2 && !run.dryRun;
   return (
     <>
-      {over ? `Last seen: ${text}` : item.took !== undefined ? <>{text}, <span className="time">{lasting(item.took)}</span></> : <>{text}<Elapsed since={run.since ?? run.at} after={text.endsWith('…') ? ' ' : ', '} /></>}{run.attempt ? `. Try ${run.attempt}` : null}
+      {over ? `Last seen: ${text}` : item.took !== undefined ? <>{text}, <span className="time">{lasting(item.took)}</span></> : <>{text}<Elapsed since={since} after={text.endsWith('…') ? ' ' : ', '} /></>}{run.attempt ? `. Try ${run.attempt}` : null}
       <Way run={run} item={item} look={item.result === 'failed' ? 'bad' : over || waits ? 'still' : 'now'} />
-      {hint && !over ? <span className="hint">{hint}</span> : null}
+      {hint && !over ? <Hint since={since} late={late}>{hint}</Hint> : null}
     </>
   );
 }
