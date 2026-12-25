@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import type { App, BoardConfig, Run, RunItem, Snapshot } from '../src/contract.ts';
-import { config, state } from '../src/demo/data.ts';
+import { config, state } from './fixtures/two-environments.ts';
 import { appStatus, earlierVersions, fateOf, githubSteps, planList, releaseAction, releasedSince, returnedItems, splitByTarget, versionLabel, type Facts, type LostStart } from '../src/model.ts';
 
 // Checkout: 2.8.1 on test, 2.6.0 on production, and 2.4.0 was there before it.
@@ -53,7 +53,7 @@ test('gate: no result on test yet is not the same as unhealthy, and not releasab
 });
 
 test('gate: an older version needs a good last result on test, when the source tells one', () => {
-  const tested = (result?: 'healthy' | 'failed' | 'unknown') => facts((s) => { s.releases.checkout![1]!.tested = result; });
+  const tested = (result?: 'healthy' | 'failed' | 'unknown') => facts((s) => { s.releases.checkout![1]!.tested = result && { test: result }; });
   assert.deepEqual(act('2.8.0', tested('failed')), { action: null, why: 'unhealthy' });
   assert.deepEqual(act('2.8.0', tested('unknown')), { action: null, why: 'unconfirmed' });
   assert.deepEqual(act('2.8.0', tested('healthy')), { action: 'deploy' });
@@ -62,7 +62,7 @@ test('gate: an older version needs a good last result on test, when the source t
 
 test('gate: a good result from before counts only while nothing is known about now', () => {
   const confirmedAt = '2026-12-24T08:00:00Z';
-  const tested = (place: Facts['apps'][string][string], result: 'healthy' | 'failed' | 'unknown' = 'healthy') => facts((s) => { s.apps.checkout!.test = place; s.releases.checkout![0]!.tested = result; });
+  const tested = (place: Facts['apps'][string][string], result: 'healthy' | 'failed' | 'unknown' = 'healthy') => facts((s) => { s.apps.checkout!.test = place; s.releases.checkout![0]!.tested = { test: result }; });
   assert.deepEqual(act('2.8.1', tested({ version: '2.8.1', health: 'unknown', confirmedAt })), { action: 'deploy' });
   assert.deepEqual(act('2.8.1', tested({ version: '2.8.1', health: 'unknown' })), { action: null, why: 'unconfirmed' });
   assert.deepEqual(act('2.8.1', tested({ version: '2.8.1', health: 'syncing', confirmedAt })), { action: null, why: 'unconfirmed' });
@@ -78,7 +78,7 @@ test('gate: a good result from before counts only while nothing is known about n
 test('what was recorded about a version decides whether it ran on production', () => {
   type Status = Facts['deployments'][number]['status'];
   const recorded = (...results: Status[]) => act('2.5.0', facts((s) => {
-    s.deployments.unshift({ app: 'checkout', from: '2.5.0', to: '2.6.0', status: 'done' }, ...results.map((status) => ({ app: 'checkout', from: '2.4.0', to: '2.5.0', status }))); // newest first: it was left after them
+    s.deployments.unshift({ app: 'checkout', env: 'prod', from: '2.5.0', to: '2.6.0', status: 'done' }, ...results.map((status) => ({ app: 'checkout', env: 'prod', from: '2.4.0', to: '2.5.0', status }))); // newest first: it was left after them
   }));
   const no = { action: null, why: 'never-ran' };
   const unsure = { action: 'rollback', unsure: true };
@@ -89,12 +89,12 @@ test('what was recorded about a version decides whether it ran on production', (
   assert.deepEqual(recorded('running'), unsure);
   assert.deepEqual(recorded('failed', 'unknown'), unsure); // it did not only fail
   assert.deepEqual(recorded(), { action: 'rollback' }); // nothing recorded, but it was left
-  assert.deepEqual(act('2.5.0', facts((s) => { s.deployments.unshift({ app: 'catalog', from: '2.5.0', to: '2.5.0', status: 'done' }); })), no);
+  assert.deepEqual(act('2.5.0', facts((s) => { s.deployments.unshift({ app: 'catalog', env: 'prod', from: '2.5.0', to: '2.5.0', status: 'done' }); })), no);
 });
 
 test('a version that production has left stays on offer after a failed rollback to it, and one that only ever failed does not', () => {
   const recorded = (...newestFirst: [string | null, string, Facts['deployments'][number]['status']][]) =>
-    act('2.5.0', facts((s) => { s.deployments = newestFirst.map(([from, to, status]) => ({ app: 'checkout', from, to, status })); }));
+    act('2.5.0', facts((s) => { s.deployments = newestFirst.map(([from, to, status]) => ({ app: 'checkout', env: 'prod', from, to, status })); }));
   const unsure = { action: 'rollback', unsure: true };
   const no = { action: null, why: 'never-ran' };
   // Its own first deployment is older than what was read.
@@ -155,18 +155,18 @@ test('a failure on production is named even when the version on test is not know
 });
 
 test('released since the last read: only a new deployment of this app to this version counts', () => {
-  const d = (id: string, app: string, to: string) => ({ id, app, to }) as Snapshot['deployments'][number];
+  const d = (id: string, app: string, to: string) => ({ id, app, env: 'prod', to }) as Snapshot['deployments'][number];
   const before = { deployments: [d('1', 'checkout', '2.6.0'), d('0', 'checkout', '2.8.1')] };
-  const since = (...more: Snapshot['deployments']) => releasedSince(before, { deployments: [...more, ...before.deployments] }, 'checkout', '2.8.1');
+  const since = (...more: Snapshot['deployments']) => releasedSince(before, { deployments: [...more, ...before.deployments] }, 'checkout', '2.8.1', 'prod');
   assert.deepEqual([since(), since(d('2', 'checkout', '2.8.1')), since(d('2', 'catalog', '2.8.1')), since(d('2', 'checkout', '2.8.0'))], [false, true, false, false]);
-  assert.equal(releasedSince({ deployments: [d('9', 'catalog', '1')] }, before, 'checkout', '2.8.1'), false, 'nothing could be read before, so nobody knows what is new');
+  assert.equal(releasedSince({ deployments: [d('9', 'catalog', '1')] }, before, 'checkout', '2.8.1', 'prod'), false, 'nothing could be read before, so nobody knows what is new');
 });
 
 test('a start without an answer: a read settles it only when it shows the run, or proves that there is none', () => {
   const at = Date.parse('2026-12-23T10:00:00Z');
-  const run = (id: string, apps: string[], status: Run['status'] = 'running'): Run => ({ id, url: null, startedBy: 'elsewhere', at: '', inOrder: false, dryRun: false, status, refusal: [], items: apps.map((app) => ({ app, from: null, to: null, mode: null, state: 'running', part: 2, url: null })) });
-  const deployed = (id: string, app: string, to: string): Snapshot['deployments'][number] => ({ id, app, from: null, to, by: null, at: '', mode: null, status: 'unknown', url: null });
-  const start: LostStart = { app: 'checkout', to: '2.8.1', call: ['checkout', 'catalog'], starts: 1, known: new Set(['old', 'old-deployment']), at };
+  const run = (id: string, apps: string[], status: Run['status'] = 'running'): Run => ({ id, env: 'prod', url: null, startedBy: 'elsewhere', at: '', inOrder: false, dryRun: false, status, refusal: [], items: apps.map((app) => ({ app, from: null, to: null, mode: null, state: 'running', part: 2, url: null })) });
+  const deployed = (id: string, app: string, to: string): Snapshot['deployments'][number] => ({ id, app, env: 'prod', from: null, to, by: null, at: '', mode: null, status: 'unknown', url: null });
+  const start: LostStart = { app: 'checkout', env: 'prod', to: '2.8.1', call: ['checkout', 'catalog'], starts: 1, known: new Set(['old', 'old-deployment']), at };
   const [soon, late] = ['2026-12-23T10:01:59Z', '2026-12-23T10:02:00Z'];
   const targets = { cluster: { type: 'pin', repo: 'a/b', workflow: 'x.yml' }, other: { type: 'pin', repo: 'a/b', workflow: 'y.yml' } } as const;
   const config = { targets, apps: [{ id: 'checkout', target: 'cluster' }] } as unknown as Snapshot['config'];

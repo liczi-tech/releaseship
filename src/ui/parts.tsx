@@ -1,10 +1,10 @@
 // Parts that several pages share.
-import { useEffect, useReducer, useRef, type ReactNode } from 'react';
-import type { App, AppId, Part, Place, Release, Run, RunItem, Unread, Version } from '../contract.ts';
+import { useEffect, useReducer, useRef, type ComponentProps, type ReactNode } from 'react';
+import type { App, AppId, EnvId, Part, Place, Release, Run, RunItem, Unread, Version } from '../contract.ts';
 import { gateEnv, githubSteps, type PlanItem } from '../model.ts';
-import { useBoard } from './context.ts';
+import { useBoard, type Environment } from './context.ts';
 import liczi from './liczi.svg';
-import { Arrow, Mark, type MarkKind } from './marks.tsx';
+import { Arrow, Check, Chevron, Mark, type MarkKind } from './marks.tsx';
 
 export const NO_ANSWER = 'Not known how it went. Look in GitHub before you start it again.';
 
@@ -24,6 +24,8 @@ export const Cell = ({ mark, top, sub, tone = '' }: { mark: ReactNode; top: Reac
   <div className={`cell ${tone}`}>{mark}<div className="grow"><div className="top">{top}</div>{sub ? <div className="sub">{sub}</div> : null}</div></div>
 );
 export const Nothing = ({ children }: { children: ReactNode }) => <span className="sub">{children}</span>;
+/** The browser puts its own arrow at the border, whatever the padding is. This one is a drawing, so it has the colour of the text, also where the system chooses it. */
+export const Select = (props: ComponentProps<'select'>) => <span className="select"><select {...props} /><Chevron /></span>;
 export const Count = ({ n }: { n: number }) => <span className="n">{n}</span>;
 export const WithAction = ({ what, children }: { what: ReactNode; children: ReactNode }) => <div className="with-action">{what}{children}</div>;
 export const Migration = () => <span className="tag warn">Database migration</span>;
@@ -42,7 +44,28 @@ export const LookInGitHub = ({ app }: { app: App }) => {
 };
 
 /** `data-key` tells the page which link was used, so Back can return the focus to it. */
-export const AppLink = ({ app, at }: { app: App; at: string }) => <a className="app-link" href={`#/apps/${encodeURIComponent(app.id)}`} data-key={at}>{app.name}</a>;
+export const AppLink = ({ app, at }: { app: App; at: string }) => <a className="app-link" href={useBoard().link(`/apps/${encodeURIComponent(app.id)}`)} data-key={at}>{app.name}</a>;
+
+/** One of the environments to choose from. The browser moves between those of one name with the arrow keys, and says which one is chosen. */
+const Goal = ({ env }: { env: Environment }) => {
+  const { goal, pickGoal } = useBoard();
+  return <input type="radio" name="release-to" className="sr" aria-label={env.name} checked={env === goal} onChange={() => pickGoal(env.id)} />;
+};
+/** In the head of a column and on a card. The whole head or card is its label. The place of the check mark is kept free, so nothing moves with the choice. */
+export const ReleaseHere = ({ env }: { env: Environment }) => {
+  const chosen = useBoard().goal === env;
+  return <label className={`goes${chosen ? ' on' : ''}`}><Goal env={env} /><Check />Release here</label>;
+};
+/** The same choice where no column and no card stands for an environment. Only when there is more than one. */
+export function ReleaseTo() {
+  const { goals } = useBoard();
+  if (goals.length < 2) return null;
+  return (
+    <div className="release-to" role="group" aria-labelledby="release-to"><span id="release-to">Release to</span>
+      <div className="themes">{goals.map((env) => <label key={env.id}><Goal env={env} />{env.name}</label>)}</div>
+    </div>
+  );
+}
 
 /** A version as people read it. The full one is in the title. */
 export function Ver({ app, v }: { app: AppId; v: Version }) {
@@ -66,8 +89,8 @@ export function healthOf(here: Place | undefined): { kind: MarkKind; name: strin
 
 /** Why this version can be released although nothing is known about it now. */
 export function CountsFromBefore({ app, v, className = 'sub' }: { app: App; v: Version; className?: string }) {
-  const { config, snapshot } = useBoard();
-  const gate = config.environments.find((e) => e.id === gateEnv(config, app));
+  const { config, snapshot, goal } = useBoard();
+  const gate = config.environments.find((e) => e.id === gateEnv(config, app, goal.id));
   const there = gate && snapshot.apps[app.id]?.[gate.id];
   if (app.gate === 'none' || !there?.confirmedAt || there.version !== v) return null;
   return <p className={className}><Ver app={app.id} v={v} /> was healthy on {gate!.name} before, as reported {ago(there.confirmedAt)}, and that result counts for the release.</p>;
@@ -136,7 +159,7 @@ export const Way = ({ run, item, at = item.part, look }: { run: Run; item: RunIt
   return <span className="way"><Bar at={at} look={look} trial={run.dryRun} />{item.url ?? run.url ? <Outside href={item.url ?? run.url} data-key={`github-${item.app}`} aria-label={`Open in GitHub: ${name}`}>Open in GitHub</Outside> : null}</span>;
 };
 
-/** How far an app is, while its run goes on. `barOnly` is for the matrix, and keeps the words where the bar would hide that something is wrong or not known. */
+/** How far an app is, while its run goes on. `barOnly` is for where the list at the right has the words already, and keeps the words where the bar would hide that something is wrong or not known. For a failure one word is enough, and it fits into every column. */
 export function Progress({ run, item, barOnly = false }: { run: Run; item: RunItem; barOnly?: boolean }) {
   const { config, over } = useBoard();
   if (item.state === 'unknown') return <>{NO_ANSWER}<Way run={run} item={item} look="lost" /></>;
@@ -145,7 +168,7 @@ export function Progress({ run, item, barOnly = false }: { run: Run; item: RunIt
   const waits = item.state === 'waiting' && item.part === 2 && !run.dryRun;
   const look = item.result === 'failed' ? 'bad' : over || waits ? 'still' : 'now';
   const disobeys = run.dryRun && item.state === 'running'; // a trial runs no app
-  if (barOnly && !over && !disobeys) return <Bar at={item.part} look={look} trial={run.dryRun} />;
+  if (barOnly && !over && !disobeys) return <>{look === 'bad' ? <span className="said">Failing</span> : null}<Bar at={item.part} look={look} trial={run.dryRun} /></>;
   return (
     <>
       {over ? `Last seen: ${text}` : item.took !== undefined ? <>{text}, <span className="time">{lasting(item.took)}</span></> : <>{text}<Elapsed since={since} after={text.endsWith('…') ? ' ' : ', '} /></>}{run.attempt ? `. Try ${run.attempt}` : null}
@@ -157,9 +180,23 @@ export function Progress({ run, item, barOnly = false }: { run: Run; item: RunIt
 export const RunMark = ({ item }: { item: RunItem }) => (item.state === 'unknown' ? <Mark kind="none" name="No result" />
   : item.state === 'waiting' ? <Mark kind="none" name="Waiting" />
   : item.mode === 'rollback' ? <Mark kind="back" tone="run" name="Rolling back" /> : <Mark kind="run" name="Deploying" />);
-export const RunCell = ({ run, item, barOnly }: { run: Run; item: RunItem; barOnly?: boolean }) => (
-  <Cell tone="going" mark={<RunMark item={item} />} top={item.to === null ? 'Version not known' : <Ver app={item.app} v={item.to} />} sub={<Progress run={run} item={item} barOnly={barOnly} />} />
-);
+/** What an environment shows of an app, in the matrix and on the card of its page. Both take it from here, so they never say two things. Until its job begins, that is what runs now. */
+export function useShown(app: App, env: EnvId, pale = false) {
+  const { snapshot, at } = useBoard();
+  const here = snapshot.apps[app.id]?.[env];
+  const now = at(env).current(app); // whichever is chosen
+  const runs = now && now.item.state !== 'waiting' ? now.item : null;
+  const { kind, name, tone } = healthOf(here);
+  const v = runs ? runs.to : here?.version ?? null;
+  const version = v === null ? 'Not known' : <Ver app={app.id} v={v} />;
+  return {
+    here, now, runs, kind, name, tone: runs ? '' : tone,
+    mark: now ? <RunMark item={now.item} /> : <Mark kind={kind} tone={kind === 'ok' && pale ? 'before' : kind} name={name} />,
+    // Git asks for it, but it does not run yet, so the version alone would say too much.
+    version: !runs && kind === 'run' ? <>To {version}</> : version,
+    bar: now ? <Progress {...now} barOnly /> : null,
+  };
+}
 
 /** What a release brings. Changes that cannot be told are never shown as none. The title can become another one with them, so it has one line, and the list of changes has all of a long one. */
 export function What({ r }: { r: Release }) {
@@ -219,14 +256,15 @@ export function BackButton({ app, version, pick = false }: { app: App; version: 
 
 /** The same thing by hand. The board is only a second way in, so it can always show the first one. */
 export function ManualSteps({ items, inOrder = false }: { items: Pick<PlanItem, 'app' | 'to'>[]; inOrder?: boolean }) {
-  const steps = githubSteps(useBoard().config, items, inOrder);
+  const { config, goal } = useBoard();
+  const steps = githubSteps(config, items, inOrder, goal.id);
   return (
     <>
       {steps.map((step) => {
         const [where, what] = 'tag' in step ? [`Push this tag to ${step.repo}`, step.tag]
           : 'commit' in step ? [`Push a new tag that starts with ${step.prefix} to ${step.repo}, on this commit`, step.commit]
             : [`${step.repo}, Actions, ${step.workflow}, Run workflow${step.branch === 'main' ? '' : ` on ${step.branch}`}`, step.several];
-        return <div key={where + what} className="by-hand"><div className="sub">{where}</div><code>{what}</code>{'inOrder' in step && step.inOrder ? <div className="sub">and tick “One after another”</div> : null}</div>;
+        return <div key={where + what} className="by-hand"><div className="sub">{where}</div><code>{what}</code>{'environment' in step ? <div className="sub">with the environment <strong>{step.environment}</strong></div> : null}{'inOrder' in step && step.inOrder ? <div className="sub">and tick “One after another”</div> : null}</div>;
       })}
       {inOrder && steps.length > 1 ? <p className="sub">These do not wait for each other. Start each one when the one before it is done.</p> : null}
     </>

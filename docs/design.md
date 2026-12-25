@@ -178,8 +178,8 @@ The first read of a tab shows the board step by step, and everything in it is re
   missing on the screen of the person who clicked. A rollback may go when what it takes back *could not* be read, because
   in an incident nothing may stand in its way, and the dialog says so.
 - **A part that fails** leaves the others. The board names the apps and offers to read again.
-- **Nothing jumps.** An app keeps its place until the next read, also when a later part shows that it belongs elsewhere. Until
-  then the title says "Look at each app".
+- **Nothing jumps.** An app keeps its place until the next read. Sorted by name it has only one; in a group it stays there also when a later part
+  shows that it belongs elsewhere, and until then the title says "Look at each app".
 - **Later reads show no parts.** They replace the board when they have everything that was there before.
 
 ### While there is nothing to show
@@ -202,6 +202,28 @@ steps, and dropped it: services of a monorepo ship when they are ready, not toge
 
 The list on the board only collects choices, one version per app. Approving it starts one deployment per
 app, side by side. An app that fails does not stop or undo the others.
+
+### Which environment
+
+A target says where its workflow releases to ([configuration](configuration.md#more-than-one-environment)). When that is more than one
+environment, a person chooses one in the head of its column ([decisions 39 and 47](decisions.md)). Only the demo has that until
+[task 20](tasks/20-live-environments.md): the live page refuses the field, and releases to the last environment as before.
+
+- **Every head says "Release here",** and the chosen one is filled and has a check mark. It is a group of radio buttons, so the arrow keys choose. The cards on
+  the page of an app are the same choice. Deployments has no columns, so there it is a bar.
+- **Nothing moves with the choice.** The columns are fixed, and every closed row has the same height, whatever waits. What is cut in the last column is whole when
+  the row is open. `test/browser/still.spec.ts` measures that.
+- **The choice is in the address** (`#/?to=stage`), so every link keeps it and Back undoes it. Without it, or with one that cannot be released
+  to, it is the last environment.
+- **Each environment has a list and an order of its own.** One start is for one environment, and what its run did not start goes back to the
+  list of that environment, whichever is on the screen.
+- **Every rule takes the environment.** The gate is the environment of the app before it. "Ran there" and "changed since you looked" count only
+  deployments to it. A block belongs to the version and counts for all.
+- **The first environment of an app belongs to the pipeline,** so nobody releases there. An app that has only the last one is released there.
+- **An app in a run is busy on the environment of that run.** When nobody can tell which it is, the app is busy on all of them, no column
+  shows the run, and only a rollback can start.
+- **What a click changes is bound to one environment in the code** (`at` in `src/ui/context.ts`): a button beside a run, and an open dialog,
+  keep theirs while another one is chosen.
 
 ### In an order
 
@@ -269,7 +291,7 @@ From its [documentation](https://octopus.com/docs) and screenshots, December 202
 
 | In Octopus | Here |
 | --- | --- |
-| Dashboard of projects by environments | The same grid, with checkboxes and what waits for production; grouped by what needs doing |
+| Dashboard of projects by environments | The same grid, with checkboxes and what waits for production; by name, or grouped by what needs doing |
 | Pipeline Explorer: "Automatic" and "Manual" on the lines between environments | The same words on the line of one app |
 | A card per environment with a badge when a newer release exists | Build, Test and Production cards; the line says how many releases wait |
 | A row per release, the deploy button in the cell | The same, but the button adds the release to the list |
@@ -299,8 +321,9 @@ A bar of five parts stands wherever the app is shown while its run goes on: Requ
 deploys, Healthy. Beside it are the present part in words, the time since the click, and one link, "Open in GitHub"
 ([decision 37](decisions.md)). What fills each part is in the [brief](tasks/14-progress.md#the-five-parts).
 
-In the matrix the bar stands alone, under the mark and the version. The words are in the list on the right, which on a narrow page
-opens with "Show", and on the page of the app. The matrix has words too where a bar would hide that something is wrong or not known
+In the matrix and on the page of the app the bar stands alone, with the mark and the version that is on its way. The words are in the list on the right, which on
+a narrow page opens with "Show". The card of an app takes its mark, version and bar from the same code as the cell of
+the matrix, so until the job of the app begins both show what runs now. Beside the bar there are words too where it would hide that something is wrong or not known, such as "Failing"
 ([which](tasks/17-quiet-matrix.md#rules)).
 
 - **A part is full when something proved it,** never because time passed or because the run ended. "Healthy" needs a

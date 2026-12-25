@@ -22,8 +22,8 @@ async function slow(t: TestContext, hold = /./, change: (shop: ReturnType<typeof
     status: (id = 'checkout') => appStatus(snapshot()!.config, app(id), snapshot()!),
     /** Answers all of these kinds, and what is asked because of them. */
     answer: async (kinds: RegExp) => { for (let left = 200; left && held.waiting().some((x) => kinds.test(x)); left--) { held.go(kinds); await settled(); } },
-    deploy: (): ReleaseRequest => ({ items: [{ app: 'checkout', from: shop.commits.now, to: shop.commits.next }], inOrder: false, block: null }),
-    back: (): ReleaseRequest => ({ items: [{ app: 'checkout', from: shop.commits.now, to: shop.commits.before }], inOrder: false, block: null }),
+    deploy: (): ReleaseRequest => ({ env: 'prod', items: [{ app: 'checkout', from: shop.commits.now, to: shop.commits.next }], inOrder: false, block: null }),
+    back: (): ReleaseRequest => ({ env: 'prod', items: [{ app: 'checkout', from: shop.commits.now, to: shop.commits.before }], inOrder: false, block: null }),
     starts: () => shop.github.seen.filter((x) => x.endsWith('/dispatches')).length,
   };
 }
@@ -267,7 +267,7 @@ test('parts: a rollback goes out when the commit of a new build cannot be read, 
   await w.pass(60_000);
   const seen = w.snapshot()!;
   const { version } = seen.apps.checkout!.test!;
-  assert.equal((await problemOf(w.source.release({ items: [{ app: 'checkout', from: w.commits.now, to: version! }], inOrder: false, block: null }, seen))).code, 'unread');
+  assert.equal((await problemOf(w.source.release({ env: 'prod', items: [{ app: 'checkout', from: w.commits.now, to: version! }], inOrder: false, block: null }, seen))).code, 'unread');
   await w.source.release(w.back(), seen);
   assert.deepEqual(w.github.dispatched.map((d) => d.inputs.several), [`checkout@${w.commits.before}`]);
 });

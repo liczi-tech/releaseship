@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { appStatus, deployMode, earlierVersions, GATES, headline, moveBefore, planList, releaseAction, releasesBetween, TARGET_TYPES, validateConfig, githubSteps } from '../src/model.ts';
-import { config, state } from '../src/demo/data.ts';
+import { config, state } from './fixtures/two-environments.ts';
 
 const app = (id) => config.apps.find((a) => a.id === id);
 const broken = (change) => { const c = structuredClone(config); change(c); return validateConfig(c).join('\n'); };

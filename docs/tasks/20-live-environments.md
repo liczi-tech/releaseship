@@ -57,6 +57,10 @@ The tags of 22 are one request more, only for a board with numbers.
 - The environment of a run is the text after the colon when the target names it, or what this tab sent. For a target without `environments` it is always the last one.
 - Anything else is null: the page says that the environment is not known, and only a rollback of its apps can start meanwhile.
 - A start whose answer was lost is recognised by its list **and** its environment.
+- **When the chosen environment vanishes from the file,** the page must not change silently to the last one. Today it would: with ticks for Stage and for Production,
+  the next read turns "Approve and deploy 1 app to Stage" into "Approve and deploy 1 app", with the list of Production. This cannot happen while the page refuses the
+  field. So before the refusal goes: the button names the environment whenever the address asks for another one than the page shows (`named` in `src/ui/Board.tsx`), and the
+  page says that the chosen one is gone, also to a screen reader. A test by name for it.
 
 ## A configuration change
 

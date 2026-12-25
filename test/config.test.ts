@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import type { App, BoardConfig, Target, VersionFile } from '../src/contract.ts';
-import { config } from '../src/demo/data.ts';
+import { config } from './fixtures/two-environments.ts';
 import { validateConfig, validateFoundConfig } from '../src/model.ts';
 
 type Pin = Extract<Target, { type: 'pin' }>;
@@ -24,7 +24,7 @@ test('the schema and the contract name the same fields, and the same ones are re
   };
   const [pin, tag] = ['pin', 'tag'].map((type) => schema.$defs.target.oneOf.find((t: any) => t.properties.type.const === type));
   same('board', fields<BoardConfig>({ version: 'required', title: 'required', environments: 'required', targets: 'required', apps: 'required', dryRun: 'optional' }), schema);
-  same('pin', fields<Pin>({ type: 'required', repo: 'required', workflow: 'required', branch: 'optional', blocked: 'optional' }), pin);
+  same('pin', fields<Pin>({ type: 'required', repo: 'required', workflow: 'required', branch: 'optional', blocked: 'optional', environments: 'optional' }), pin);
   same('tag', fields<Tag>({ type: 'required', repo: 'required', prefix: 'required' }), tag);
   same('version file', fields<VersionFile>({ repo: 'required', file: 'required', image: 'required', branch: 'optional' }), schema.$defs.source);
   same('app', fields<App>({ id: 'required', name: 'required', group: 'optional', repo: 'required', paths: 'optional', migrations: 'optional', target: 'optional', gate: 'optional', versions: 'required' }), schema.$defs.app);

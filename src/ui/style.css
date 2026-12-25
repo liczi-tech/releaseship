@@ -30,6 +30,9 @@
   --warn: light-dark(#b06a00, #a86a0a);
   --warn-text: light-dark(#7a4a00, #ffc56b);
   --warn-soft: light-dark(#fff1d6, #38301f);
+  /* Lies over whatever is below it, so a chosen row still shows in it. */
+  --goal: light-dark(rgb(31 79 214 / .07), rgb(138 180 255 / .1));
+  --zone: light-dark(rgb(1 37 63 / .035), rgb(162 183 203 / .07));
   --shade: light-dark(rgb(1 37 63 / .16), rgb(0 0 0 / .5));
   --r: 10px;
 }
@@ -82,11 +85,18 @@ nav a[aria-current] { background: light-dark(#dbe7f8, #17395a); font-weight: 600
 .side-foot { display: grid; gap: 12px; margin-top: auto; }
 .demo { padding: 0 10px; font-size: 13px; color: var(--quiet); }
 .demo label { display: flex; align-items: center; gap: 8px; min-height: 40px; color: var(--text); line-height: 1.3; }
+.demo a { display: inline-flex; align-items: center; min-height: 32px; color: var(--link); font-weight: 500; }
 input[type="checkbox"] { width: 18px; height: 18px; flex: none; accent-color: light-dark(#1f4fd6, #8ab4ff); cursor: inherit; }
 .themes { display: grid; grid-template-columns: repeat(3, 1fr); padding: 3px; border-radius: 9px; background: var(--hover); }
 .themes button { min-height: 30px; padding: 0 8px; border: 0; border-radius: 7px; background: none; font-size: 13px; font-weight: 500; }
 .themes button[aria-pressed="true"] { background: var(--card); box-shadow: 0 1px 3px var(--shade); }
 .themes button:disabled { color: var(--quiet); cursor: default; }
+/* What a click on this page changes. The chosen one has the colour of the button that starts it. */
+.release-to { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 12px; font-weight: 600; }
+.release-to .themes { grid-template-columns: none; grid-auto-flow: column; }
+.release-to label { display: grid; place-items: center; min-height: 34px; padding: 0 16px; border-radius: 7px; font-size: 14px; font-weight: 500; }
+.release-to label:has(:focus-visible) { outline: 3px solid light-dark(#4185f4, #8ab4ff); outline-offset: 2px; }
+.release-to label:has(:checked) { background: var(--blue); color: #fff; font-weight: 600; forced-color-adjust: none; } /* also where the system takes the colours away */
 .who { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 0 8px; padding: 0 10px; font-size: 13px; color: var(--quiet); overflow-wrap: anywhere; }
 .who strong { color: var(--text); }
 .who .link { padding: 0; }
@@ -98,6 +108,10 @@ footer { display: none; } /* only on a narrow page */
 .welcome { grid-column: 1 / -1; display: grid; grid-template-columns: minmax(0, 420px); align-content: center; justify-content: center; justify-items: start; gap: 16px; max-width: none; min-height: 100vh; }
 .welcome .logo { height: 30px; }
 .welcome .btn { min-height: 44px; padding: 0 20px; }
+.ways { display: grid; gap: 12px; text-align: center; }
+.ways a.btn { justify-content: center; }
+.or { display: flex; align-items: center; gap: 12px; font-size: 13px; color: var(--quiet); }
+.or::before, .or::after { content: ""; flex: 1; border-top: 1px solid var(--edge); }
 .welcome .maker { margin-top: 20px; padding: 0; }
 /* The logo while there is nothing to show. It comes after 200 ms, so a fast answer does not flash. */
 .waiting { display: grid; justify-items: center; align-content: center; gap: 16px; min-height: 50vh; padding: 16px; color: var(--quiet); text-align: center; animation: appear .15s .2s backwards; }
@@ -139,7 +153,16 @@ main { display: grid; grid-template-columns: minmax(0, 1fr) 316px; gap: 24px; al
 .card { background: var(--card); border: 1px solid var(--line); border-radius: var(--r); overflow: clip; }
 .pad { padding: 20px; }
 input[type="search"], input[type="text"], select { min-height: 40px; padding: 0 12px; border: 1px solid var(--edge); border-radius: 8px; background: var(--card); }
+.select { display: inline-grid; align-items: center; max-width: 100%; }
+.select > * { grid-area: 1 / 1; }
+.select > select { width: 100%; padding-right: 31px; border-radius: 8px; appearance: none; text-overflow: ellipsis; }
+.select > .icon { justify-self: end; margin-right: 10px; pointer-events: none; } /* its sign is 3 px smaller than its box, so it stands as far from the border as the text */
+select:enabled:hover { border-color: var(--link); }
+select:disabled { background: var(--hover); opacity: 1; cursor: default; }
+.select:has(:disabled), select:disabled { color: var(--quiet); }
+@media (forced-colors: active) { .select:has(:disabled) { color: GrayText; } }
 input[type="search"] { width: 240px; max-width: 100%; }
+.tools { display: flex; gap: 8px; }
 ::placeholder { color: var(--quiet); opacity: 1; }
 
 .mark { width: 32px; height: 32px; flex: none; }
@@ -182,19 +205,69 @@ thead > tr > * { padding-block: 10px; background: var(--card); font-size: 14px; 
 thead .top, thead .sub, tbody th .top, tbody th > .sub, .change { display: block; }
 tbody tr { border-top: 1px solid var(--line); }
 .group > * { padding-block: 0; height: 45px; background: var(--head); font-size: 14px; font-weight: 600; }
-.pick { width: 50px; padding: 0 0 0 6px; }
+.pick { width: 44px; padding: 0; }
+thead > tr > .pick { padding-block: 0; vertical-align: bottom; }
 .tick { display: grid; place-items: center; width: 44px; height: 44px; }
-.matrix thead th:nth-child(2) { width: 21%; }
-.matrix thead th:last-child { width: 33%; }
-/* Room for what a part that is still loading can say, so that the rows below stay where they are. */
-.roomy .cell, .roomy .news { min-height: 84px; }
-thead.roomy .sub { min-height: 57px; }
-.stage.roomy .sub { min-height: 57px; }
-.later { visibility: hidden; }
+.tick span, .no-tick { display: none; }
+@media (min-width: 640px) { .btn.phone { display: none; } }
+.card:has(> .matrix), :has(> .flow.choice) { container-type: inline-size; }
+@media (min-width: 640px) {
+  /* The environments share what is left, and it is most of it. What waits gets as much as two of them at most. */
+  .col-pick { width: 44px; }
+  .col-app { width: clamp(112px, 19cqw, 200px); }
+  .col-waits { width: clamp(140px, 28cqw, 280px); }
+  .many .col-app { width: clamp(88px, 14.5cqw, 160px); }
+  .many .col-waits { width: clamp(96px, 40cqw - 147px, 270px); }
+  /* One height for every closed row, whatever stands in it. */
+  .matrix tbody tr:not(.group, .more) > * { height: 72px; padding-block: 0; }
+  .matrix thead .sub { min-height: 38px; }
+  .matrix .app { display: grid; }
+  .app > *, .matrix .cell:not(.words) .top { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .app > .sub { font-size: 12px; line-height: 15px; white-space: normal; }
+  /* What waits is a zone of its own beside the environments: a line and a quiet surface, from the head to the last row. They lie over it, so a chosen row still shows. */
+  .matrix thead th:last-child { position: relative; }
+  .matrix thead th:last-child::before { content: ""; position: absolute; z-index: 1; inset: 0 0 auto; height: 99999px; border-left: 1px solid var(--edge); background: var(--zone); pointer-events: none; }
+}
+/* Opened, its surface goes on over the whole width, and the line goes round it. */
+.more { position: relative; z-index: 2; background: linear-gradient(var(--zone), var(--zone)), var(--card); }
+.more.picked { background: linear-gradient(var(--zone), var(--zone)), var(--picked); }
+tr:has(+ .more) > :not(.what) { border-bottom: 1px solid var(--edge); }
+.more .name { white-space: normal; }
+.more .why { padding: 4px 0 8px; }
+.stage .grow > .sub { min-height: 38px; } /* a bar takes the place of two lines, and the tile keeps its height */
+/* Room for what a part that is still loading can say, so that what is below stays where it is. */
+.stage.roomy .grow > .sub { min-height: 57px; }
 .picked { background: var(--picked); }
 .now { background: light-dark(#f2faf6, #0d2b33); }
 .more { border-top: 0; }
 .more td { padding-top: 0; }
+/* "Release here" in the head of a column and on a card. The whole head or card takes the click, except on what is chosen already. */
+.goes { display: flex; align-items: center; width: fit-content; height: 30px; font-size: 12px; line-height: 13px; white-space: nowrap; color: var(--quiet); }
+label.goes { margin-left: -6px; padding: 0 13px; border: 1px solid var(--edge); border-radius: 6px; font-weight: 600; color: var(--link); }
+/* The words are in the middle, and the check mark is in the room at their left without taking any. */
+label.goes .check { width: 10px; height: 10px; margin-left: -10px; translate: -1.5px; stroke-width: 2.4; }
+label.goes:not(.on) .check { visibility: hidden; }
+label.goes:not(.on)::after { content: ""; position: absolute; inset: 0; }
+:is(.free, .stage):hover > label.goes:not(.on) { border-color: var(--link); background: var(--card); }
+.free, th.goal, .choice .stage { position: relative; }
+.free:hover, .stage:has(> label.goes:not(.on)):hover { background: var(--hover); }
+th.goal, .stage .goes.on { border-color: transparent; background: var(--blue); color: #fff; forced-color-adjust: none; } /* also where the system takes the colours away */
+th.goal > *, th.goal .sub { border-color: transparent; color: inherit; }
+/* From the head down to the last row, over the titles of the groups too. The card cuts it off. */
+.free:is(:hover, :has(:focus-visible))::before, th.goal::before { content: ""; position: absolute; z-index: 1; inset: 100% 0 auto; height: 99999px; border-inline: 2px solid transparent; background: var(--goal); pointer-events: none; }
+th.goal::before { border-color: var(--blue); }
+/* The way of a version: out of this column into the chosen one. It gives way to a long name. */
+thead .top:has(.arrow) { display: flex; align-items: center; justify-content: space-between; }
+thead .arrow { flex: 0 9999 16px; min-width: 0; margin-right: 3px; color: var(--link); }
+:is(.free, th.goal, .stage):has(:focus-visible) { outline: 3px solid light-dark(#4185f4, #8ab4ff); outline-offset: 2px; }
+:is(.free, th.goal):has(:focus-visible) { outline-offset: -4px; }
+th.goal:has(:focus-visible) { outline-color: #fff; }
+.stage.goal { border-color: var(--blue); background: var(--goal); box-shadow: 0 0 0 1px var(--blue); }
+.choice .stage { display: grid; grid-template: auto 1fr / auto 1fr; }
+.choice .stage > .btn { justify-self: end; }
+.choice .stage > :is(.grow, .goes) { grid-column: 1 / -1; order: 1; }
+.stage .goes { margin: 0; }
+.choice .stage :is(a, .btn) { position: relative; z-index: 1; }
 .app-link { font-weight: 600; text-decoration: none; }
 .app-link:hover { color: var(--link); text-decoration: underline; text-underline-offset: 4px; }
 .cell { display: flex; align-items: center; gap: 11px; min-width: 0; }
@@ -204,8 +277,10 @@ thead.roomy .sub { min-height: 57px; }
 .news { display: flex; align-items: center; gap: 10px; width: calc(100% + 20px); min-height: 44px; margin-inline: -10px; padding: 4px 10px; border: 0; border-radius: 8px; background: none; text-align: left; }
 button.news:hover { background: var(--hover); }
 .news .top, .news .sub { display: block; line-height: 1.4; }
-.news .sub { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.news .why { white-space: normal; }
+.news .top, .news .sub { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.news .chevron { margin-inline: -4px; } /* its sign is 4 px smaller than its box */
+.news .both-lines { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; white-space: normal; } /* a reason without a number has both lines */
+.alarm.why, .caution.why, .sub.alarm, .sub.caution { font-weight: 500; }
 .changes { display: block; flex-basis: 100%; line-height: 21px; } /* one line, whatever arrives in it */
 .name { display: block; max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .changes .tag { line-height: 19px; vertical-align: top; }
@@ -215,8 +290,7 @@ button.news:hover { background: var(--hover); }
 .way { display: flex; flex-wrap: wrap; align-items: center; gap: 0 12px; }
 .way a { line-height: 26px; color: var(--link); white-space: nowrap; }
 .time { font-variant-numeric: tabular-nums; white-space: nowrap; }
-.hint, .coming { display: block; }
-.coming { margin-top: 6px; }
+.hint { display: block; }
 .both { display: grid; justify-items: start; gap: 10px; }
 .both > :first-child { justify-self: stretch; }
 .cell.going { display: grid; grid-template-columns: auto minmax(0, 1fr); align-content: center; gap: 4px 11px; } /* a narrow column has no room for all of it beside the mark */
@@ -233,6 +307,47 @@ button.news:hover { background: var(--hover); }
 .progress .bad { height: 12px; background: var(--bad-text); }
 /* A bar without words, in the matrix. It fits into the height that the row has anyway, and is there also where the system takes the colours away. */
 .cell.going .sub > .progress { display: flex; margin-top: -4px; forced-color-adjust: none; }
+.stage .sub > .progress { display: flex; }
+/* Beside the bar, or above it where a column is narrow, and nothing gets higher. */
+.said { white-space: nowrap; font-size: 12px; line-height: 14px; font-weight: 600; color: var(--bad-text); }
+.stage .said { display: block; }
+.cell .sub:has(> .said) { display: flex; flex-direction: row-reverse; justify-content: flex-end; align-items: center; gap: 8px; }
+.cell .said { margin-block: -3px; }
+.cell .said + .progress { flex: 0 1 140px; width: 0; min-width: 60px; } /* it makes room for the word */
+
+/* More than two environments: the mark is small, and what stands under it has the whole cell. What does not fit beside the mark goes below it. */
+.many th, .many td:not(.pick) { padding-inline: 8px; }
+/* The box has the height of a version and one line, so the versions of a row stand in one line. A second line of words stands out below it, and the row has room for that. */
+.many .cell, .many .cell.going { display: flex; flex-wrap: wrap; align-content: flex-start; gap: 0 6px; height: 36px; }
+.many .app:not(:has(.long)) { height: 36px; align-content: start; }
+.many .cell:has(.way) { height: auto; }
+.many .cell .grow { display: contents; }
+.many .cell .top { max-width: 100%; line-height: 20px; }
+.many .cell.words { flex-wrap: nowrap; align-items: center; }
+.many .cell.words .top { font-size: 12px; line-height: 14px; }
+.many .cell .sub:has(> .said) { display: block; }
+.many .cell .said { display: block; margin: 0 0 4px; }
+.many .cell .said + .progress { width: 140px; min-width: 0; }
+.many .cell .sub { flex-basis: 100%; min-width: 0; font-size: 12px; line-height: 15px; } /* "2 hours ago" in one line, and a bar is not wider than its cell */
+.many thead th { overflow-wrap: anywhere; }
+.many .mark { width: 20px; height: 20px; }
+@container (min-width: 800px) { .many th, .many td:not(.pick) { padding-inline: 14px; } }
+/* Where a column has the least room. */
+@container (min-width: 600px) and (max-width: 799.9px) {
+  .many thead .top { font-size: 13px; line-height: 20px; }
+  .many thead .sub { min-height: 57px; }
+  .many .app-link, .many .cell:not(.words) .top { font-size: 14px; }
+  .many .goes, .flow.many .goes { font-size: 11px; }
+  label.goes { padding: 0 10.5px; }
+  label.goes .check { width: 9px; height: 9px; margin-left: -9px; translate: -.75px; }
+  thead label.goes { margin-left: -4px; }
+  .many .news { gap: 6px; width: calc(100% + 16px); margin-inline: -8px; padding-inline: 8px; font-size: 14px; }
+}
+@container (min-width: 600px) and (max-width: 639.9px) {
+  .many .app-link { font-size: 13px; }
+  label.goes { padding: 0 8.25px; }
+  label.goes .check { width: 8px; height: 8px; margin-left: -8px; translate: -.1px; }
+}
 
 /* ---- the list to approve */
 .list { position: sticky; top: 26px; display: flex; flex-direction: column; max-height: calc(100vh - 52px); }
@@ -259,7 +374,7 @@ button.news:hover { background: var(--hover); }
 .themes.two { grid-template-columns: 1fr 1fr; }
 .themes.two button { min-height: 36px; }
 .list-foot { display: grid; gap: 10px; padding: 16px 18px 18px; border-top: 1px solid var(--line); }
-.list-foot .btn { min-height: 46px; }
+.list-foot .btn { min-height: 46px; padding: 0 8px; white-space: normal; }
 .list-foot summary { padding: 4px 0; color: var(--link); font-size: 14px; font-weight: 500; cursor: pointer; }
 .list-foot details { max-height: 24vh; overflow-y: auto; }
 .by-hand { display: grid; gap: 4px; padding-top: 8px; }
@@ -284,6 +399,16 @@ button.news:hover { background: var(--hover); }
 .wire i { position: absolute; top: -2px; left: 0; width: 34px; height: 6px; border-radius: 3px; background: linear-gradient(90deg, transparent, var(--light)); opacity: 0; }
 .wire.back i { background: linear-gradient(270deg, transparent, var(--light)); }
 .wire i + i { animation-delay: -.65s; }
+/* Four stations or more: the words of a line stand above the station that it leads to. */
+.flow.many { display: flex; padding-top: 24px; }
+.flow.many .stage { flex: 1 1 0; min-width: 0; gap: 8px; padding: 12px 10px; }
+.flow.many .wire { flex: 0 0 16px; }
+.flow.many .wire .line { top: 27px; } /* from mark to mark, where it leads into no text */
+.flow.many .wire .label { position: absolute; left: 100%; bottom: 100%; width: auto; height: auto; margin: 0 0 4px; overflow: visible; clip-path: none; }
+.flow.many .mark { width: 24px; height: 24px; }
+.flow.many .version { font-size: 18px; }
+.flow.many .btn { order: 1; margin-left: 0; }
+.flow.many.choice .btn { grid-column: 1 / -1; justify-self: start; padding-inline: 10px; }
 .versions thead th:first-child { width: 44%; }
 .versions thead th:last-child { width: 35%; }
 .with-action { display: flex; align-items: center; justify-content: space-between; gap: 8px 12px; flex-wrap: wrap; }
@@ -348,8 +473,8 @@ dialog h2 { font-size: 21px; }
 @keyframes ring { from { box-shadow: 0 0 0 0 rgb(11 122 87 / .5); } to { box-shadow: 0 0 0 14px rgb(11 122 87 / 0); } }
 @keyframes pulse { 50% { opacity: .5; } }
 
-/* Narrower: the list becomes a bar at the bottom that opens for review. */
-@media (max-width: 1180px) {
+/* Narrower: the list becomes a bar at the bottom that opens for review. Beside it, four environments need 1261 px. */
+@media (max-width: 1260px) {
   main { grid-template-columns: minmax(0, 1fr); }
   .list { top: auto; bottom: 12px; z-index: 3; max-height: 72vh; border-color: var(--edge); box-shadow: 0 8px 28px var(--shade); }
   .list.empty { display: none; }
@@ -357,6 +482,8 @@ dialog h2 { font-size: 21px; }
   .review { display: block; }
   .list:not(.open) .list-body, .list:not(.open) .list-foot { display: none; }
 }
+@media (min-width: 640px) and (max-width: 680px) { .flow.many .grow > .sub { min-height: 57px; } } /* three lines */
+@media (min-width: 640px) and (max-width: 700px), (min-width: 1261px) and (max-width: 1300px) { .flow.many.choice .btn { padding-inline: 5px; font-size: 14px; } }
 @media (max-width: 900px) {
   body { display: block; }
   .side { position: static; height: auto; display: grid; grid-template-columns: auto 1fr; align-items: center; gap: 6px 16px; padding: 10px 16px; border-right: 0; border-bottom: 1px solid var(--line); }
@@ -378,16 +505,41 @@ dialog h2 { font-size: 21px; }
   .wire i { width: 14px; }
   .versions th:first-child { padding-left: 14px; }
 }
-@media (max-width: 600px) {
+@media (max-width: 639px) {
   h1 { font-size: 25px; }
   .home { font-size: 18px; }
   .side { gap: 6px 8px; padding-inline: 12px; }
   nav a { padding: 0 8px; font-size: 14px; }
   .demo p { display: none; }
-  .themes button { min-height: 40px; }
+  .demo a { min-height: 44px; }
+  .themes button, .release-to label { min-height: 40px; }
   main { padding-inline: 12px; }
-  .title input[type="search"], .title > .btn, .title select { width: 100%; min-height: 44px; }
+  .tools, .title > .btn, .title > .select { width: 100%; }
+  .tools input[type="search"] { flex: 1; min-width: 0; }
+  .title :is(input, .btn, select) { min-height: 44px; }
+  colgroup { display: none; }
   thead { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+  /* There are no columns here, so the heads that can be chosen stand above the cards as one bar, and below them the tick for everything. */
+  .choice thead, thead:has(.tick, .no-tick) { position: static; display: block; width: auto; height: auto; clip-path: none; }
+  thead tr { display: flex; flex-wrap: wrap; }
+  thead tr > :not(.free, .goal, :has(.tick, .no-tick)), thead .sub { position: absolute; width: 1px; height: 1px; padding: 0; overflow: hidden; clip-path: inset(50%); }
+  .choice thead tr > :is(.free, .goal) { flex: 1; display: grid; justify-items: center; padding: 8px 0; }
+  .choice thead label.goes { margin: 2px 0; }
+  thead tr > .pick { order: 1; flex: 1 0 100%; }
+  thead .tick { display: flex; gap: 10px; width: auto; padding-left: 14px; font-weight: 600; }
+  thead .tick span { display: inline; }
+  .no-tick { display: flex; align-items: center; height: 44px; padding-left: 14px; color: var(--quiet); }
+  /* The same height whatever waits, so nothing moves here either. */
+  .what { display: grid; align-items: center; height: 57px; }
+  .many tbody .what { padding-inline: 22px; }
+  .none > [aria-hidden] { display: none; }
+  .none > .sr { position: static; width: auto; height: auto; clip-path: none; }
+  .app { display: flex; align-items: baseline; gap: 8px; }
+  .app > .sub { min-width: 0; margin-right: 40px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .choice thead .arrow, .choice thead ::before { display: none; }
+  .what { margin: 0 -14px -12px; padding: 6px 14px; border-top: 1px solid var(--line); background: var(--zone); }
+  tr:has(+ .more) > :not(.what) { border-bottom: 0; }
+  td.goal { background: var(--goal); }
   table, tbody { display: block; }
   tbody tr { position: relative; display: grid; grid-template-columns: 1fr 1fr; gap: 10px 12px; padding: 12px 14px; }
   tbody tr > * { padding: 0; }
@@ -396,17 +548,24 @@ dialog h2 { font-size: 21px; }
   .group > * { height: auto; line-height: 44px; }
   .group > .pick { width: auto; }
   .group > .pick:empty { width: 10px; }
-  .matrix tr:not(.group) > .pick { position: absolute; right: 4px; top: 4px; width: 44px; }
+  .matrix tbody tr:not(.group) > .pick { position: absolute; right: 4px; top: 4px; width: 44px; }
   .more > .pick, .what:empty { display: none; }
   .more { padding-top: 0; }
   td[data-label]::before { content: attr(data-label); display: block; margin-bottom: 4px; font-size: 13px; color: var(--quiet); }
-  .matrix .app-link { display: inline-block; padding: 10px 40px 10px 0; margin-block: -8px; font-size: 16px; }
+  .matrix .app-link { display: inline-block; padding: 10px 0; margin-block: -8px; font-size: 16px; }
   .releases li { grid-template-columns: 52px minmax(0, 1fr); }
   .releases li .sub { grid-column: 2; }
   .versions tbody tr { grid-template-columns: 1fr 1.5fr; }
   .flow, .flow.stages-2 { grid-template-columns: minmax(0, 1fr); }
+  .flow.many { display: grid; padding-top: 0; }
+  .flow.many .stage { padding: 14px; }
+  .flow.many .wire .label { position: static; margin: 0 0 0 40px; }
   .stage { flex-wrap: nowrap; align-items: center; min-height: 0; }
   .stage .grow { order: 0; flex-basis: 0; }
+  .choice .stage { grid-template: 1fr 44px / auto 1fr auto; align-items: center; } /* the same with "Roll back…" and without */
+  .choice .stage > :is(.mark, .grow) { grid-column: auto; grid-row: 1 / 3; order: 0; }
+  .choice .stage > .goes { grid-area: 1 / 3; justify-self: end; }
+  .flow.choice .stage > .btn { grid-area: 2 / 3; }
   .wire { height: 30px; }
   .wire .line { left: 27px; right: auto; top: 0; bottom: 0; width: 2px; height: auto; margin: 0; }
   .wire.wait .line { background: repeating-linear-gradient(var(--link) 0 5px, transparent 5px 10px); }

@@ -63,7 +63,7 @@ The live source fills these for the last environment and the one before it, and 
 
 ## The screen
 
-**One choice, "Release to: Test | Stage | Production", above the matrix**, on the page of an app and on Deployments
+**One choice, "Release here", in the head of each column of the matrix** and on the cards of the page of an app. Deployments has no columns, so there it is a bar
 ([decision 39](../decisions.md)). It is there only when the board has more than one environment to release to.
 
 - **Address:** `#/?to=stage`, `#/apps/checkout?to=stage`, `#/deployments?to=stage`. Without `to`, or with one that cannot be released
@@ -74,7 +74,7 @@ The live source fills these for the last environment and the one before it, and 
 
 | Place | Says |
 | --- | --- |
-| head of the chosen column | the name and "Release to"; the column has a tint |
+| head of the chosen column | the name and "Release here", filled and with a check mark; the column has a tint and a frame. The others say the same without them |
 | groups and last column | "Ready for Stage", "Waiting for Stage" |
 | the list | "To deploy to Stage", "Approve and deploy 2 apps to Stage" |
 | dialog | "Roll back Checkout on Stage" |

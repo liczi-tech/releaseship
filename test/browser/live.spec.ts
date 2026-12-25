@@ -227,7 +227,7 @@ ready('an app that is only shown and one that goes out by tag: what waits, the m
   });
   await pass(MINUTE);
   for (const [name, why] of [['Catalog', 'Goes to production another way'], ['Checkout', 'Releases by tag are not built yet']] as const) {
-    await expect(row(page, name)).toContainText(`1 release${why}`);
+    await expect(row(page, name)).toContainText(`1 release ${why}`);
     await expect(row(page, name).getByRole('checkbox')).toHaveCount(0);
   }
   await expect(pick(page, 'Mailer')).toBeVisible();
@@ -310,7 +310,7 @@ ready('a rollback starts while the same app is still deploying', async ({ page, 
   github.step(4); // it is written, and Argo CD is at it
   await pass(MINUTE);
   await go(page, '#/apps/checkout');
-  await expect(page.getByRole('list', { name: 'The way to Production' })).toContainText('Argo CD deploys');
+  await expect(bar(page.getByRole('list', { name: 'The way to Production' }))).toHaveAccessibleName('Part 4 of 5: Argo CD deploys');
   await page.getByRole('button', { name: `Roll back Checkout to ${short(before)}` }).click();
   await page.getByRole('dialog').getByRole('button', { name: `Roll back to ${short(before)}` }).click();
   await expect(page.getByRole('dialog')).toHaveCount(0);
@@ -860,7 +860,7 @@ for (const [width, colorScheme] of [[1280, 'light'], [1280, 'dark'], [360, 'ligh
     if (width === 360) await panel(page).getByRole('button', { name: 'Review' }).click();
     const held = holdBack(github, /dispatches$/);
     await approve(page).click();
-    /** The same bar in the table, in the list and on the page of the app. The table leaves the words and the link to the other two. */
+    /** The same bar in the table, in the list and on the page of the app. The words and the link are only in the list, which stands beside the other two. */
     const everywhere = async (text: string, part: string, link: string | RegExp | null) => {
       for (const hash of ['#/', '#/apps/checkout']) {
         await go(page, hash);
@@ -871,12 +871,15 @@ for (const [width, colorScheme] of [[1280, 'light'], [1280, 'dark'], [360, 'ligh
           await expect(bar(cell(page, 'Checkout', 'Production'))).toHaveAccessibleName(part);
           await expect(cell(page, 'Checkout', 'Production').getByRole('link')).toHaveCount(0);
         }
-        for (const place of hash === '#/' ? [panel(page)] : [page.getByRole('list', { name: 'The way to Production' }), panel(page)]) {
-          await expect(place).toContainText(text);
+        await expect(panel(page)).toContainText(text);
+        await expect(bar(panel(page))).toHaveAccessibleName(part);
+        const to = panel(page).getByRole('link', { name: 'Open in GitHub' });
+        if (link === null) await expect(to).toHaveCount(0);
+        else { await expect(to).toHaveAttribute('href', link); await expect(to).toHaveAttribute('target', '_blank'); }
+        if (hash !== '#/') for (const place of [page.getByRole('list', { name: 'The way to Production' }), page.locator('.versions')]) {
           await expect(bar(place)).toHaveAccessibleName(part);
-          const to = place.getByRole('link', { name: 'Open in GitHub' });
-          if (link === null) await expect(to).toHaveCount(0);
-          else { await expect(to).toHaveAttribute('href', link); await expect(to).toHaveAttribute('target', '_blank'); }
+          await expect(place).not.toContainText(text);
+          await expect(place.getByRole('link', { name: 'Open in GitHub' })).toHaveCount(0);
         }
         expect(await page.evaluate(() => document.documentElement.scrollWidth), `${text} ${hash}`).toBeLessThanOrEqual(width);
         expect(await page.evaluate(() => [...document.querySelectorAll('td, .stage, .list-body li > .grow')].filter((el) => el.querySelector('.progress') && el.scrollWidth > el.clientWidth + 1).map((el) => el.textContent)), `${text} ${hash}: it keeps to its place`).toEqual([]);
@@ -954,8 +957,8 @@ ready('a rollback: the bar is in the dialog until GitHub answers, and then on th
   await expect.poll(() => held.waiting().length).toBe(1);
   held.go(/dispatches$/);
   await expect(dialog).toBeHidden();
-  await expect(page.getByRole('list', { name: 'The way to Production' })).toContainText('Pipeline checks');
-  await expect(release(page, before)).toContainText('Pipeline checks');
+  for (const place of [page.getByRole('list', { name: 'The way to Production' }), release(page, before)]) await expect(bar(place)).toHaveAccessibleName('Part 2 of 5: Pipeline checks');
+  await expect(panel(page)).toContainText('Pipeline checks');
 });
 
 ready('the job says that it went well, and Argo CD reported nothing: nothing says "Healthy" or that it runs', async ({ page, live: { shop: { github }, pass } }) => {

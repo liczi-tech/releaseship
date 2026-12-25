@@ -23,10 +23,10 @@ const config: BoardConfig = {
   apps: [app('checkout', 'Checkout'), app('catalog', 'Catalog'), app('search', 'Search', { target: 'other' })],
 };
 
-const release = (version: string, label: string, age: number, title: string): Release => ({ version, label, commit: version, title, by: 'Tom', at: before(age), migration: false, tested: 'healthy', changes: [{ commit: version, title, by: 'Tom', migration: false }] });
+const release = (version: string, label: string, age: number, title: string): Release => ({ version, label, commit: version, title, by: 'Tom', at: before(age), migration: false, tested: { test: 'healthy' }, changes: [{ commit: version, title, by: 'Tom', migration: false }] });
 const small = (app: string) => [release(`${app}-3`, '1.3.0', 60, 'Newest'), release(`${app}-2`, '1.2.0', 600, 'Second'), release(`${app}-1`, '1.1.0', 6000, 'First')];
 const item = (more: Partial<RunItem>): RunItem => ({ app: 'checkout', from: V['2.6.0'], to: V['2.8.1'], mode: 'deploy', state: 'running', part: 2, url: null, ...more });
-const run = (more: Partial<Run>): Run => ({ id: 'run-1', url: 'https://github.com/harbor-shop/infra/actions/runs/1', startedBy: 'board', at: before(1), inOrder: false, dryRun: false, status: 'running', refusal: [], items: [item({})], ...more });
+const run = (more: Partial<Run>): Run => ({ id: 'run-1', env: 'prod', url: 'https://github.com/harbor-shop/infra/actions/runs/1', startedBy: 'board', at: before(1), inOrder: false, dryRun: false, status: 'running', refusal: [], items: [item({})], ...more });
 
 /** Live, everything known: Checkout waits with two releases, Catalog and Search with one each. */
 const live = (): Snapshot => ({
@@ -42,17 +42,42 @@ const live = (): Snapshot => ({
     search: { test: { version: 'search-3', health: 'healthy', at: before(60) }, prod: { version: 'search-2', health: 'healthy', at: before(500) } },
   },
   deployments: [
-    { id: 'c', app: 'checkout', from: V['2.5.0'], to: V['2.6.0'], by: 'Tom', at: before(13_000), mode: 'deploy', status: 'done', url: null },
-    { id: 'b', app: 'checkout', from: V['2.4.0'], to: V['2.5.0'], by: 'Ida', at: before(14_000), mode: 'deploy', status: 'done', url: null },
-    { id: 'a', app: 'checkout', from: null, to: V['2.4.0'], by: 'Lena', at: before(20_000), mode: 'deploy', status: 'done', url: null },
+    { id: 'c', app: 'checkout', env: 'prod', from: V['2.5.0'], to: V['2.6.0'], by: 'Tom', at: before(13_000), mode: 'deploy', status: 'done', url: null },
+    { id: 'b', app: 'checkout', env: 'prod', from: V['2.4.0'], to: V['2.5.0'], by: 'Ida', at: before(14_000), mode: 'deploy', status: 'done', url: null },
+    { id: 'a', app: 'checkout', env: 'prod', from: null, to: V['2.4.0'], by: 'Lena', at: before(20_000), mode: 'deploy', status: 'done', url: null },
   ],
   blocked: {}, runs: [], gaps: [],
 });
 
 export const LONG = `Refused: checkout: ${'sha-9f31c2e0a41d7f3c08e5f717ac9d26d0f7aa3be1 is not healthy on test, '.repeat(23)}${'k8s/test/checkout/'.repeat(4)}. Look again`;
 const checkout = (s: Snapshot) => s.config.apps[0]!;
+/** Four environments, and the workflow of Checkout and Catalog releases to three. Checkout waits for Stage with 2.8.1 and for Production with 2.8.0. */
+function four(s: Snapshot) {
+  const { config, apps } = s;
+  config.environments = [{ id: 'dev', name: 'Dev' }, { id: 'test', name: 'Test' }, { id: 'stage', name: 'Stage' }, { id: 'prod', name: 'Production' }];
+  Object.assign(config.targets.cluster!, { environments: ['test', 'stage', 'prod'] });
+  for (const a of config.apps) {
+    a.versions = { ...a.versions, dev: infra('dev', a.id), stage: infra('stage', a.id) };
+    const { test, prod } = apps[a.id]!;
+    apps[a.id] = { dev: test!, test: test!, stage: { ...test!, version: a.id === 'checkout' ? V['2.8.0'] : prod!.version }, prod: prod! };
+  }
+  s.deployments.unshift({ id: 'f', app: 'checkout', env: 'stage', from: V['2.6.0'], to: V['2.8.0'], by: 'Tom', at: before(1400), mode: 'deploy', status: 'done', url: null });
+}
 const ROWS: Record<string, (s: Snapshot) => void> = {
   live: () => {},
+  four,
+  // More environments, and nobody said that the workflow releases to them.
+  'four-last': (s) => { four(s); delete (s.config.targets.cluster as { environments?: string[] }).environments; s.deployments.shift(); for (const r of s.releases.checkout!) r.tested = { stage: r.label === '2.8.0' ? 'healthy' : 'unknown' }; },
+  'four-trial': (s) => { four(s); s.dryRun = true; },
+  // Checkout waits for Production, and nobody could read its result on Test.
+  'four-gap': (s) => { four(s); Object.assign(s.apps.checkout!.test!, { health: 'unknown', unread: 'failed' }); s.apps.checkout!.dev = { version: V['2.8.1'], health: 'healthy', at: before(120) }; },
+  'four-stage-running': (s) => { four(s); s.runs = [run({ env: 'stage', items: [item({ from: V['2.8.0'] })] })]; },
+  'four-stage-part-3': (s) => { four(s); s.runs = [run({ env: 'stage', items: [item({ from: V['2.8.0'], part: 3 })] })]; },
+  'four-stage-failing': (s) => { four(s); s.runs = [run({ env: 'stage', items: [item({ from: V['2.8.0'], part: 3, result: 'failed' })] })]; },
+  // The same run failed, and meanwhile the file stopped naming more than one environment.
+  'four-stage-failed-last': (s) => { four(s); delete (s.config.targets.cluster as { environments?: string[] }).environments; s.runs = [run({ env: 'stage', status: 'failed', items: [item({ from: V['2.8.0'], state: 'failed' })] })]; },
+  // Somebody else started a run whose name does not say where it goes.
+  'four-unplaced': (s) => { four(s); s.runs = [run({ env: null, startedBy: 'elsewhere', items: [item({ from: null, mode: null })] })]; },
   'no-place': (s) => { delete s.apps.checkout!.prod; s.gaps.push({ app: 'checkout', env: 'prod', what: 'version', text: 'Version not readable: GitHub has no file k8s/prod/checkout/kustomization.yaml.' }); },
   unknown: (s) => { s.apps.checkout!.prod!.health = 'unknown'; },
   syncing: (s) => { s.apps.checkout!.prod = { version: V['2.8.1'], health: 'syncing', at: before(1) }; },
@@ -79,6 +104,10 @@ const ROWS: Record<string, (s: Snapshot) => void> = {
   running: (s) => { s.runs = [run({})]; },
   // Each part, as a live source reports it.
   'part-1': (s) => { s.runs = [run({ items: [item({ state: 'waiting', part: 1 })] })]; },
+  // What runs now is not well, and the next version waits for its checks.
+  'waits-unhealthy': (s) => { s.apps.checkout!.prod!.health = 'degraded'; s.runs = [run({ items: [item({ state: 'waiting', part: 1 })] })]; },
+  'waits-failed': (s) => { s.apps.checkout!.prod!.wanted = V['2.8.0']; s.runs = [run({ items: [item({ state: 'waiting', part: 1 })] })]; },
+  'waits-syncing': (s) => { s.apps.checkout!.prod!.health = 'syncing'; s.runs = [run({ items: [item({ state: 'waiting', part: 1 })] })]; },
   'part-3': (s) => { s.runs = [run({ items: [item({ part: 3 })] })]; },
   'part-3-syncing': (s) => { s.runs = [run({ items: [item({ part: 3, result: 'running' })] })]; },
   'part-3-failed': (s) => { s.runs = [run({ items: [item({ part: 3, result: 'failed' })] })]; },
@@ -121,12 +150,12 @@ const ROWS: Record<string, (s: Snapshot) => void> = {
   'run-missing-deployed': (s) => {
     s.runs = [run({ status: 'unknown', missing: true, items: [item({ state: 'unknown' })] })];
     s.apps.checkout!.prod = { version: V['2.8.1'], health: 'healthy', at: before(1) };
-    s.deployments.unshift({ id: 'd', app: 'checkout', from: V['2.6.0'], to: V['2.8.1'], by: 'Mona', at: before(1), mode: 'deploy', status: 'done', url: null });
+    s.deployments.unshift({ id: 'd', app: 'checkout', env: 'prod', from: V['2.6.0'], to: V['2.8.1'], by: 'Mona', at: before(1), mode: 'deploy', status: 'done', url: null });
     s.releases.checkout!.unshift(release(sha(290), '2.9.0', 1, 'Newer'));
     s.apps.checkout!.test = { version: sha(290), health: 'healthy', at: before(1) };
   },
   // Between two reads somebody released 2.8.1 and went back.
-  'there-and-back': (s) => { s.deployments.unshift({ id: 'e', app: 'checkout', from: V['2.8.1'], to: V['2.6.0'], by: 'Tom', at: before(1), mode: 'rollback', status: 'done', url: null }, { id: 'd', app: 'checkout', from: V['2.6.0'], to: V['2.8.1'], by: 'Tom', at: before(2), mode: 'deploy', status: 'done', url: null }); },
+  'there-and-back': (s) => { s.deployments.unshift({ id: 'e', app: 'checkout', env: 'prod', from: V['2.8.1'], to: V['2.6.0'], by: 'Tom', at: before(1), mode: 'rollback', status: 'done', url: null }, { id: 'd', app: 'checkout', env: 'prod', from: V['2.6.0'], to: V['2.8.1'], by: 'Tom', at: before(2), mode: 'deploy', status: 'done', url: null }); },
   old: (s) => { s.readAt = before(12); },
   trial: (s) => { s.dryRun = true; },
   'trial-done': (s) => { s.dryRun = true; s.runs = [run({ status: 'done', dryRun: true, items: [item({ state: 'not-started' })] })]; },

@@ -4,7 +4,7 @@ import type { Problem, ReleaseRequest } from '../contract.ts';
 import { deployMode, earlierVersions, releaseAction, releasesBetween } from '../model.ts';
 import { useBoard, type Question } from './context.ts';
 import { Arrow } from './marks.tsx';
-import { LookInGitHub, plural, Progress, uncheckedMigrations, Ver, What } from './parts.tsx';
+import { LookInGitHub, plural, Progress, Select, uncheckedMigrations, Ver, What } from './parts.tsx';
 
 interface Props {
   question: Question;
@@ -18,7 +18,7 @@ interface Props {
 }
 
 export function AskDialog({ question: { app, from, to, pick }, changed, send, close, refuse }: Props) {
-  const { config, snapshot, last, label, held, unreadTo, open, current } = useBoard();
+  const { config, snapshot, goal, goals, named, label, held, unreadTo, open, current } = useBoard();
   const [version, setVersion] = useState(to);
   const [block, setBlock] = useState(true);
   const [why, setWhy] = useState('');
@@ -32,13 +32,13 @@ export function AskDialog({ question: { app, from, to, pick }, changed, send, cl
   const releases = snapshot.releases[app.id] ?? [];
   const mode = deployMode(releases, from, version);
   const back = mode === 'rollback';
-  const failed = Boolean(snapshot.apps[app.id]?.[last.id]?.wanted);
+  const failed = Boolean(snapshot.apps[app.id]?.[goal.id]?.wanted);
   const sync = !back && !failed;
   const moved = releasesBetween(releases, from, version) ?? [];
   const risky = moved.filter((r) => r.migration).map((r) => r.label);
   const unchecked = uncheckedMigrations(moved);
   // Only what a person can judge: the versions of which it was read, or tried, what they take back. More are read while the dialog is open.
-  const all = back ? earlierVersions(config, app, snapshot) : [];
+  const all = back ? earlierVersions(config, app, snapshot, goal.id) : [];
   const options = all.filter((v) => unreadTo(app, v) !== 'loading');
   const more = options.length < all.length;
   const reached = releases.findIndex((r) => r.unread === 'loading');
@@ -59,7 +59,7 @@ export function AskDialog({ question: { app, from, to, pick }, changed, send, cl
     if (sending) return;
     setSending(true);
     setProblem(null);
-    const no = await send({ items: [{ app: app.id, from, to: version }], inOrder: false, block: mayBlock && block ? why.trim() || 'Rolled back' : null }, sure);
+    const no = await send({ env: goal.id, items: [{ app: app.id, from, to: version }], inOrder: false, block: mayBlock && block ? why.trim() || 'Rolled back' : null }, sure);
     setSure(false); // a confirmation is for one start
     if (no && !dialog.current?.open) refuse(no);
     setSending(false);
@@ -74,15 +74,15 @@ export function AskDialog({ question: { app, from, to, pick }, changed, send, cl
     <dialog ref={dialog} aria-labelledby="ask-title" onClose={close} onClick={(e) => { if (e.target === dialog.current) dialog.current.close(); }}>
       {/* Only the button confirms. With a submit button, the browser would press it for Enter in any field. */}
       <form noValidate onSubmit={(e) => e.preventDefault()}>
-        <h2 id="ask-title">{back ? `Roll back ${app.name}` : `${sync ? 'Sync' : 'Deploy'} ${app.name} again`}</h2>
+        <h2 id="ask-title">{back ? `Roll back ${app.name}` : `${sync ? 'Sync' : 'Deploy'} ${app.name} again`}{named(goal.id)}</h2>
         <div className="change-box">
-          <div><span className="sub">{failed ? 'Git asks for' : `${last.name} now`}</span><strong><Ver app={app.id} v={from} /></strong></div><Arrow />
+          <div><span className="sub">{failed ? 'Git asks for' : `${goal.name} now`}</span><strong><Ver app={app.id} v={from} /></strong></div><Arrow />
           <div><span className="sub">{back ? 'Back to' : 'After'}</span>{choice
-            ? <select aria-label="Version to go back to" value={version} onChange={(e) => setVersion(e.target.value)}>{options.map((v) => <option key={v} value={v}>{label(app.id, v)}</option>)}</select>
+            ? <Select aria-label="Version to go back to" value={version} onChange={(e) => setVersion(e.target.value)}>{options.map((v) => <option key={v} value={v}>{label(app.id, v)}</option>)}</Select>
             : <strong><Ver app={app.id} v={version} /></strong>}</div>
         </div>
         {choice ? <p className="sub">{more ? changed ? `${app.name} has changed since you opened this. Open it again for older versions.` : 'Loading older versions…' : `${plural(options.length, 'version')} to choose from`}</p> : null}
-        {releaseAction(config, app, snapshot, version).unsure ? <p className="advice warn">{snapshot.deployments.some((d) => d.app === app.id && d.to === version && d.status === 'failed') ? 'A deployment of this version failed, and no other result shows that it ran well.' : snapshot.deployments.some((d) => d.app === app.id && d.to === version && d.unread) ? 'The result of this version was not read, so nobody knows whether it ran.' : 'No result was recorded for this version, so nobody knows whether it ran.'}</p> : null}
+        {releaseAction(config, app, snapshot, version, goal.id).unsure ? <p className="advice warn">{snapshot.deployments.some((d) => d.app === app.id && d.env === goal.id && d.to === version && d.status === 'failed') ? 'A deployment of this version failed, and no other result shows that it ran well.' : snapshot.deployments.some((d) => d.app === app.id && d.env === goal.id && d.to === version && d.unread) ? 'The result of this version was not read, so nobody knows whether it ran.' : 'No result was recorded for this version, so nobody knows whether it ran.'}</p> : null}
         {back ? (
           <>
             <h3>Takes back {plural(moved.length, 'release')}</h3>
@@ -93,14 +93,14 @@ export function AskDialog({ question: { app, from, to, pick }, changed, send, cl
           </>
         ) : null}
         {mayBlock ? (
-          <div className="block"><label><input type="checkbox" checked={block} onChange={(e) => setBlock(e.target.checked)} />Block {old}, so nobody deploys it again by accident</label>
+          <div className="block"><label><input type="checkbox" checked={block} onChange={(e) => setBlock(e.target.checked)} />Block {old}{goals.length > 1 ? ' for every environment' : ''}, so nobody deploys it again by accident</label>
             <input type="text" placeholder="Reason (optional)" aria-label="Reason for blocking" maxLength={80} value={why} onChange={(e) => setWhy(e.target.value)} /></div>
         ) : null}
         {sync ? <p className="advice warn">Changes made by hand in the cluster will be lost.</p> : null}
-        <p className="sub">Only {app.name} changes. Other apps stay on their versions.</p>
+        <p className="sub">{goals.length > 1 ? `Only ${app.name}${named(goal.id)} changes. Other environments and apps stay on their versions.` : <>Only {app.name} changes. Other apps stay on their versions.</>}</p>
         {unanswered ? (
           <div className="block advice warn"><p><LookInGitHub app={app} />.</p>
-            <label><input type="checkbox" required checked={sure} onChange={(e) => setSure(e.target.checked)} />Start this anyway. An earlier start of {app.name} got no answer: both may run, and the one that writes last decides what runs on {last.name}.</label></div>
+            <label><input type="checkbox" required checked={sure} onChange={(e) => setSure(e.target.checked)} />Start this anyway. An earlier start of {app.name} got no answer: both may run, and the one that writes last decides what runs on {goal.name}.</label></div>
         ) : null}
         {problem ? <p className="advice warn" ref={answer} tabIndex={-1}>{problem.text}</p> : null}
         {now?.item.part === 0 ? <div className="sub"><Progress {...now} /></div> : null}

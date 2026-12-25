@@ -25,6 +25,7 @@ export const Mark = ({ kind, tone = kind, name }: { kind: MarkKind; tone?: strin
 const Icon = ({ name, d }: { name: string; d: string }) => <svg className={`icon ${name}`} viewBox="0 0 16 16" aria-hidden="true"><path d={d} /></svg>;
 export const Chevron = () => <Icon name="chevron" d="M4 6l4 4 4-4" />;
 export const Arrow = () => <Icon name="arrow" d="M2.5 8h10M9 4.5L12.5 8 9 11.5" />;
+export const Check = () => <Icon name="check" d="M3 8.5l3.2 3.2L13 4.8" />;
 export const Up = () => <Icon name="up" d="M8 13V3.5M4 7l4-4 4 4" />;
 export const Cross = () => <Icon name="cross" d="M4 4l8 8M12 4l-8 8" />;
 export const Dots = () => (

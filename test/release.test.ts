@@ -21,8 +21,8 @@ async function ready(t: TestContext, change: (c: BoardConfig, shop: ReturnType<t
     get source() { return w.source; },
     /** Writes another file for the board. */
     file: (change: (c: any) => void) => { const c = structuredClone(shop.config); change(c); shop.infra.commit({ files: { [FILE]: JSON.stringify(c) } }); },
-    deploy: (...apps: string[]): ReleaseRequest => ({ items: (apps.length ? apps : ['checkout']).map((app) => ({ app, from: now, to: next })), inOrder: false, block: null }),
-    back: (more: Partial<ReleaseRequest> = {}): ReleaseRequest => ({ items: [{ app: 'checkout', from: now, to: before }], inOrder: false, block: null, ...more }),
+    deploy: (...apps: string[]): ReleaseRequest => ({ env: 'prod', items: (apps.length ? apps : ['checkout']).map((app) => ({ app, from: now, to: next })), inOrder: false, block: null }),
+    back: (more: Partial<ReleaseRequest> = {}): ReleaseRequest => ({ env: 'prod', items: [{ app: 'checkout', from: now, to: before }], inOrder: false, block: null, ...more }),
     starts: () => shop.github.seen.filter((x) => x.endsWith('/dispatches')).length,
     /** Who runs what, and the state of each app. */
     runs: () => w.source.getSnapshot()!.runs.map((r) => [r.status, ...r.items.map((i) => `${i.app} ${i.state}`)]),
@@ -49,6 +49,14 @@ async function atOnce(w: World, request: ReleaseRequest, code: ProblemCode, more
 }
 
 // ---- the checks
+test('attack: a start for another environment than the last one is refused, because the workflow would release to production', async (t) => {
+  const w = await ready(t);
+  for (const env of ['test', 'stage', '']) await atOnce(w, { ...w.deploy(), env }, 'not-releasable', { text: /^This page cannot release to .* ?yet\. Nothing was started\.$/ });
+  await w.release(w.deploy());
+  assert.equal(w.starts(), 1);
+  assert.deepEqual(Object.keys(w.github.dispatched[0]!).filter((key) => /env/i.test(key)), [], 'the workflow is told no environment');
+});
+
 test('check 1, signed-out: a sign-in that has ended starts nothing', async (t) => {
   const w = await ready(t);
   const seen = w.source.getSnapshot()!;
@@ -448,7 +456,7 @@ test('check 10, busy: an app that has not started in a run that goes on is not f
   const snapshot = w.source.getSnapshot()!;
   const code = (state: 'not-started' | 'done' | 'failed') => {
     const item = { app: 'checkout', from: null, to: w.commits.next, mode: null, state, part: 2 as const, url: null };
-    const found = checkFresh(w.deploy(), snapshot, { ...snapshot, runs: [{ id: '1', url: null, startedBy: 'elsewhere', at: '', inOrder: false, dryRun: false, status: 'running', refusal: [], items: [item] }] });
+    const found = checkFresh(w.deploy(), snapshot, { ...snapshot, runs: [{ id: '1', env: 'prod', url: null, startedBy: 'elsewhere', at: '', inOrder: false, dryRun: false, status: 'running', refusal: [], items: [item] }] });
     return 'code' in found ? found.code : 'goes';
   };
   assert.deepEqual([code('not-started'), code('done'), code('failed')], ['busy', 'goes', 'goes']);
@@ -499,7 +507,7 @@ test('the start sends what the person saw: production changes after the read, an
     const { now } = w.commits;
     // Between our read and our start, so only the workflow can notice.
     w.github.instead = (what) => { if (what.endsWith('/dispatches')) w.set('prod', other); return undefined; };
-    await w.release({ items: [{ app: 'checkout', from: now, to }], inOrder: false, block });
+    await w.release({ env: 'prod', items: [{ app: 'checkout', from: now, to }], inOrder: false, block });
     assert.equal(w.github.dispatched[0].inputs.seen, `checkout@${now}`);
     w.github.finish();
     await w.pass(10_000);
@@ -679,7 +687,7 @@ test('approve three in an order, the second fails: the third is not started, and
   assert.deepEqual(runs[0]!.items.map((i) => [i.from, i.to, i.mode]), Array(3).fill([now, next, 'deploy']));
   assert.equal(w.github.dispatched.length, 1);
   // What failed can be tried again, and what did not start too.
-  await w.release({ items: [{ app: 'catalog', from: next, to: next }, { app: 'mailer', from: now, to: next }], inOrder: false, block: null });
+  await w.release({ env: 'prod', items: [{ app: 'catalog', from: next, to: next }, { app: 'mailer', from: now, to: next }], inOrder: false, block: null });
   assert.equal(w.github.dispatched.length, 2);
 });
 

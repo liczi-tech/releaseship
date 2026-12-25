@@ -228,3 +228,11 @@ follows from them and stands unless the owner changes it.
     through a case where nothing can be released; one environment for a normal board.
 54. **`success` on a commit means that it and all before it are there, and no news is amber, not "not deployed"** (23). Argo CD has to report every commit, also one that changes nothing. **The price:** as many statuses for each merge as there are apps. *Rejected:* guessing from the last commit that was synced.
 55. **What nobody reports stands in the table too, without a state, and the page never says that all is deployed** (23). One merge can change something that Argo CD deploys and something that it does not. *Rejected:* only naming commits that belong to no app, which would not show such a merge.
+
+## How the board looks
+
+56. **The head of a column is the choice, and nothing moves with it** (18), decided by the owner on 25 December 2026. Every head says "Release here", and only the look says which one is
+    chosen. The environments share the room of the table, and what waits gets the width of two of them at most. **The price:** beside the list, at 1280 px, the title of what waits is cut
+    early, and whole only when the row is open. *Rejected:* a bar above the table; "Releasing" in the chosen head, which reads as if a release were running; rows as high as their text.
+57. **The apps are sorted by name** (18), decided by the owner on 25 December 2026, and grouped by status when somebody chooses that. The device remembers it, as it does the theme.
+58. **The page of an app says each thing once** (18), decided by the owner on 25 December 2026: the words about a run are in the list beside it, and the tile has the bar. A failure is said in both.

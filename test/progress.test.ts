@@ -25,9 +25,9 @@ async function shopOf(t: TestContext) {
     ...w, open, run, item, seen,
     get source() { return w.source; },
     say: (app = 'checkout') => { const i = item(app); return `${i.state} ${i.part}${i.result ? ` ${i.result}` : ''}`; },
-    deploy: (...apps: string[]) => w.release({ items: (apps.length ? apps : ['checkout']).map((app) => ({ app, from: now, to: next })), inOrder: false, block: null }),
-    inOrder: (...apps: string[]) => w.release({ items: apps.map((app) => ({ app, from: now, to: next })), inOrder: true, block: null }),
-    back: () => w.release({ items: [{ app: 'checkout', from: now, to: before }], inOrder: false, block: null }),
+    deploy: (...apps: string[]) => w.release({ env: 'prod', items: (apps.length ? apps : ['checkout']).map((app) => ({ app, from: now, to: next })), inOrder: false, block: null }),
+    inOrder: (...apps: string[]) => w.release({ env: 'prod', items: apps.map((app) => ({ app, from: now, to: next })), inOrder: true, block: null }),
+    back: () => w.release({ env: 'prod', items: [{ app: 'checkout', from: now, to: before }], inOrder: false, block: null }),
     /** The workflow goes one step on, and the page looks at it. */
     step: async (times = 1) => { for (; times > 0; times--) { shop.github.step(); await w.pass(10 * SECOND); } },
     asked: () => w.tab.asked.splice(0).filter((x) => x.startsWith('GET https://api') || x.includes('graphql')),
@@ -393,7 +393,7 @@ test('progress: a trial has only the checks, and looks at Git for nothing', asyn
   shop.github.slow = true;
   const w = tabs(t, shop)();
   await w.signedIn();
-  await w.release({ items: [{ app: 'checkout', from: shop.commits.now, to: shop.commits.next }], inOrder: false, block: null });
+  await w.release({ env: 'prod', items: [{ app: 'checkout', from: shop.commits.now, to: shop.commits.next }], inOrder: false, block: null });
   const item = () => { const r = w.source.getSnapshot()!.runs[0]!; return [r.status, r.items[0]!.state, r.items[0]!.part]; };
   assert.deepEqual(item(), ['running', 'waiting', 1]);
   shop.github.step(2);
@@ -477,7 +477,7 @@ test('attack: Git had the version before, and only other lines of the file chang
   const w = await shopOf(t);
   w.set('prod', w.commits.next, ['checkout'], 'FAILURE');
   await w.pass(60 * SECOND);
-  await w.release({ items: [{ app: 'checkout', from: w.commits.next, to: w.commits.next }], inOrder: false, block: null });
+  await w.release({ env: 'prod', items: [{ app: 'checkout', from: w.commits.next, to: w.commits.next }], inOrder: false, block: null });
   await w.step(UNTIL_JOB);
   for (let i = 0; i < 6; i++) w.infra.commit({ at: iso(w.clock.now), files: { [file('prod', 'checkout')]: kustomization({ checkout: `sha-${w.commits.next}` }, `namePrefix: a${i}-\n`) } });
   await w.pass(10 * SECOND);
@@ -673,7 +673,7 @@ test('attack: a trial in which the workflow runs another app than the one that w
   shop.config.dryRun = true;
   const w = tabs(t, shop)();
   await w.signedIn();
-  await w.release({ items: [{ app: 'checkout', from: shop.commits.now, to: shop.commits.next }], inOrder: false, block: null });
+  await w.release({ env: 'prod', items: [{ app: 'checkout', from: shop.commits.now, to: shop.commits.next }], inOrder: false, block: null });
   shop.github.step(2);
   const [run] = shop.github.runs;
   run!.jobs.push({ ...run!.jobs[0]!, id: 9001, name: 'catalog' });

@@ -329,7 +329,7 @@ export async function readBoard({ config, github, now, dryRun, cache }: { config
       const reached = began(first.changes, version);
       const release: Release = {
         version, label: short(version), commit: commit?.oid ?? null, title: commit?.title ?? '', by: commit?.by ?? '', at: !reached || reached.edge ? null : reached.at,
-        migration: null, tested: lastResult(before, version), changes: null,
+        migration: null, tested: before ? { [before.env]: lastResult(before, version) } : {}, changes: null,
       };
       if (!range) return release;
       const refused = histories.find((h, n) => asked[n]!.start === version && h instanceof Refused);
@@ -351,7 +351,7 @@ export async function readBoard({ config, github, now, dryRun, cache }: { config
     return releases;
   }
   /** Of all the times this version was there. */
-  function lastResult(spot: Spot | undefined, version: string): Release['tested'] {
+  function lastResult(spot: Spot | undefined, version: string): 'healthy' | 'failed' | 'unknown' {
     const last = (spot?.changes ?? []).flatMap((c) => (c.version === version ? spot!.results.get(c.oid) ?? [] : [])).sort(newestFirst)[0];
     return last?.state === 'healthy' || last?.state === 'failed' ? last.state : 'unknown';
   }
@@ -362,13 +362,13 @@ export async function readBoard({ config, github, now, dryRun, cache }: { config
     // Which version runs after a failure is not in Git.
     return state === 'failed' ? { version: null, wanted: now.version, health: 'unknown', at } : { version: now.version, health: state, at };
   }
-  const deploymentsOf = ({ app, source, changes, results }: Spot, releases: Release[]): Deployment[] => changes.flatMap(({ version, from, oid, at, by, edge }, i) => {
+  const deploymentsOf = ({ app, env, source, changes, results }: Spot, releases: Release[]): Deployment[] => changes.flatMap(({ version, from, oid, at, by, edge }, i) => {
     if (version === null) return [];
     const state = results.get(oid)?.state;
     // The oldest commit that was read may not be the one that released it, so nobody is named for it.
     // One that was replaced while it was running does not run any more.
     const status = state === 'healthy' ? 'done' : state === 'failed' ? 'failed' : state === 'syncing' && i === 0 ? 'running' : 'unknown';
-    return [{ id: `${app.id}@${oid}`, app: app.id, from, to: version, by: edge ? null : by, at, mode: deployMode(releases, from, version), status, url: edge ? null : `https://github.com/${source.repo}/commit/${oid}` }];
+    return [{ id: `${app.id}@${oid}`, app: app.id, env, from, to: version, by: edge ? null : by, at, mode: deployMode(releases, from, version), status, url: edge ? null : `https://github.com/${source.repo}/commit/${oid}` }];
   });
 
   const apps = await Promise.all(config.apps.map(async (app) => {

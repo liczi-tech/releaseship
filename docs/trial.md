@@ -27,7 +27,7 @@ The board only **asks** for a dry run, and the workflow has to obey. So try the 
    sign-on, open `https://github.com/orgs/<organization>/sso` first.
    - [ ] Your name, the repository and "Trial: nothing is deployed" are on every page.
    - [ ] Five apps, also from private repositories, say the same as Git and Argo CD: version, result, blocked versions.
-3. Tick two apps under "Ready for Production", choose **In this order**, and click **Approve and deploy 2 apps** once.
+3. Tick two apps, choose **In this order**, and click **Approve and deploy 2 apps** once.
    Do not reload.
    - [ ] Soon: "Trial: the workflow accepted the list, and nothing was deployed." There is no new commit.
    - [ ] **Open the run in GitHub** leads to one new run, not two. Its name starts with "Show" and has both apps in your

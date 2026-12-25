@@ -1,6 +1,6 @@
 // The side bar: pages, apps, the switch of the demo, the theme.
 import { useState } from 'react';
-import type { AppId, Snapshot, Viewer } from '../contract.ts';
+import type { AppId, EnvId, Snapshot, Viewer } from '../contract.ts';
 import { appStatus } from '../model.ts';
 import type { Page } from './context.ts';
 import { Logo } from './marks.tsx';
@@ -20,39 +20,40 @@ function Themes() {
 }
 
 /** The colour of the dot, and what it says to a screen reader. */
-function dot(snapshot: Snapshot, app: Snapshot['config']['apps'][number]): [string, string] {
-  const st = appStatus(snapshot.config, app, snapshot);
+function dot(snapshot: Snapshot, app: Snapshot['config']['apps'][number], env: EnvId): [string, string] {
+  const st = appStatus(snapshot.config, app, snapshot, env);
   switch (st.kind) {
     case 'unread': return ['', st.unread === 'loading' ? 'still loading' : 'not everything could be read'];
     case 'ready': return ['new', 'has releases waiting'];
-    case 'same': case 'not-shipped': case 'by-hand': case 'newest-unknown': return ['', ''];
+    case 'same': case 'not-shipped': case 'by-hand': case 'pipeline': case 'newest-unknown': return ['', ''];
     case 'unconfirmed': return ['odd', 'waits for a result'];
     case 'drift': return ['odd', 'needs attention'];
     default: return ['bad', 'needs attention'];
   }
 }
 
-interface Props { snapshot: Snapshot | null; app: AppId | null; page: Page; failing: boolean; setFailing?: ((on: boolean) => void) | undefined; /** Null: nobody is signed in, or there is no sign-in. */ viewer: Viewer | null; signOut?: (() => void) | undefined }
+interface Props { snapshot: Snapshot | null; /** Of which environment the dots tell. Null while there is no board. */ goal: EnvId | null; link: (path: string) => string; app: AppId | null; page: Page; failing: boolean; setFailing?: ((on: boolean) => void) | undefined; /** Null: nobody is signed in, or there is no sign-in. */ viewer: Viewer | null; signOut?: (() => void) | undefined; /** From the demo: the page with the sign-in. */ home?: string | undefined }
 
-export function SideBar({ snapshot, app, page, failing, setFailing, viewer, signOut }: Props) {
+export function SideBar({ snapshot, goal, link: address, app, page, failing, setFailing, viewer, signOut, home }: Props) {
   const apps = snapshot?.config.apps ?? [];
-  const link = (href: string, key: string, name: string, here: boolean) => <a href={href} data-key={key} aria-current={here ? 'page' : undefined}>{name}</a>;
+  const link = (path: string, key: string, name: string, here: boolean) => <a href={address(path)} data-key={key} aria-current={here ? 'page' : undefined}>{name}</a>;
   return (
     <header className="side">
-      <a className="home" href="#/"><Logo />releaseship</a>
+      <a className="home" href={address('/')}><Logo />releaseship</a>
       {snapshot ? <nav aria-label="Pages">
-        <div className="views">{link('#/', 'nav-dashboard', 'Dashboard', !app && page === 'dashboard')}{link('#/deployments', 'nav-deployments', 'Deployments', !app && page === 'deployments')}</div>
+        <div className="views">{link('/', 'nav-dashboard', 'Dashboard', !app && page === 'dashboard')}{link('/deployments', 'nav-deployments', 'Deployments', !app && page === 'deployments')}</div>
         {[...Map.groupBy(apps, (a) => a.group ?? 'Apps')].map(([group, mine]) => (
           <div key={group} className="nav-apps"><h2>{group}</h2>{mine.map((a) => {
-            const [tone, text] = dot(snapshot!, a);
-            return <a key={a.id} href={`#/apps/${encodeURIComponent(a.id)}`} data-key={`nav-${a.id}`} aria-current={app === a.id ? 'page' : undefined}><span className={`dot ${tone}`} />{a.name}{text ? <span className="sr">, {text}</span> : null}</a>;
+            const [tone, text] = dot(snapshot!, a, goal!);
+            return <a key={a.id} href={address(`/apps/${encodeURIComponent(a.id)}`)} data-key={`nav-${a.id}`} aria-current={app === a.id ? 'page' : undefined}><span className={`dot ${tone}`} />{a.name}{text ? <span className="sr">, {text}</span> : null}</a>;
           })}</div>
         ))}
       </nav> : null}
       <div className="side-foot">
         {snapshot?.kind === 'demo' ? (
           <div className="demo"><p><strong>Demo.</strong> Invented shop, nothing is deployed.</p>
-            {setFailing ? <label><input type="checkbox" checked={failing} onChange={(e) => setFailing(e.target.checked)} /> Make the next deployment fail</label> : null}</div>
+            {setFailing ? <label><input type="checkbox" checked={failing} onChange={(e) => setFailing(e.target.checked)} /> Make the next deployment fail</label> : null}
+            {home ? <a href={home}>Back to the sign-in</a> : null}</div>
         ) : null}
         {viewer ? <p className="who"><span title={viewer.name ?? undefined}>Signed in as <strong>{viewer.login}</strong></span><button className="link" onClick={signOut}>Sign out</button></p> : null}
         <Themes />

@@ -19,6 +19,7 @@ const row = (page: Page, name: string) => page.getByRole('row').filter({ has: pa
 const releaseRow = (page: Page, version: string) => page.getByRole('row').filter({ has: page.getByRole('rowheader', { name: new RegExp(`^${version.replaceAll('.', '\\.')} `) }) });
 const stage = (page: Page, name: string) => page.getByRole('list', { name: 'The way to Production' }).getByRole('listitem').filter({ has: page.getByRole('heading', { name, exact: true }) });
 const mark = (within: Locator, name: string) => within.getByRole('img', { name, exact: true });
+const bar = (within: Page | Locator) => within.getByRole('img', { name: /^(Part \d of \d|All \d parts|\d of \d parts)/ });
 const pick = (page: Page, name: string) => page.getByRole('checkbox', { name: new RegExp(`^Add ${name} `) });
 const approve = (page: Page) => panel(page).getByRole('button', { name: /^Approve and deploy/ });
 const order = (page: Page) => panel(page).locator('[data-app]').evaluateAll((rows) => rows.map((r) => (r as HTMLElement).dataset.app));
@@ -62,7 +63,7 @@ test.describe('what is not known', () => {
     await expect(cell).toHaveText('To 2.8.1Deploying');
     await expect(mark(cell, 'Deploying')).toHaveClass('mark run');
     await checkout(page, 'syncing');
-    await expect(stage(page, 'Production')).toContainText('DeployingTo 2.8.1');
+    await expect(stage(page, 'Production')).toContainText('To 2.8.1Deploying');
     await expect(mark(releaseRow(page, '2.8.1'), 'Deploying')).toBeVisible();
     await expect(main(page)).not.toContainText('Running now');
     await page.goto('?row=syncing#/deployments');
@@ -74,7 +75,8 @@ test.describe('what is not known', () => {
     await expect(row(page, 'Checkout')).toContainText('2.8.1 failed. What runs now is not known.');
     await expect(mark(row(page, 'Checkout'), 'Failed')).toBeVisible();
     await checkout(page, 'failed-unknown');
-    await expect(stage(page, 'Production')).toContainText('2.8.1 failed. What runs now is not known.');
+    await expect(stage(page, 'Production')).toContainText('Not known2.8.1 failed');
+    await expect(main(page)).toContainText('2.8.1 failed. What runs now is not known.');
     await expect(main(page)).not.toContainText('still runs');
     await page.getByRole('button', { name: 'Back to 2.6.0…' }).click();
     await expect(page.getByRole('dialog', { name: 'Roll back Checkout' })).toContainText('Git asks for2.8.1');
@@ -82,7 +84,7 @@ test.describe('what is not known', () => {
 
   test('wanted with a version: "X failed. Y still runs."', async ({ page }) => {
     await checkout(page, 'failed-known');
-    await expect(stage(page, 'Production')).toContainText('2.8.1 failed. 2.6.0 still runs.');
+    await expect(stage(page, 'Production')).toContainText('2.6.02.8.1 failed');
     await expect(mark(stage(page, 'Production'), 'Failed')).toBeVisible();
     await expect(main(page)).toContainText('2.6.0 still runs, but Git asks for 2.8.1.');
     await expect(page.getByRole('button', { name: 'Back to 2.6.0…' })).toBeVisible();
@@ -189,6 +191,7 @@ test.describe('what is not known', () => {
   test('newest unknown: "New builds are not visible: this app has no test environment"', async ({ page }) => {
     const text = 'New builds are not visible: this app has no test environment';
     await dashboard(page, 'newest-unknown');
+    await page.getByRole('combobox', { name: 'Order of the apps' }).selectOption('status');
     await expect(row(page, 'Checkout')).toContainText(text);
     await expect(page.getByRole('rowheader', { name: /^New builds not visible/ })).toBeVisible();
     await expect(main(page)).not.toContainText('Up to date');
@@ -308,9 +311,15 @@ test.describe('what is not known', () => {
     await expect(main(page).getByRole('listitem').filter({ hasText: 'Checkout 2.8.1' }).first()).toContainText('Not known how it went.');
   });
 
-  test('while a run deploys, the new version is not the headline of Production', async ({ page }) => {
+  test('while a run deploys, Production has the new version with the mark and the bar of a run, and nothing says that it runs', async ({ page }) => {
     await checkout(page, 'running-syncing');
-    await expect(stage(page, 'Production')).toContainText('ProductionDeployingTo 2.8.1. The workflow is working on it. Nothing new in Git yet');
+    const tile = stage(page, 'Production');
+    await expect(tile).toHaveText('Production2.8.1Roll back…');
+    await expect(mark(tile, 'Deploying')).toHaveClass('mark run');
+    await expect(bar(tile)).toHaveAccessibleName('Part 3 of 5: Written to Git');
+    await expect(tile.getByRole('img', { name: /healthy/i })).toHaveCount(0);
+    await expect(main(page)).not.toContainText('Running now');
+    await expect(panel(page)).toContainText('The workflow is working on it. Nothing new in Git yet');
   });
 
   test('when nothing could be read yet: why, and a button to read again', async ({ page }) => {
@@ -403,15 +412,15 @@ test.describe('approving on a live source', () => {
     await expect(panel(page)).toContainText('Different workflows release these apps, so they cannot wait for each other.');
     await approve(page).dblclick();
     await expect(approve(page)).toBeDisabled();
-    expect((await asked(page)).map((r) => r.items.map((i) => i.app))).toEqual([['checkout', 'catalog']]);
+    expect((await asked(page)).map((r) => r.items.map((i) => i.app))).toEqual([['catalog', 'checkout']]);
     await page.evaluate(() => window.script.answer({ runId: 'run-1' }));
     await expect.poll(async () => (await asked(page)).length).toBe(2);
     await expect.poll(() => order(page)).toEqual(['search']);
     await page.evaluate(() => window.script.answer({ runId: 'run-2' }));
     await expect(approve(page)).toHaveCount(0);
     expect(await asked(page)).toEqual([
-      { items: [{ app: 'checkout', from: '0260'.repeat(10), to: '0281'.repeat(10) }, { app: 'catalog', from: 'catalog-2', to: 'catalog-3' }], inOrder: false, block: null },
-      { items: [{ app: 'search', from: 'search-2', to: 'search-3' }], inOrder: false, block: null }]);
+      { env: 'prod', items: [{ app: 'catalog', from: 'catalog-2', to: 'catalog-3' }, { app: 'checkout', from: '0260'.repeat(10), to: '0281'.repeat(10) }], inOrder: false, block: null },
+      { env: 'prod', items: [{ app: 'search', from: 'search-2', to: 'search-3' }], inOrder: false, block: null }]);
     // The runs are not visible yet, so nothing can be sent a second time.
     await expect(panel(page)).toContainText('Sent: Search. Waiting for GitHub to show the run.');
     await expect(page.getByRole('status')).toHaveText('Sent: Search');
@@ -457,7 +466,7 @@ test.describe('approving on a live source', () => {
     await approve(page).click();
     await panel(page).getByRole('button', { name: 'Remove Search' }).click();
     await page.evaluate(() => window.script.answer({ runId: 'run-1' }));
-    await expect(panel(page)).toContainText('Sent: Checkout, Catalog');
+    await expect(panel(page)).toContainText('Sent: Catalog, Checkout');
     expect((await asked(page)).length).toBe(1);
   });
 
@@ -523,7 +532,7 @@ test.describe('approving on a live source', () => {
     await approve(page).click();
     const text = panel(page).locator('[data-app=catalog]').getByText('Catalog 1.3.0 was blocked a minute ago.');
     await expect(text).toBeFocused();
-    await expect.poll(() => order(page)).toEqual(['checkout', 'catalog']); // Search went out
+    await expect.poll(() => order(page)).toEqual(['catalog', 'checkout']); // Search went out
     await expect(approve(page)).toBeEnabled();
     expect((await asked(page)).length).toBe(2); // nothing is sent again by itself
     await pick(page, 'Checkout').uncheck();
@@ -867,7 +876,7 @@ test.describe('approving on a live source', () => {
     await expect(dialog.getByRole('button', { name: 'Roll back to 2.5.0' })).toBeDisabled();
     await page.evaluate(() => window.script.answer({ refuse: { code: 'moved', text: 'Git asks for another version now.', app: 'checkout' } }));
     await expect(dialog.getByText('Git asks for another version now.')).toBeFocused();
-    expect(await asked(page)).toEqual([{ items: [{ app: 'checkout', from: '0260'.repeat(10), to: '0250'.repeat(10) }], inOrder: false, block: 'Rolled back' }]);
+    expect(await asked(page)).toEqual([{ env: 'prod', items: [{ app: 'checkout', from: '0260'.repeat(10), to: '0250'.repeat(10) }], inOrder: false, block: 'Rolled back' }]);
     await dialog.getByRole('button', { name: 'Roll back to 2.5.0' }).click();
     await page.keyboard.press('Escape');
     await page.evaluate(() => window.script.answer({ refuse: { code: 'busy', text: 'Checkout is still deploying.', app: 'checkout' } }));
@@ -930,7 +939,7 @@ test.describe('approving on a live source', () => {
     await page.getByRole('textbox', { name: 'Reason for blocking' }).fill('Broken');
     await show(page, 'no-history');
     await page.getByRole('dialog').getByRole('button', { name: 'Roll back to 2.5.0' }).click();
-    await expect.poll(() => asked(page)).toEqual([{ items: [{ app: 'checkout', from: '0260'.repeat(10), to: '0250'.repeat(10) }], inOrder: false, block: 'Broken' }]);
+    await expect.poll(() => asked(page)).toEqual([{ env: 'prod', items: [{ app: 'checkout', from: '0260'.repeat(10), to: '0250'.repeat(10) }], inOrder: false, block: 'Broken' }]);
   });
 
   test('an app that was rolled back meanwhile does not come back into the list', async ({ page }) => {
@@ -1048,7 +1057,7 @@ test.describe('signing in', () => {
   test('signed out: one sentence, the button, which board the link opens, and who made it', async ({ page }) => {
     await page.goto(`?row=nothing&problem=signed-out&board=${BOARD}`);
     await expect(page.getByRole('heading', { level: 1 })).toHaveText('ReleaseShip');
-    await expect(main(page)).toHaveText(`ReleaseShip${BOARD}See what runs on test and production, and what is still waiting to go out.Sign in with GitHub Made by Liczi Tech`);
+    await expect(main(page)).toHaveText(`ReleaseShip${BOARD}See what runs on test and production, and what is still waiting to go out.Sign in with GitHuborOpen demo Made by Liczi Tech`);
     await expect(page.getByRole('navigation')).toHaveCount(0);
     await expect(page.getByRole('link', { name: 'Liczi Tech' })).toHaveAttribute('target', '_blank');
     await page.keyboard.press('Tab');
@@ -1149,7 +1158,6 @@ test.describe('signing in', () => {
 });
 
 test.describe('how far a run is', () => {
-  const bar = (within: Page | Locator) => within.getByRole('img', { name: /^(Part \d of \d|All \d parts|\d of \d parts)/ });
   /** The run is there already when the page opens, as after a reload. */
   const line = async (page: Page, state: string) => { await dashboard(page, 'running'); await show(page, state); return panel(page); };
 
@@ -1194,16 +1202,14 @@ test.describe('how far a run is', () => {
     for (const open of [dashboard, checkout]) {
       await open(page, 'running'); // for one minute until now
       if (width === 360) await panel(page).getByRole('button', { name: /^(Show|Review)$/ }).click();
-      const places = open === dashboard ? [panel(page)] : [stage(page, 'Production'), panel(page)];
-      for (const place of places) {
-        await expect(place).toContainText('The workflow is working on it. Nothing new in Git yet, 1 min');
-        await expect(place).not.toContainText('Tests and builds');
-      }
+      await expect(panel(page)).toContainText('The workflow is working on it. Nothing new in Git yet, 1 min');
+      await expect(main(page)).not.toContainText('Tests and builds');
       await page.clock.fastForward(61_000); // and nothing new comes
-      for (const place of places) await expect(place).toContainText('Tests and builds can take a while.');
+      await expect(panel(page)).toContainText('Tests and builds can take a while.');
+      await expect(main(page).locator('.content')).not.toContainText(/Nothing new in Git|Tests and builds/);
       expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(width);
       await show(page, 'part-3');
-      for (const place of places) await expect(place).not.toContainText('Tests and builds');
+      await expect(main(page)).not.toContainText('Tests and builds');
       await page.goto('about:blank');
     }
   });
@@ -1243,17 +1249,12 @@ test.describe('how far a run is', () => {
 
   test('the focus stays on the link when the app goes on', async ({ page }) => {
     await checkout(page, 'part-1');
-    for (const place of [stage(page, 'Production'), panel(page)]) {
-      await show(page, 'part-1');
-      await place.getByRole('link', { name: 'Open in GitHub: Checkout' }).focus();
-      for (const state of ['running', ...(place === panel(page) ? ['part-done'] : [])]) {
-        await show(page, state);
-        await expect(place.getByRole('link', { name: 'Open in GitHub: Checkout' })).toBeFocused();
-      }
+    const link = panel(page).getByRole('link', { name: 'Open in GitHub: Checkout' });
+    await link.focus();
+    for (const state of ['running', 'part-done']) {
+      await show(page, state);
+      await expect(link).toBeFocused();
     }
-    await panel(page).getByRole('link', { name: 'Open in GitHub: Checkout' }).focus();
-    await show(page, 'part-done');
-    await expect(panel(page).getByRole('link', { name: 'Open in GitHub: Checkout' })).toBeFocused();
   });
 
   test('a start whose run never shows up does not move for ever', async ({ page }) => {
@@ -1281,7 +1282,7 @@ test.describe('how far a run is', () => {
     await expect(panel(page)).toContainText('Sent: Checkout. Waiting for GitHub to show the run.');
     await expect(bar(panel(page))).toHaveAccessibleName('Part 1 of 5: Requested');
     await page.evaluate(() => { location.hash = '#/apps/checkout'; });
-    await expect(stage(page, 'Production')).toContainText('Requested, but GitHub has not shown the run yet');
+    await expect(bar(stage(page, 'Production'))).toHaveAccessibleName('Part 1 of 5: Requested');
   });
 
   test('two workflows: the bars of both begin at the click, and the one that is refused goes', async ({ page }) => {
@@ -1330,13 +1331,69 @@ test.describe('the matrix while an app deploys', () => {
     ] as const) {
       await page.goto('about:blank');
       await dashboard(page, state); // as after a reload
-      await expect(production(page, app), state).toHaveText(version);
+      await expect(production(page, app), state).toHaveText(state.endsWith('-failed') ? `${version}Failing` : version);
       await expect(mark(production(page, app), sign), state).toBeVisible();
       await expect(bar(production(page, app)), state).toHaveAccessibleName(name);
       await expect(production(page, app).getByRole('link'), state).toHaveCount(0);
       const line = panel(page).getByRole('listitem').filter({ has: page.getByRole('link', { name: app, exact: true }) });
       await expect(line, state).toContainText(words);
       await expect(line.getByRole('link', { name: `Open in GitHub: ${app}` }), state).toBeVisible();
+    }
+  });
+
+  test('at every moment the card of the app has the mark, the version and the bar of the cell in the matrix', async ({ page }) => {
+    const whole = (within: Locator) => within.evaluate((el) => ({
+      mark: el.querySelector('.mark')!.getAttribute('aria-label') ?? el.querySelector('.mark')!.textContent,
+      version: el.querySelector('.top, .version')!.textContent, bar: el.querySelector('.progress')?.getAttribute('aria-label'),
+    }));
+    for (const [state, app = 'checkout'] of [['live'], ['part-1'], ['running'], ['order-running'], ['order-running', 'catalog'], ['part-3'], ['part-3-syncing'], ['part-3-failed'], ['part-4'], ['part-4-again'],
+      ['part-4-failed'], ['part-done'], ['part-done-again'], ['second-try'], ['item-lost'], ['run-failed'], ['running-syncing'], ['trial-checks'], ['trial-disobeyed'],
+      ['syncing'], ['unknown'], ['failed-unknown'], ['failed-known'], ['waits-unhealthy'], ['waits-failed'], ['waits-syncing'], ['four-stage-running']]) {
+      await page.goto('about:blank');
+      await dashboard(page, state!);
+      const name = app === 'catalog' ? 'Catalog' : 'Checkout';
+      const cells: Record<string, Awaited<ReturnType<typeof whole>>> = {};
+      for (const cell of await row(page, name).locator('td[data-label]').all()) cells[(await cell.getAttribute('data-label'))!] = await whole(cell);
+      expect(Object.keys(cells).length, state).toBeGreaterThan(1);
+      await row(page, name).getByRole('link', { name, exact: true }).click();
+      await expect(page.locator('#page-title')).toHaveText(name);
+      for (const [env, cell] of Object.entries(cells)) expect(await whole(stage(page, env)), `${state}, ${env}`).toEqual(cell);
+    }
+  });
+
+  test('while an app waits, its card says what runs now and how it is', async ({ page }) => {
+    for (const [state, text] of [['part-1', 'Production2.6.0Healthy'], ['waits-unhealthy', 'Production2.6.0Not healthy'], ['waits-failed', 'Production2.6.02.8.0 failed'], ['waits-syncing', 'ProductionTo 2.6.0Deploying']] as const) {
+      await page.goto('about:blank');
+      await checkout(page, state);
+      await expect(stage(page, 'Production'), state).toHaveText(new RegExp(`^${text}(Roll back…)?$`));
+      await expect(bar(stage(page, 'Production')), state).toHaveAccessibleName('Part 2 of 5: Pipeline checks');
+    }
+  });
+
+  test('a failure during a run is said in words in the matrix, on the card and in the table below it, and nothing gets higher', async ({ page }) => {
+    for (const width of [1280, 700, 360]) {
+      await page.setViewportSize({ width, height: 900 });
+      for (const [state, env] of [['part-3', 'Production'], ['part-4', 'Production'], ['four-stage-part-3', 'Stage']] as const) {
+        await page.goto('about:blank');
+        await dashboard(page, state);
+        const failed = state === 'four-stage-part-3' ? 'four-stage-failing' : `${state}-failed`;
+        const height = async (el: Locator) => (await el.boundingBox())!.height;
+        const cell = row(page, 'Checkout').locator(`td[data-label="${env}"]`);
+        let before = await height(row(page, 'Checkout'));
+        await show(page, failed);
+        await expect(cell, state).toHaveText('2.8.1Failing');
+        await expect(bar(cell), state).toHaveAccessibleName(/, failed$/);
+        expect(await cell.evaluate((el) => { const range = document.createRange(); range.selectNodeContents(el); return range.getBoundingClientRect().bottom <= el.getBoundingClientRect().bottom + 4; }), `${state} at ${width} px: nothing stands out of its cell, but for the edge of a letter`).toBe(true);
+        expect(await height(row(page, 'Checkout')), `${state} at ${width} px`).toBe(before);
+        await page.goto('about:blank');
+        await checkout(page, state);
+        if (env === 'Stage') { await page.getByRole('radio', { name: env }).locator('..').click(); await expect(page.getByRole('radio', { name: env })).toBeChecked(); }
+        before = await height(stage(page, env));
+        await show(page, failed);
+        for (const place of [stage(page, env), releaseRow(page, '2.8.1')]) await expect(place, state).toContainText('Failing');
+        expect(await page.evaluate(() => document.documentElement.scrollWidth), `${state}: the page does not scroll sideways`).toBeLessThanOrEqual(width);
+        expect(await height(stage(page, env)), `the card, ${state} at ${width} px`).toBe(before);
+      }
     }
   });
 

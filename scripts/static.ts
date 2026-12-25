@@ -14,7 +14,7 @@ export async function serveFolder(folder: string): Promise<RequestListener> {
   const find = async (url = '/') => {
     try {
       const path = decodeURIComponent(new URL(url, 'http://x').pathname);
-      const file = join(root, path.endsWith('/') ? `${path}index.html` : path);
+      const file = join(root, path.endsWith('/') ? `${path}index.html` : extname(path) ? path : `${path}.html`); // "/demo" is demo.html, as on Cloudflare Pages
       return file.startsWith(root) ? { body: await readFile(file), type: TYPES[extname(file)] ?? 'application/octet-stream' } : null;
     } catch { return null; }
   };
