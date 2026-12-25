@@ -1,12 +1,13 @@
 // The board's data. The page reads GitHub by itself, every minute while somebody looks at it, and less often when few requests are left.
 // What was read is in memory only, for one person and one board: signing out drops it, and so does every page load. Only the list of boards
 // is also kept in the browser (kept.ts).
-import { Refused, type AppId, type BoardConfig, type BoardList, type Gap, type Problem, type ReleaseRequest, type Snapshot, type Source, type Started, type Unread } from '../contract.ts';
+import { Refused, type App, type AppId, type BoardConfig, type BoardList, type Gap, type Problem, type ReleaseRequest, type Snapshot, type Source, type Started, type Unread, type Version } from '../contract.ts';
 import { createGitHub, signedOut, type GitHub } from '../github/client.ts';
 import { openBoard, readAccess, type Access, type Cache, type Reading } from '../github/read.ts';
+import { createReleases, type Releases } from '../github/releases.ts';
 import { createRuns, type Runs } from '../github/runs.ts';
-import { needNetwork, startWorkflow } from '../github/start.ts';
-import { checkFresh, checkRequest, checkSeen, envName, lastEnv, neededRows, type Pin } from '../model.ts';
+import { needNetwork, startRelease, startWorkflow } from '../github/start.ts';
+import { checkFresh, checkRelease, checkRequest, checkSeen, envName, lastEnv, neededRows, releaseFirst, sameCode, type Pin } from '../model.ts';
 import { boardName, readConfig, type BoardId } from './board-file.ts';
 import { findBoards } from './boards.ts';
 import type { KeptBoards } from './kept.ts';
@@ -35,7 +36,7 @@ interface Options {
 }
 
 interface Mine {
-  github: GitHub; cache: Cache; files: Map<string, BoardConfig>; access: Promise<Access> | null; runs: Runs;
+  github: GitHub; cache: Cache; files: Map<string, BoardConfig>; access: Promise<Access> | null; runs: Runs; releases: Releases;
   /** The read that the page shows, for whoever opens an app. */
   reading: { board: Reading; show: () => void; fail: (e: unknown) => void } | null;
   /** How many of the newest releases of an app somebody looked at. */
@@ -107,20 +108,22 @@ export function createLiveSource({ login, trouble, board, kept, fetch, now }: Op
   /** Asks for the active runs while somebody looks. When an app or a run ended, Git has something new too. */
   function watch() {
     clearTimeout(watching);
-    if (!mine || listeners.size === 0 || document.hidden || !snapshot?.runs.some((r) => r.status === 'running')) return;
+    if (!mine || listeners.size === 0 || document.hidden || ![...snapshot?.runs ?? [], ...snapshot?.releasing ?? []].some((r) => ('state' in r ? r.state : r.status) === 'running')) return;
     const my = mine;
     const often = few() ? OFTEN_WITH_FEW : OFTEN;
     watching = setTimeout(async () => {
       if (!login.session()) return void read();
       watched = now();
-      const ended = await my.runs.watch(snapshot!.config).catch(() => true); // the read says what went wrong
+      const { config } = snapshot!;
+      const ended = await Promise.all([my.runs.watch(config), my.releases.watch(config)]).then((all) => all.includes(true), () => true); // the read says what went wrong
       if (my !== mine || !snapshot) return;
       if (ended) { again = true; return plan(0); }
-      const runs = my.runs.shown(snapshot.config, snapshot);
-      if (JSON.stringify(runs) !== JSON.stringify(snapshot.runs)) { snapshot = { ...snapshot, runs }; tell(); }
+      const found = withRuns(my, snapshot);
+      if (JSON.stringify([found.runs, found.releasing]) !== JSON.stringify([snapshot.runs, snapshot.releasing])) { snapshot = found; tell(); }
       watch();
     }, Math.max(0, Math.min(often, watched + often - now()))); // neither a slow read in between nor a clock that is set back makes it later
   }
+  const withRuns = (my: Mine, s: Snapshot): Snapshot => ({ ...s, runs: my.runs.shown(s.config, s), ...(s.config.release ? { releasing: my.releases.shown(s) } : {}) });
   /** The end of the sign-in, when it is one. The snapshot stays, with its age. */
   function isSignedOut(): boolean {
     if (closed) return true; // the page that asks is gone, and it may still have a list to send
@@ -135,7 +138,7 @@ export function createLiveSource({ login, trouble, board, kept, fetch, now }: Op
   function begin(): Mine {
     const { token, viewer: { id: person } } = login.session()!;
     const github = createGitHub({ token, fetch, now });
-    return mine ??= { github, cache: new Map(), files: new Map(), access: null, runs: createRuns({ github, person, now }), reading: null, opened: new Map() };
+    return mine ??= { github, cache: new Map(), files: new Map(), access: null, runs: createRuns({ github, person, now }), releases: createReleases({ github, now }), reading: null, opened: new Map() };
   }
   /**
    * One read. `facts` is all that the rules need, or what went wrong. `done` when the page shows everything it needs, which
@@ -169,10 +172,10 @@ export function createLiveSource({ login, trouble, board, kept, fetch, now }: Op
       const config = await readConfig(my.github, id, my.files);
       my.access ??= readAccess(id.repo.split('/')[0]!, my.github);
       watched = now();
-      const [gaps, access] = await Promise.all([my.runs.read(config), my.access]); // before Git, so what a run wrote until it ended is in there
+      const [gaps, more, access] = await Promise.all([my.runs.read(config), my.releases.read(config), my.access]); // before Git, so what a run wrote until it ended is in there
       const complete = (part: Snapshot): Snapshot => {
         const limit: Gap[] = few() ? [{ app: null, env: null, what: 'limit', text: 'Few requests to GitHub are left for your account this hour, so the board reads every 5 minutes instead of every minute. Other tabs and tools that use GitHub count too.' }] : [];
-        return { ...part, can: { ...part.can, targets: access.start ? ['pin'] : [] }, runs: my.runs.shown(config, part), gaps: [...limit, ...access.gaps, ...gaps, ...part.gaps] };
+        return withRuns(my, { ...part, can: { ...part.can, targets: access.start ? ['pin'] : [] }, gaps: [...limit, ...access.gaps, ...gaps, ...more, ...part.gaps] });
       };
       const board = await openBoard({ config, github: my.github, now: start, dryRun: config.dryRun === true, cache: my.cache, early: first ? (part) => show(complete(part)) : undefined });
       return { board, now: () => complete(board.snapshot()) };
@@ -239,40 +242,81 @@ export function createLiveSource({ login, trouble, board, kept, fetch, now }: Op
     if (last === -Infinity) void look(); // once, and then when somebody asks
   };
 
-  /** Reads everything again, checks, and starts at once. Nothing here is ever tried a second time. */
-  async function start(request: ReleaseRequest, seen: Snapshot): Promise<Started> {
+  /** What a refused start says at its end. After no answer nobody can say it. */
+  const because = (e: unknown, end = 'Nothing was started.', app?: AppId) => (e instanceof Refused && e.problem.code !== 'maybe-started' ? new Refused({ ...e.problem, text: `${e.problem.text} ${end}`, ...(app ? { app } : {}) }) : e);
+  /** What GitHub says now, for a start. `refuse` shows what changed, and then why. */
+  async function readNow() {
     if (!board || 'code' in board) throw new Refused(board ?? { code: 'no-board', text: 'No board is open.' });
-    const nothing = ({ text, ...rest }: Problem) => new Refused({ ...rest, text: `${text} Nothing was started.` });
-    needNetwork();
+    try { needNetwork(); } catch (e) { throw because(e); }
     const at = now();
     const my = begin();
     const { facts, done } = load(my, board);
     void done.then(() => { if (my === mine) plan(next()); });
     const fresh = await facts;
-    if (!('kind' in fresh)) { await done; throw nothing(fresh); }
+    if (!('kind' in fresh)) { await done; throw because(new Refused(fresh)); }
+    return { my, at, fresh, refuse: async (why: Problem): Promise<never> => { await done; throw new Refused(why); } };
+  }
+  /** Shows a start that GitHub took, or may have taken. */
+  function sent(my: Mine, found: boolean) {
+    if (my !== mine || !snapshot) return;
+    snapshot = withRuns(my, snapshot);
+    tell();
+    watch();
+    if (!found) { again = true; plan(PAUSE); } // its run has to be found
+  }
+  function signedOutBy(e: unknown, my: Mine) {
+    if (e instanceof Refused && e.problem.code === 'signed-out' && my === mine) { failed(e.problem, my); tell(); }
+  }
+  /** Starts the release workflow of an app for one version, once. Whoever calls it has just read that it has no number and that nothing works on it. */
+  async function sendRelease(my: Mine, { release }: BoardConfig, app: App, version: Version, end?: string) {
+    const remember = (id: string | null) => { my.releases.started(app.repo, app.id, version, id); sent(my, id !== null); };
+    if (my.releases.unread(app.repo)) throw because(new Refused({ code: 'busy', text: `The runs of ${release!.workflow} in ${app.repo} cannot be read, so nobody knows whether ${app.name} is being released.` }), end, app.id);
+    try {
+      remember((await startRelease(my.github, { repo: app.repo, workflow: release!.workflow }, { app: app.id, version })).runId);
+    } catch (e) {
+      if (!(e instanceof Refused)) throw e;
+      signedOutBy(e, my);
+      if (e.problem.code !== 'maybe-started') throw because(e, end, app.id);
+      remember(null);
+      throw new Refused({ ...e.problem, app: app.id });
+    }
+  }
+
+  /** Reads everything again, checks, and starts at once: first the releases that give the versions their numbers. Nothing here is ever tried a second time. */
+  async function start(request: ReleaseRequest, seen: Snapshot): Promise<Started> {
+    const { my, at, fresh, refuse } = await readNow();
+    const { config } = fresh;
     const approved = checkFresh(request, seen, fresh);
-    if ('code' in approved) { await done; throw new Refused(approved); } // the page shows what changed, and then why
-    const target = fresh.config.targets[approved.target] as Pin; // check 4
+    if ('code' in approved) return refuse(approved);
+    let released = 0;
+    for (const { app: id, to, mode } of fresh.dryRun ? [] : approved.items) { // a trial makes no tag
+      const app = config.apps.find((a) => a.id === id)!;
+      if (mode !== 'deploy' || !releaseFirst(config, app, fresh, to, request.env)) continue;
+      if (my.releases.shown(fresh).some((r) => r.app === id && r.version === to && r.state === 'running')) continue; // of somebody else, or for the same code in another place
+      await sendRelease(my, config, app, to, released ? 'Nothing was deployed.' : undefined);
+      released++;
+    }
+    const target = config.targets[approved.target] as Pin; // check 4
     const how = { inOrder: request.inOrder && request.items.length > 1, block: request.block, dryRun: fresh.dryRun };
     const before = my.runs.ids();
-    const remember = (id: string | null) => {
-      my.runs.started({ ...approved, ...how, id, before, at }, target.repo);
-      if (my !== mine || !snapshot) return;
-      snapshot = { ...snapshot, runs: my.runs.shown(snapshot.config, snapshot) };
-      tell();
-      watch();
-      if (id === null) { again = true; plan(PAUSE); } // its run has to be found
-    };
+    const remember = (id: string | null) => { my.runs.started({ ...approved, ...how, id, before, at }, target.repo); sent(my, id !== null); };
     try {
       const started = await startWorkflow(my.github, target, approved.items, how);
       remember(started.runId);
       return started;
     } catch (e) {
-      if (!(e instanceof Refused)) throw e;
-      if (e.problem.code === 'maybe-started') remember(null);
-      if (e.problem.code === 'signed-out' && my === mine) { failed(e.problem, my); tell(); }
-      throw e.problem.code === 'github-limit' || e.problem.code === 'signed-out' ? nothing(e.problem) : e;
+      if (e instanceof Refused && e.problem.code === 'maybe-started') remember(null);
+      signedOutBy(e, my);
+      throw because(e, released ? 'Nothing was deployed, but the release goes on.' : undefined);
     }
+  }
+  /** Holds these apps while a start of them is on its way, and the same code in other places too: it has the same numbers. */
+  async function holding<T>(config: BoardConfig, ids: AppId[], job: () => Promise<T>): Promise<T> {
+    const appOf = (id: AppId) => config.apps.find((a) => a.id === id)!;
+    const twice = ids.find((id) => config.apps.some((a) => starting.has(a.id) && (a.id === id || sameCode(config, a, appOf(id)))));
+    if (twice) throw new Refused({ code: 'busy', text: `${appOf(twice).name} is being sent right now. Wait until its run shows up.`, app: twice });
+    for (const id of ids) starting.add(id);
+    try { return await job(); } finally { for (const id of ids) starting.delete(id); }
   }
 
   return {
@@ -302,11 +346,20 @@ export function createLiveSource({ login, trouble, board, kept, fetch, now }: Op
       if (request.env !== lastEnv(seen.config)) throw new Refused({ code: 'not-releasable', text: `This page cannot release to ${envName(seen.config, request.env)} yet. Nothing was started.` });
       const wrong = checkRequest(seen.config, request) ?? checkSeen(request, seen);
       if (wrong) throw new Refused(wrong);
-      const apps = request.items.map((i) => i.app);
-      const twice = apps.find((id) => starting.has(id));
-      if (twice) throw new Refused({ code: 'busy', text: `${seen.config.apps.find((a) => a.id === twice)!.name} is being sent right now. Wait until its run shows up.`, app: twice });
-      for (const id of apps) starting.add(id);
-      try { return await start(request, seen); } finally { for (const id of apps) starting.delete(id); }
+      return holding(seen.config, request.items.map((i) => i.app), () => start(request, seen));
+    },
+    async makeRelease(id, version) {
+      if (isSignedOut()) throw signedOut();
+      const seen = snapshot;
+      if (!seen) throw because(new Refused({ code: 'unread', text: 'The board has not been read yet.' }));
+      const wrong = checkRelease(id, version, seen);
+      if (wrong) throw because(new Refused(wrong));
+      await holding(seen.config, [id], async () => {
+        const { my, fresh, refuse } = await readNow();
+        const changed = checkRelease(id, version, seen, fresh);
+        if (changed) return refuse({ ...changed, text: `${changed.text} Nothing was started.` });
+        await sendRelease(my, fresh.config, fresh.config.apps.find((a) => a.id === id)!, version);
+      });
     },
     async signIn() {
       const no = await login.start(() => forget('Going to GitHub…'));

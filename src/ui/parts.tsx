@@ -148,7 +148,8 @@ export const isReleasing = (snapshot: Pick<Snapshot, 'releasing'>, item: Pick<Ru
 export function partNow(run: Run, item: RunItem, nameOf: (app: AppId) => string, releasing = false): { text: string; hint?: string; late?: number } {
   const { part, state, result } = item;
   if (part === 0) return { text: run.url ? 'Requested, but GitHub has not shown the run yet' : 'Checking and requesting…' };
-  if (part === 1) return { text: releasing ? 'Waits for its release' : 'Pipeline checks' };
+  if (part < 3 && releasing) return { text: 'Waits for its release' };
+  if (part === 1) return { text: 'Pipeline checks' };
   if (run.dryRun) return { text: state === 'running' ? 'The workflow runs this app' : 'The checks are done, and the run is ending' };
   if (part === 2 && state === 'waiting') {
     const first = run.inOrder && run.items[run.items.indexOf(item) - 1];

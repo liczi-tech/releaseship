@@ -1,6 +1,6 @@
 // A small GitHub in memory: repositories with commits, branches and statuses, behind the `fetch` that the page and the function use.
 // It runs the page's own GraphQL. A field that does not exist, or a value that is not sent, is an answer that never comes.
-// It also plays the release workflow, step by step, with the rules of docs/requirements.md.
+// It also plays the workflow that deploys, step by step, with the rules of docs/requirements.md, and the release workflow of an app.
 import { createHash } from 'node:crypto';
 import type { App, BoardConfig } from '../src/contract.ts';
 
@@ -18,6 +18,8 @@ export class FakeRepo {
   commits = new Map<string, FakeCommit>();
   branches: Record<string, string> = {};
   defaultBranch = 'main';
+  /** By name. One with a message is an object of its own that leads to the commit. */
+  tags: Record<string, { oid: string; message?: true }> = {};
   /** The newest commit of each pull request. Anybody can open one from a fork, and GitHub finds its commits in this repository too. */
   pulls: Record<number, string> = {};
   #clock = Date.parse('2026-12-01T08:00:00Z');
@@ -81,7 +83,9 @@ function parse(query: string, variables: Record<string, unknown>) {
   const tokens = query.match(/"(?:\\.|[^"\\])*"|\.\.\.|\$?\w+|-?\d+|[^\s,]/g)!;
   let i = 0;
   const take = (wanted?: string) => { const t = tokens[i++]; if (t === undefined || (wanted && t !== wanted)) throw new Error(`GraphQL: expected ${wanted}, got ${t}`); return t; };
-  const value = (t: string) => {
+  const value = (t: string): unknown => {
+    if (t === '{') { const found: Record<string, unknown> = {}; while (tokens[i] !== '}') { const key = take(); take(':'); found[key] = value(take()); } take(); return found; }
+    if (/^[A-Z][A-Z_]+$/.test(t)) return t; // a word of an enum
     if (!t.startsWith('$')) return JSON.parse(t);
     if (!declared.has(t)) throw new Error(`GraphQL: ${t} is not declared`);
     return variables[t.slice(1)];
@@ -187,6 +191,17 @@ function repositoryNode(repo: FakeRepo): Node {
     __typename: 'Repository',
     ref: ({ qualifiedName }: { qualifiedName: string }) => { const c = tip(qualifiedName); return c ? { __typename: 'Ref', target: commitNode(repo, c) } : null; },
     defaultBranchRef: () => { const c = tip(`refs/heads/${repo.defaultBranch}`); return c ? { __typename: 'Ref', target: commitNode(repo, c) } : null; },
+    refs: ({ refPrefix, query = '', first, after, orderBy }: { refPrefix: string; query?: string; first: number; after?: string | null; orderBy: { field: string; direction: string } }) => {
+      if (first > 100 || refPrefix !== 'refs/tags/' || orderBy.field !== 'TAG_COMMIT_DATE' || orderBy.direction !== 'DESC') throw new Error('GraphQL: not played');
+      const at = (name: string) => repo.commits.get(repo.tags[name]!.oid)!.at;
+      const all = Object.keys(repo.tags).filter((name) => name.includes(query)).sort((a, b) => (at(a) < at(b) ? 1 : at(a) > at(b) ? -1 : 0));
+      const from = Number(after ?? 0);
+      const commit = (name: string) => commitNode(repo, repo.commits.get(repo.tags[name]!.oid)!);
+      return {
+        __typename: 'RefConnection', pageInfo: { __typename: 'PageInfo', hasNextPage: all.length > from + first, endCursor: String(from + first) },
+        nodes: all.slice(from, from + first).map((name) => ({ __typename: 'Ref', name, target: repo.tags[name]!.message ? { __typename: 'Tag', oid: 'f'.repeat(40), tagger: { __typename: 'GitActor', date: at(name) }, target: commit(name) } : commit(name) })),
+      };
+    },
     object: ({ oid, expression }: { oid?: string; expression?: string }) => {
       if (oid) { const c = repo.commits.get(oid); return c ? commitNode(repo, c) : null; }
       const colon = expression!.indexOf(':');
@@ -211,7 +226,7 @@ export interface FakeRun {
   id: number; workflow: Workflow; branch: string; /** GITHUB_SHA */ sha: string; actor: Person; at: string; /** When its last try began. */ began: string; /** Its last change. */ updated: string; title: string; inputs: Record<string, string>;
   status: 'queued' | 'in_progress' | 'completed'; conclusion: string | null; attempt: number; jobs: FakeJob[]; list: { app: App; to: string }[];
 }
-interface Workflow { repo: string; file: string; blocked: string | undefined; apps: App[]; test: string; prod: string; /** What it takes. A test can take one away. */ inputs: string[] }
+interface Workflow { repo: string; file: string; blocked: string | undefined; apps: App[]; test: string; prod: string; /** What it takes. A test can take one away. */ inputs: string[]; /** What stands before a number, for each app that needs one for production. */ prefixes: Record<string, string>; /** It is the release workflow of these apps, and deploys nothing. */ releases?: true }
 /** The tag of an image, without quotes and without `sha-` before a commit. */
 const tagIn = (text: string | undefined, image: string) => new RegExp(`- name: ${image}\\n  newTag: ["']?([^"'\\n]+)`).exec(text ?? '')?.[1]?.replace(/^sha-(?=[0-9a-f]{40}$)/, '');
 const writeTag = (text: string, image: string, tag: string) => text.replace(new RegExp(`(- name: ${image}\\n  newTag: ).*`), `$1${tag}`);
@@ -280,11 +295,14 @@ export class FakeGitHub {
   }
 
   /** The workflows that a board names, for the apps it releases with them. */
-  serve({ targets, apps, environments }: BoardConfig) {
+  serve({ targets, apps, environments, release }: BoardConfig) {
     const [test, prod] = environments.slice(-2).map((e) => e.id) as [string, string];
-    this.workflows = Object.entries(targets).flatMap(([id, t]) => (t.type === 'pin' ? [{
+    const released = release ? apps.filter((a) => a.release !== null && a.target && targets[a.target]?.type === 'pin') : [];
+    const prefixes = Object.fromEntries(released.map((a) => [a.id, a.tagPrefix ?? 'v']));
+    this.workflows = Object.entries(targets).flatMap(([id, t]): Workflow[] => (t.type === 'pin' ? [{ prefixes,
       repo: t.repo, file: t.workflow, blocked: t.blocked, test, prod, apps: apps.filter((a) => a.target === id), inputs: ['several', 'in_order', 'seen', 'block', 'app', 'action', 'version', 'dry_run'],
     }] : []));
+    for (const [repo, mine] of Map.groupBy(released, (a) => a.repo)) this.workflows.push({ repo, file: release!.workflow, blocked: undefined, test, prod, apps: mine, inputs: ['app', 'sha'], prefixes, releases: true });
   }
   /** Starts it as the page or a person in GitHub does. */
   dispatch(name: string, file: string, body: any, actor: Person): Response {
@@ -302,7 +320,7 @@ export class FakeGitHub {
     if (strange.length) return no(422, `Unexpected inputs provided: ${JSON.stringify(strange)}`);
     if (!workflow.apps.some((a) => a.id === inputs.app)) return no(422, "Provided value for input 'app' not in the list of allowed values");
     if (Object.values(inputs).some((v) => typeof v !== 'string')) return no(422, 'Invalid request.');
-    const title = `${inputs.dry_run === 'true' ? 'Show' : 'Release'} ${inputs.several || `${inputs.app}: ${inputs.action || 'what test runs'}`}`;
+    const title = workflow.releases ? `Release ${inputs.app}@${inputs.sha}` : `${inputs.dry_run === 'true' ? 'Show' : 'Release'} ${inputs.several || `${inputs.app}: ${inputs.action || 'what test runs'}`}`;
     const id = 1001 + this.runs.length;
     this.runs.push({ id, workflow, branch: ref, sha, actor, at: iso(this.now()), began: iso(this.now()), updated: iso(this.now()), title, inputs, status: 'queued', conclusion: null, attempt: 1, jobs: [], list: [] });
     return Response.json({ workflow_run_id: id, run_url: `https://api.github.com/repos/${name}/actions/runs/${id}`, html_url: `https://github.com/${name}/actions/runs/${id}` });
@@ -373,9 +391,24 @@ export class FakeGitHub {
     // The order is not promised, so the empty one comes first.
     if (conclusion === 'failure') job.annotations = ['Process completed with exit code 1.', ...messages].map((message) => ({ annotation_level: 'failure', title: '', message, path: '.github' }));
   }
+  /** The number on a commit, for this app. */
+  numberOf(app: App, prefix: string, oid: string) { return Object.entries(this.repo(app.repo).tags).find(([name, tag]) => tag.oid === oid && name.startsWith(prefix) && /^\d+\.\d+\.\d+$/.test(name.slice(prefix.length)))?.[0]; }
+  /** The release workflow counts the last number up, and makes the tag last. */
+  #release(run: FakeRun) {
+    const app = run.workflow.apps.find((a) => a.id === run.inputs.app)!;
+    const [repo, prefix, sha] = [this.repo(app.repo), run.workflow.prefixes[app.id]!, run.inputs.sha!];
+    const good = !this.failing.delete(`release ${app.id}`) && repo.commits.has(sha);
+    if (good && !this.numberOf(app, prefix, sha)) {
+      const last = Object.keys(repo.tags).filter((t) => t.startsWith(prefix)).map((t) => t.slice(prefix.length).split('.').map(Number)).sort((a, b) => a[0]! - b[0]! || a[1]! - b[1]! || a[2]! - b[2]!).at(-1) ?? [1, 0, -1];
+      repo.tags[`${prefix}${last[0]}.${last[1]}.${last[2]! + 1}`] = { oid: sha };
+    }
+    [run.status, run.conclusion, run.updated] = ['completed', good ? 'success' : 'failure', iso(this.now())];
+  }
   #step(run: FakeRun) {
     const infra = this.repo(run.workflow.repo);
+    if (run.workflow.releases && run.status === 'in_progress') return this.#release(run);
     [run.status, run.updated] = ['in_progress', iso(this.now())];
+    if (run.workflow.releases) return;
     const plan = run.jobs[0] ?? (run.jobs = [this.#job('plan')])[0]!;
     if (plan.status === 'queued') return this.#begin(plan);
     if (plan.status === 'in_progress') {
@@ -395,6 +428,13 @@ export class FakeGitHub {
       const { app, to } = run.list.find((i) => i.app.id === job.name)!;
       const context = `argocd/${run.workflow.prod}/${app.id}`;
       const at = iso(this.now());
+      const prefix = run.workflow.prefixes[app.id];
+      if (!job.wrote && prefix && !this.numberOf(app, prefix, to) && this.#file(run, app, 'prod')!.tag !== to && !run.workflow.apps.some((a) => a.id === app.id && [...infra.commits.values()].some((c) => tagIn(c.files[a.versions[run.workflow.prod]!.file], a.versions[run.workflow.prod]!.image) === to))) {
+        // The gate: it waits for the tag while the release runs, and writes nothing without it.
+        if (this.runs.some((r) => r.workflow.releases && r.status !== 'completed' && r.inputs.sha === to && r.workflow.prefixes[r.inputs.app!] === prefix)) continue;
+        this.#end(job, 'failure', [`Refused: ${app.id}: ${written(to)} has no number, and no release of it is running. Nothing was deployed`]);
+        continue;
+      }
       if (!job.wrote) {
         const [then, now] = [this.#file(run, app, 'prod', run.sha)!, this.#file(run, app, 'prod')!];
         if (now.tag === to) { this.#end(job, 'success'); continue; } // already there: it writes nothing
@@ -434,7 +474,7 @@ export class FakeGitHub {
     const [, file] = /^actions\/workflows\/([^/]+)\/runs$/.exec(rest) ?? [];
     if (file) {
       if (!this.workflows.some((w) => w.repo === name && w.file === file)) return undefined;
-      const found = mine.filter((r) => r.workflow.file === file && r.branch === asked.get('branch') && asked.get('event') === 'workflow_dispatch').reverse();
+      const found = mine.filter((r) => r.workflow.file === file && (!asked.has('branch') || r.branch === asked.get('branch')) && asked.get('event') === 'workflow_dispatch').reverse();
       return Response.json({ total_count: found.length, workflow_runs: found.slice(0, Number(asked.get('per_page') ?? 30)).map(tell) });
     }
     const [, id, jobs] = /^actions\/runs\/(\d+)(\/jobs)?$/.exec(rest) ?? [];
@@ -518,6 +558,8 @@ export class FakeGitHub {
       };
       return Response.json(run({ __typename: 'Query', repository, nodes }, parse(body.query, body.variables)));
     }
+    const about = /^\/repos\/([^/]+\/[^/]+)$/.exec(url.pathname)?.[1];
+    if (about && repoOf(this.renamed[about] ?? about)) return Response.json({ id: 1, full_name: this.renamed[about] ?? about, default_branch: this.repos[this.renamed[about] ?? about]!.defaultBranch });
     const [, asked = '', rest = ''] = /^\/repos\/([^/]+\/[^/]+)\/(.*)$/.exec(url.pathname) ?? [];
     if (this.renamed[asked] && init?.redirect === 'manual') return new Response(null, { status: 307, headers: { location: `https://api.github.com/repositories/1/${rest}` } });
     const actual = this.renamed[asked] ?? asked;

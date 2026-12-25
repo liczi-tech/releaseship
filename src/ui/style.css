@@ -424,6 +424,7 @@ button.news:hover { background: var(--hover); }
 .flow.many { display: flex; padding-top: 24px; }
 .flow.many .stage { flex: 1 1 0; min-width: 0; gap: 8px; padding: 12px 10px; }
 .flow.many .tile { border-style: dashed; }
+.flow + .sub { margin-top: 8px; }
 .flow.many:has(.tile) > .stage { padding-inline: 8px; }
 .flow.many:has(.tile) > :is(.tile, .stage:first-child) { flex: 0 0 78px; }
 .flow.many:has(.tile) > :is(.tile, .stage:first-child) .version { font-size: 15px; line-height: 24px; }

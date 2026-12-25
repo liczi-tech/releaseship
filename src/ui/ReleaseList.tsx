@@ -248,7 +248,7 @@ export function ReleaseList({ inOrder, setInOrder, open, setOpen, sending, appro
                   <div className="sub">{plural(releases.length, 'release')} {releases.some((r) => r.migration) ? <Migration /> : null}</div>
                   <div className="sub">{uncheckedMigrations(releases)}</div>
                   <CountsFromBefore app={app} v={to} />
-                  {releaseFirst(config, app, snapshot, to, goal.id) ? <div className="sub">Its release runs first and gives it a number</div> : null}
+                  {releaseFirst(config, app, snapshot, to, goal.id) ? <div className="sub">Its release runs first in {app.repo} and gives it a number</div> : null}
                   {askedFor(app)}
                   {refusals.filter((p) => inRow(p) && p.app === app.id).map((p, n) => <Refused key={n} problem={p} />)}
                 </div>

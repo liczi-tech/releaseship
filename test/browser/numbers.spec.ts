@@ -40,7 +40,7 @@ test('the tile stands between Test and Stage. It gives the version on Test a num
 test('a deployment to Stage starts the release on the way, and the next one to Production does not', async ({ page }) => {
   await page.goto('#/?to=stage');
   await pick(page, 'Checkout').check();
-  await expect(line(page, 'checkout')).toContainText('Its release runs first and gives it a number');
+  await expect(line(page, 'checkout')).toContainText('Its release runs first in harbor-shop/shop and gives it a number');
   await approve(page).click();
   await expect(panel(page)).toContainText('Waits for its release');
   await expect(live(page)).toContainText('Checkout v2.9.0 runs on Stage');
