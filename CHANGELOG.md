@@ -67,3 +67,7 @@ Format: [Keep a Changelog](https://keepachangelog.com/).
   app, and shows 10 at a time. What is still loading, or could not be read, says so and cannot be released.
 - While there is nothing to show, the logo moves and a sentence says what the page waits for. After 10 seconds it says that
   GitHub is slow.
+- After a click on deploy a bar shows how far the release is: requested, checked, written to Git, deployed by Argo CD, healthy. Beside
+  it are what happens now, the time, and one link to GitHub. It is the same for a rollback, for somebody else's release and after a
+  reload. No part is full before something proved it.
+- A run that ended without an error, but for which Argo CD reported nothing, does not say "Runs on Production" any more.
