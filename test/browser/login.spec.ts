@@ -6,7 +6,7 @@ import type { AddressInfo } from 'node:net';
 import { expect, test as base, type Page, type PlaywrightWorkerArgs } from '@playwright/test';
 import { startPreview, throughCloudflare } from '../../scripts/preview.ts';
 import { file, harborShop, kustomization } from '../fixtures/harbor-shop.ts';
-import { FILE, main, NOW, openShop, row, signIn, signInButton, type Shop } from './shop.ts';
+import { FILE, loaded, main, NOW, openShop, row, signIn, signInButton, type Shop } from './shop.ts';
 
 const HOUR = 3_600_000;
 const test = base.extend<{ shop: Shop }>({
@@ -68,6 +68,7 @@ test('after 8 hours the old data stays with its age, and one click signs in agai
   await page.goto(shop.board);
   await signIn(page);
   await expect(row(page, 'Checkout')).toBeVisible();
+  await loaded(page);
   now += 8 * HOUR;
   await page.clock.fastForward(8 * HOUR);
   await expect(main(page)).toContainText('Your sign-in has ended. Sign in again.What you see was read');
@@ -186,6 +187,7 @@ test('attack: the next person in the same tab comes back past GitHub', async ({ 
     await page.goto(shop.board);
     await signIn(page);
     await expect(row(page, 'Checkout')).toBeVisible();
+    await loaded(page);
     now += 8 * HOUR;
     await page.clock.fastForward(8 * HOUR);
     await expect(main(page)).toContainText('Your sign-in has ended.'); // the board of Mona is still there

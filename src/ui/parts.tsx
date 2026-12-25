@@ -1,6 +1,6 @@
 // Parts that several pages share.
-import type { ReactNode } from 'react';
-import type { App, AppId, Place, Release, Run, RunItem, Version } from '../contract.ts';
+import { useEffect, useRef, type ReactNode } from 'react';
+import type { App, AppId, Place, Release, Run, RunItem, Unread, Version } from '../contract.ts';
 import { gateEnv, githubSteps, type PlanItem } from '../model.ts';
 import { useBoard } from './context.ts';
 import liczi from './liczi.svg';
@@ -57,6 +57,7 @@ export const Move = ({ app, from, to }: { app: AppId; from: Version | null; to: 
 /** The mark and the words for one app on one environment. Only a reported result may look healthy. */
 export function healthOf(here: Place | undefined): { kind: MarkKind; name: string; tone: string } {
   if (!here) return { kind: 'none', name: 'Version not readable', tone: '' };
+  if (here.unread) return here.unread === 'loading' ? { kind: 'load', name: 'Loading…', tone: '' } : { kind: 'none', name: 'Could not be read', tone: '' };
   if (here.wanted) return { kind: 'bad', name: 'Failed', tone: 'alarm' };
   if (here.health === 'degraded') return { kind: 'bad', name: 'Not healthy', tone: 'alarm' };
   if (here.health === 'syncing') return { kind: 'run', name: 'Deploying', tone: '' };
@@ -91,24 +92,45 @@ export const RunCell = ({ run, item }: { run: Run; item: RunItem }) => (
   <Cell mark={<RunMark item={item} />} top={item.to === null ? 'Version not known' : <Ver app={item.app} v={item.to} />} sub={<Progress run={run} item={item} />} />
 );
 
-/** What a release brings. Changes that cannot be told are never shown as none. */
+/** What a release brings. Changes that cannot be told are never shown as none. The title can become another one with them, so it has one line, and the list of changes has all of a long one. */
 export function What({ r }: { r: Release }) {
   const { changes } = r;
+  const migration = r.migration ? <> <Migration /></> : null;
+  if (changes === undefined) return <>{r.title}{migration}</>;
+  const more = changes && (changes.length > 1 || (changes.length === 1 && (changes[0]!.title !== r.title || r.title.length > 40)));
+  const text = r.unread ? r.unread === 'loading' ? 'Loading the changes…' : 'The changes could not be read' : changes === null ? 'Changes unknown' : changes.length ? '1 change' : 'No changes';
   return (
     <>
-      {r.title}{r.migration ? <Migration /> : null}
-      {changes === null ? <span className="sub changes">Changes unknown</span> : null}
-      {changes?.length === 0 ? <span className="sub changes">No changes</span> : null}
-      {changes && changes.length > 0 && (changes.length > 1 || changes[0]!.title !== r.title) ? (
-        <details className="sub changes"><summary>{plural(changes.length, 'change')}</summary>
+      <span className="name" title={r.title}>{r.title}</span>
+      {!more ? <span className="sub changes">{text}{migration}</span> : (
+        <details className="sub changes"><summary>{plural(changes.length, 'change')}{migration}</summary>
           <ul>{changes.map((c) => <li key={c.commit}>{c.title} <code title={c.commit}>{c.commit.slice(0, 7)}</code> {c.by}{c.migration ? <Migration /> : null}</li>)}</ul>
         </details>
-      ) : null}
+      )}
     </>
   );
 }
-export const uncheckedMigrations = (releases: Release[]) => releases.some((r) => r.migration === null);
-export const NOT_CHECKED = 'Migrations are not checked for this app';
+/** Why nobody knows whether there is a migration. */
+export const uncheckedMigrations = (releases: Release[]) => (releases.some((r) => r.unread) ? 'Migrations could not be read' : releases.some((r) => r.migration === null) ? 'Migrations are not checked for this app' : null);
+
+/** Shows more lines of a long list. When there is nothing older it goes, and the focus goes on to the first line that it brought. */
+export function Older({ rows, total, lines, show, children }: { rows: number; total: number; /** Selects the lines. */ lines: string; show: () => void; children?: ReactNode }) {
+  const next = useRef<number | null>(null);
+  useEffect(() => {
+    const line = next.current === null || rows < total ? null : document.querySelectorAll<HTMLElement>(lines)[next.current];
+    next.current = null;
+    if (!line) return;
+    line.tabIndex = -1;
+    line.focus({ preventScroll: true });
+  }, [rows]);
+  return total > rows ? <div className="older"><button className="btn quiet" onClick={() => { next.current = rows; show(); }}>Show older</button>{children}</div> : null;
+}
+
+/** In the place of a button that needs what is not read yet. */
+export const Unready = ({ app, unread, look = 'line' }: { app: App; unread: Unread; look?: string }) => {
+  const [text, name] = unread === 'loading' ? ['Loading…', 'still loading'] : ['Could not be read', 'could not be read'];
+  return <button className={`btn ${look}`} disabled aria-label={`${app.name}: ${name}`}>{text}</button>;
+};
 
 /** Adds a version to the list, or takes it out again. */
 export function PickButton({ app, version, primary = false }: { app: App; version: Version; primary?: boolean }) {
@@ -121,7 +143,8 @@ export function PickButton({ app, version, primary = false }: { app: App; versio
   );
 }
 export function BackButton({ app, version, pick = false }: { app: App; version: Version; pick?: boolean }) {
-  const { mayGoBack, ask, label } = useBoard();
+  const { mayGoBack, ask, label, unreadTo } = useBoard();
+  if (unreadTo(app, version) === 'loading') return <Unready app={app} unread="loading" look="quiet" />;
   return <button className="btn quiet" disabled={!mayGoBack(app)} aria-label={`Roll back ${app.name}${pick ? '' : ` to ${label(app.id, version)}`}`} onClick={() => ask(app, version, pick)}>Roll back…</button>;
 }
 

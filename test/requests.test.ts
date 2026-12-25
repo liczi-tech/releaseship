@@ -2,7 +2,9 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createGitHub } from '../src/github/client.ts';
-import { readBoard } from '../src/github/read.ts';
+import { openBoard, readBoard } from '../src/github/read.ts';
+import { neededRows } from '../src/model.ts';
+import type { Snapshot } from '../src/contract.ts';
 import { FakeGitHub } from './fake-github.ts';
 import { board, file, INFRA, kustomization, service, SHOP } from './fixtures/harbor-shop.ts';
 import { readBoard as readAsBefore } from './old-read.ts';
@@ -61,3 +63,64 @@ for (const [merges, most] of [[false, 40], [true, 250]] as const) {
     assert.equal(sum(next), 8);
   });
 }
+
+/** As large as the board that was measured on the real GitHub: 13 apps in three repositories, 279 releases, and merges. */
+function thirteenApps() {
+  const github = new FakeGitHub();
+  const infra = github.repo(INFRA);
+  const repos = [SHOP, 'harbor-shop/stock', 'harbor-shop/mail'].map((name) => github.repo(name));
+  const apps = Array.from({ length: 13 }, (_, i) => {
+    const repo = i < 9 ? 0 : i < 11 ? 1 : 2;
+    return { repo, app: service(`app${i}`, { repo: [SHOP, 'harbor-shop/stock', 'harbor-shop/mail'][repo]!, paths: [`services/app${i}`], migrations: [`services/app${i}/db`] }) };
+  });
+  for (const [r, repo] of repos.entries()) repo.commit({ files: Object.fromEntries(apps.filter((a) => a.repo === r).flatMap(({ app: { id } }) => [[`services/${id}/db/1.sql`, '1'], [`services/${id}/a.ts`, '0']])) });
+  infra.commit({ files: { 'k8s/blocked.yaml': 'blocked: []\n' } });
+  const words = 'What changed and why, as people write it in the body of a commit. '.repeat(4);
+  for (let round = 0; round < 22; round++) for (const [i, { repo: r, app: { id } }] of apps.entries()) {
+    if (round === 0 && i >= 6) continue; // 6 apps with 22 releases, 7 with 21
+    const repo = repos[r]!;
+    const main = repo.branches.main!;
+    for (let n = 0; n < 3; n++) repo.commit({ message: `Work on the shop\n\n${words}`, files: { [`libs/${n}.ts`]: `${round}` } });
+    const side = repo.commit({ branch: 'topic', parents: [main], message: `${id}, round ${round}\n\n${words}`, files: { [`services/${id}/a.ts`]: `${round}` } });
+    const oid = repo.commit({ message: `Merge ${id}\n\n${words}`, parents: [repo.branches.main!, side], files: { [`services/${id}/a.ts`]: `${round}` } });
+    for (const env of round === 21 && i % 3 === 0 ? ['test'] : ['test', 'prod']) infra.status(infra.commit({ files: { [file(env, id)]: kustomization({ [id]: `sha-${oid}` }) } }), `argocd/${env}/${id}`, 'SUCCESS');
+  }
+  return { github, config: board(apps.map((a) => a.app)) };
+}
+/** What the reader before task 13 needed for this board: until the first table, which was also the end, and for the next read. */
+const BEFORE_13 = { requests: 75, kb: 1337, next: 5 };
+
+test('requests: what runs now comes first, then what waits, and older releases only when somebody opens them', async (t) => {
+  const { github, config } = thirteenApps();
+  let bytes = 0;
+  const fetch: typeof globalThis.fetch = async (input, init) => { const answer = await github.fetch(input, init); bytes += (await answer.clone().arrayBuffer()).byteLength; return answer; };
+  const cache = new Map();
+  const options = { config, github: createGitHub({ token: 't', fetch }), now: NOW, dryRun: false, cache };
+  let [requests, kb] = [0, 0];
+  const told: string[] = [];
+  const mark = (what: string) => { const kinds = count(github); requests += sum(kinds); kb = Math.round(bytes / 1024); told.push(`${what}: ${requests} requests, ${kb} KB ${JSON.stringify(kinds)}`); return [requests, kb] as const; };
+  let first: readonly [number, number] | undefined;
+  const reading = await openBoard({ ...options, early: () => { first = mark('first table'); } });
+  const rows = (what: 'waiting' | 'back') => { const s: Snapshot = reading.snapshot(); return new Map(config.apps.map((a) => [a.id, neededRows(config, a, s)[what]])); };
+  await reading.changes(rows('waiting'));
+  const ready = mark('a release can be picked');
+  await reading.changes(rows('back'));
+  mark('and a rollback');
+  // Somebody goes through all apps, and through all releases of each. That costs the most.
+  for (const { id } of config.apps) {
+    for (const rows of [10, 20, 30]) await reading.changes(new Map([[id, rows]]));
+    if (id === 'app0') mark('one app opened');
+  }
+  const all = mark('everything opened');
+  assert.equal(Object.values(reading.snapshot().releases).flat().length, 279);
+
+  const next = await openBoard(options);
+  await next.changes(new Map(config.apps.map((a) => [a.id, Infinity])));
+  const minute = count(github);
+  t.diagnostic(`before task 13: ${BEFORE_13.requests} requests, ${BEFORE_13.kb} KB, the next read ${BEFORE_13.next}`);
+  for (const line of [...told, `the next read: ${sum(minute)} ${JSON.stringify(minute)}`]) t.diagnostic(line);
+  assert.ok(first![0] <= 3 && first![1] < BEFORE_13.kb / 5, 'little before the first table');
+  assert.ok(ready[0] < BEFORE_13.requests && ready[1] < BEFORE_13.kb, 'and before a release');
+  assert.ok(all[0] <= BEFORE_13.requests, 'never more than before');
+  assert.ok(sum(minute) <= 10, `${sum(minute)}`);
+});

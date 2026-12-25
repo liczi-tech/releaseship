@@ -532,3 +532,19 @@ export class FakeGitHub {
     });
   }
 }
+
+/** Holds the answers of these kinds back. A test lets them go, or fail, one by one, the oldest of a kind first. */
+export function holdBack(github: FakeGitHub, which: RegExp) {
+  let hold = which;
+  const held: { what: string; end: (answer: Response | undefined) => void }[] = [];
+  const { instead } = github;
+  github.instead = async (what, body) => (hold.test(what) ? await new Promise<Response | undefined>((end) => { held.push({ what, end }); }) : undefined) ?? instead(what, body);
+  const end = (kind: RegExp, answer?: Response) => { const n = held.findIndex((h) => kind.test(h.what)); if (n >= 0) held.splice(n, 1)[0]!.end(answer); };
+  return {
+    waiting: () => held.map((h) => h.what),
+    /** Other kinds from now on. What is held already stays. */
+    hold: (kinds: RegExp) => { hold = kinds; },
+    go: (kind: RegExp) => end(kind),
+    fail: (kind: RegExp) => end(kind, new Response('', { status: 502 })),
+  };
+}

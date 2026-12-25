@@ -99,6 +99,18 @@ footer { display: none; } /* only on a narrow page */
 .welcome .logo { height: 30px; }
 .welcome .btn { min-height: 44px; padding: 0 20px; }
 .welcome .maker { margin-top: 20px; padding: 0; }
+/* The logo while there is nothing to show. It comes after 200 ms, so a fast answer does not flash. */
+.waiting { display: grid; justify-items: center; align-content: center; gap: 16px; min-height: 50vh; padding: 16px; color: var(--quiet); text-align: center; animation: appear .15s .2s backwards; }
+.waiting.on { animation: none; }
+.waiting .logo { height: 44px; overflow: visible; }
+.waiting.small { gap: 10px; min-height: 120px; font-size: 13px; }
+.waiting.small .logo { height: 22px; }
+.boards .waiting { min-height: 180px; }
+.alone .waiting { min-height: 0; }
+.waiting.first { position: relative; }
+.waiting .late { position: absolute; inset: 100% 16px auto; animation: appear .15s 10s backwards; } /* below, so that the logo stands where the next one does */
+.alone { grid-column: 1 / -1; grid-template-columns: minmax(0, 1fr); align-content: center; max-width: none; min-height: 100vh; }
+.wide { grid-column: 1 / -1; }
 .open-board { display: grid; grid-template-columns: minmax(0, 320px) auto; justify-content: start; gap: 8px; }
 .open-board label { grid-column: 1 / -1; font-weight: 500; }
 .boards { max-width: 760px; overflow-wrap: anywhere; }
@@ -143,8 +155,8 @@ input[type="search"] { width: 240px; max-width: 100%; }
 .mark.drift .glyph { stroke-width: 1.5; }
 .mark.build .shape { fill: light-dark(#01253f, #dbe8f8); stroke: light-dark(#01253f, #dbe8f8); }
 .mark.build .glyph { stroke: light-dark(#ffffff, #01253f); stroke-width: 1.5; }
-.mark.none .shape { fill: none; stroke: var(--edge); stroke-width: 1.5; }
-.mark.none .glyph { stroke: var(--quiet); }
+.mark.none .shape, .mark.load .shape { fill: none; stroke: var(--edge); stroke-width: 1.5; }
+.mark.none .glyph, .mark.load .glyph { stroke: var(--quiet); }
 .icon { width: 16px; height: 16px; flex: none; fill: none; stroke: currentColor; stroke-width: 1.7; stroke-linecap: round; stroke-linejoin: round; }
 [aria-expanded="true"] > .chevron { transform: rotate(180deg); }
 
@@ -169,11 +181,16 @@ th, td { padding: 12px 14px; text-align: left; vertical-align: middle; font-weig
 thead > tr > * { padding-block: 10px; background: var(--card); font-size: 14px; vertical-align: top; }
 thead .top, thead .sub, tbody th .top, tbody th > .sub, .change { display: block; }
 tbody tr { border-top: 1px solid var(--line); }
-.group > * { padding-block: 0; height: 44px; background: var(--head); font-size: 14px; font-weight: 600; }
+.group > * { padding-block: 0; height: 45px; background: var(--head); font-size: 14px; font-weight: 600; }
 .pick { width: 50px; padding: 0 0 0 6px; }
 .tick { display: grid; place-items: center; width: 44px; height: 44px; }
 .matrix thead th:nth-child(2) { width: 21%; }
 .matrix thead th:last-child { width: 33%; }
+/* Room for what a part that is still loading can say, so that the rows below stay where they are. */
+.roomy .cell, .roomy .news { min-height: 84px; }
+thead.roomy .sub { min-height: 57px; }
+.stage.roomy .sub { min-height: 57px; }
+.later { visibility: hidden; }
 .picked { background: var(--picked); }
 .now { background: light-dark(#f2faf6, #0d2b33); }
 .more { border-top: 0; }
@@ -185,11 +202,13 @@ tbody tr { border-top: 1px solid var(--line); }
 .cell.words .top { white-space: normal; }
 .cell.words .sub, .stage .sub, .what .sub, .alert, .advice { overflow-wrap: anywhere; } /* a gap may name a long path */
 .news { display: flex; align-items: center; gap: 10px; width: calc(100% + 20px); min-height: 44px; margin-inline: -10px; padding: 4px 10px; border: 0; border-radius: 8px; background: none; text-align: left; }
-.news:hover { background: var(--hover); }
+button.news:hover { background: var(--hover); }
 .news .top, .news .sub { display: block; line-height: 1.4; }
 .news .sub { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .news .why { white-space: normal; }
-.changes { display: block; flex-basis: 100%; }
+.changes { display: block; flex-basis: 100%; line-height: 21px; } /* one line, whatever arrives in it */
+.name { display: block; max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.changes .tag { line-height: 19px; vertical-align: top; }
 .changes summary { cursor: pointer; }
 .changes li, .releases .changes li { display: block; padding: 4px 0; border: 0; }
 .releases li { display: grid; grid-template-columns: 58px minmax(0, 1fr) auto; gap: 12px; align-items: baseline; padding: 8px 0; border-top: 1px solid var(--line); }
@@ -264,6 +283,7 @@ tbody tr { border-top: 1px solid var(--line); }
 ul.alert { display: block; }
 
 .log li { display: flex; align-items: center; justify-content: space-between; gap: 10px 16px; padding: 12px 18px; }
+.older { display: flex; align-items: center; gap: 8px 14px; flex-wrap: wrap; padding: 12px 14px; border-top: 1px solid var(--line); }
 .log li + li { border-top: 1px solid var(--line); }
 .log .cell .top { white-space: normal; }
 
@@ -298,9 +318,14 @@ dialog h2 { font-size: 21px; }
   .wire.back i { animation-direction: reverse; }
   .progress .now::after { animation: fill 1.3s linear infinite; }
   .arrived { animation: ring .9s ease-out; }
+  .waiting .logo path { animation: sail 1.4s ease-in-out infinite; }
+  .waiting .logo .two { animation-delay: -1.05s; } /* a quarter of a round behind the first */
+  .waiting.first .logo path { animation-iteration-count: 7; }
 }
 @media (prefers-reduced-motion: reduce) { .wire i:first-child { left: calc(50% - 17px); opacity: 1; } }
 @keyframes fly { 0% { left: 0; opacity: 0; } 15%, 85% { opacity: 1; } 100% { left: calc(100% - 34px); opacity: 0; } }
+@keyframes sail { 0%, 100% { opacity: .2; transform: translateX(-7px); } 45%, 60% { opacity: 1; transform: none; } }
+@keyframes appear { from { opacity: 0; visibility: hidden; } }
 @keyframes fall { 0% { top: 0; opacity: 0; } 20%, 80% { opacity: 1; } 100% { top: 16px; opacity: 0; } }
 @keyframes fill { from { transform: translateX(-100%); } to { transform: none; } }
 @keyframes ring { from { box-shadow: 0 0 0 0 rgb(11 122 87 / .5); } to { box-shadow: 0 0 0 14px rgb(11 122 87 / 0); } }

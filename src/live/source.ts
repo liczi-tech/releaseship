@@ -1,12 +1,12 @@
 // The board's data. The page reads GitHub by itself, every minute while somebody looks at it, and less often when few requests are left.
 // What was read is in memory only, for one person and one board: signing out drops it, and so does every page load. Only the list of boards
 // is also kept in the browser (kept.ts).
-import { Refused, type AppId, type BoardConfig, type BoardList, type Gap, type Problem, type ReleaseRequest, type Snapshot, type Source, type Started } from '../contract.ts';
+import { Refused, type AppId, type BoardConfig, type BoardList, type Gap, type Problem, type ReleaseRequest, type Snapshot, type Source, type Started, type Unread } from '../contract.ts';
 import { createGitHub, signedOut, type GitHub } from '../github/client.ts';
-import { readAccess, readBoard, type Access, type Cache } from '../github/read.ts';
+import { openBoard, readAccess, type Access, type Cache, type Reading } from '../github/read.ts';
 import { createRuns, type Runs } from '../github/runs.ts';
 import { needNetwork, startWorkflow } from '../github/start.ts';
-import { checkFresh, checkRequest, type Pin } from '../model.ts';
+import { checkFresh, checkRequest, checkSeen, neededRows, type Pin } from '../model.ts';
 import { boardName, readConfig, type BoardId } from './board-file.ts';
 import { findBoards } from './boards.ts';
 import type { KeptBoards } from './kept.ts';
@@ -34,9 +34,22 @@ interface Options {
   now: () => number;
 }
 
-interface Mine { github: GitHub; cache: Cache; files: Map<string, BoardConfig>; access: Promise<Access> | null; runs: Runs }
+interface Mine {
+  github: GitHub; cache: Cache; files: Map<string, BoardConfig>; access: Promise<Access> | null; runs: Runs;
+  /** The read that the page shows, for whoever opens an app. */
+  reading: { board: Reading; show: () => void; fail: (e: unknown) => void } | null;
+  /** How many of the newest releases of an app somebody looked at. */
+  opened: Map<AppId, number>;
+}
 
 const problemOf = (e: unknown): Problem => (e instanceof Refused ? e.problem : { code: 'github-down', text: 'The board could not make sense of what GitHub answered. Try again in a minute.' });
+
+/** Nobody reads on, so nothing is loading any more. */
+function stopped(s: Snapshot): Snapshot {
+  const end = <T extends { unread?: Unread }>(x: T): T => (x.unread === 'loading' ? { ...x, unread: 'failed' } : x);
+  const each = <A, B>(of: Record<string, A>, change: (a: A) => B) => Object.fromEntries(Object.entries(of).map(([k, v]) => [k, change(v)]));
+  return { ...s, releases: each(s.releases, (all) => all.map(end)), apps: each(s.apps, (places) => each(places, end)), ...(s.unread ? { unread: each(s.unread, () => 'failed' as const) } : {}) };
+}
 
 /** `close`: the page goes on with another board. What still waits for an answer here shows, keeps and starts nothing any more. */
 export function createLiveSource({ login, trouble, board, kept, fetch, now }: Options): Source & { close(): void } {
@@ -74,6 +87,7 @@ export function createLiveSource({ login, trouble, board, kept, fetch, now }: Op
   function drop() {
     mine?.github.close();
     mine = boards = null;
+    if (snapshot) snapshot = stopped(snapshot);
   }
   function forget(text: string) {
     drop();
@@ -121,40 +135,74 @@ export function createLiveSource({ login, trouble, board, kept, fetch, now }: Op
   function begin(): Mine {
     const { token, viewer: { id: person } } = login.session()!;
     const github = createGitHub({ token, fetch, now });
-    return mine ??= { github, cache: new Map(), files: new Map(), access: null, runs: createRuns({ github, person, now }) };
+    return mine ??= { github, cache: new Map(), files: new Map(), access: null, runs: createRuns({ github, person, now }), reading: null, opened: new Map() };
   }
-  /** One read of everything, which shows what it found. What it could not read it returns. */
-  async function load(my: Mine, id: BoardId): Promise<Snapshot | Problem> {
+  /**
+   * One read. `facts` is all that the rules need, or what went wrong. `done` when the page shows everything it needs, which
+   * never rejects. While the page has nothing to show, each part is shown as soon as it is there. A later read replaces the
+   * board only as a whole, so that nothing on it goes back to "loading".
+   */
+  function load(my: Mine, id: BoardId): { facts: Promise<Snapshot | Problem>; done: Promise<void> } {
     const turn = ++begun;
     const start = last = now();
-    let found: Snapshot | Problem;
-    try {
-      const config = await readConfig(my.github, id, my.files);
-      my.access ??= readAccess(id.repo.split('/')[0]!, my.github);
-      watched = now();
-      const gaps = await my.runs.read(config); // before Git, so what a run wrote until it ended is in there
-      const [read, access] = await Promise.all([readBoard({ config, github: my.github, now: start, dryRun: config.dryRun === true, cache: my.cache }), my.access]);
-      const limit: Gap[] = few() ? [{ app: null, env: null, what: 'limit', text: 'Few requests to GitHub are left for your account this hour, so the board reads every 5 minutes instead of every minute. Other tabs and tools that use GitHub count too.' }] : [];
-      found = { ...read, can: { ...read.can, targets: access.start ? ['pin'] : [] }, runs: my.runs.shown(config, read), gaps: [...limit, ...access.gaps, ...gaps, ...read.gaps] };
-    } catch (e) {
-      found = problemOf(e);
-    }
-    if (my !== mine) return signedOut().problem;
-    if (turn < shown) return found;
-    shown = turn;
-    if ('kind' in found) {
+    const first = snapshot === null;
+    const fail = (e: unknown): Problem => {
+      const found = problemOf(e);
+      if (my !== mine) return signedOut().problem;
+      if (turn < shown) return found;
+      shown = turn;
+      failed(found, my);
+      tell();
+      watch();
+      return found;
+    };
+    function show(found: Snapshot) {
+      if (my !== mine || turn < shown) return;
+      shown = turn;
       [snapshot, problem] = [found, null];
       if (!remembered) kept.opened(viewer!.id, { ...id, title: found.config.title });
       remembered = true;
+      tell();
+      watch();
     }
-    else failed(found, my);
-    tell();
-    watch();
-    return found;
+    const opening = (async () => {
+      const config = await readConfig(my.github, id, my.files);
+      my.access ??= readAccess(id.repo.split('/')[0]!, my.github);
+      watched = now();
+      const [gaps, access] = await Promise.all([my.runs.read(config), my.access]); // before Git, so what a run wrote until it ended is in there
+      const complete = (part: Snapshot): Snapshot => {
+        const limit: Gap[] = few() ? [{ app: null, env: null, what: 'limit', text: 'Few requests to GitHub are left for your account this hour, so the board reads every 5 minutes instead of every minute. Other tabs and tools that use GitHub count too.' }] : [];
+        return { ...part, can: { ...part.can, targets: access.start ? ['pin'] : [] }, runs: my.runs.shown(config, part), gaps: [...limit, ...access.gaps, ...gaps, ...part.gaps] };
+      };
+      const board = await openBoard({ config, github: my.github, now: start, dryRun: config.dryRun === true, cache: my.cache, early: first ? (part) => show(complete(part)) : undefined });
+      return { board, now: () => complete(board.snapshot()) };
+    })();
+    const facts = opening.then((read) => (my === mine ? read.now() : signedOut().problem)).catch(fail);
+    const done = facts.then(async (found) => {
+      if (!('kind' in found)) return;
+      const { board, now } = await opening;
+      const all = () => show(now());
+      const part = first ? all : undefined;
+      /** What somebody opens later comes from here, until a newer read is there. One that failed is none, and its problem stays. */
+      const reading: NonNullable<Mine['reading']> = { board, fail, show: () => { if (my !== mine || my.reading !== reading) return; snapshot = now(); tell(); } };
+      const goOn = () => { if (my === mine && turn >= shown) my.reading = reading; };
+      if (first) { goOn(); all(); }
+      const rows = (what: 'waiting' | 'back') => { const s = now(); return new Map(s.config.apps.map((a) => [a.id, neededRows(s.config, a, s)[what]])); };
+      await board.changes(rows('waiting'), part); // these first
+      await board.changes(rows('back'));
+      part?.();
+      while (await board.changes(my.opened, part)); // somebody can open one more meanwhile
+      goOn();
+      all();
+    }).catch((e) => {
+      if (first && my === mine && snapshot) [snapshot, my.reading] = [stopped(snapshot), null];
+      fail(e);
+    });
+    return { facts, done };
   }
   function failed(found: Problem, my: Mine) {
     problem = found;
-    if (found.code === 'no-board') { snapshot = null; my.cache.clear(); }
+    if (found.code === 'no-board') { snapshot = my.reading = null; my.cache.clear(); }
     if (found.code === 'signed-out') { login.drop(); drop(); }
   }
   /** One search for boards. */
@@ -179,7 +227,7 @@ export function createLiveSource({ login, trouble, board, kept, fetch, now }: Op
     if (isSignedOut() || !board || 'code' in board) return;
     [reading, again] = [true, false];
     const my = begin();
-    await load(my, board);
+    await load(my, board).done;
     reading = false;
     if (my === mine) plan(next());
   }
@@ -197,11 +245,12 @@ export function createLiveSource({ login, trouble, board, kept, fetch, now }: Op
     const nothing = ({ text, ...rest }: Problem) => new Refused({ ...rest, text: `${text} Nothing was started.` });
     needNetwork();
     const my = begin();
-    const fresh = await load(my, board);
-    if (my === mine) plan(next());
-    if (!('kind' in fresh)) throw nothing(fresh);
+    const { facts, done } = load(my, board);
+    void done.then(() => { if (my === mine) plan(next()); });
+    const fresh = await facts;
+    if (!('kind' in fresh)) { await done; throw nothing(fresh); }
     const approved = checkFresh(request, seen, fresh);
-    if ('code' in approved) throw new Refused(approved);
+    if ('code' in approved) { await done; throw new Refused(approved); } // the page shows what changed, and then why
     const target = fresh.config.targets[approved.target] as Pin; // check 4
     const how = { inOrder: request.inOrder && request.items.length > 1, block: request.block, dryRun: fresh.dryRun };
     const before = my.runs.ids();
@@ -238,11 +287,17 @@ export function createLiveSource({ login, trouble, board, kept, fetch, now }: Op
         if (listeners.size === 0) { document.removeEventListener('visibilitychange', looked); clearTimeout(timer); clearTimeout(watching); }
       };
     },
+    open(app, rows) {
+      if (!mine || (mine.opened.get(app) ?? 0) >= rows) return;
+      mine.opened.set(app, rows);
+      const { reading } = mine; // without one, the read that goes on looks at `opened` itself
+      reading?.board.changes(mine.opened).then((more) => { if (more) reading.show(); }, reading.fail);
+    },
     refresh: () => { if (!board) return void look(); again = true; plan(PAUSE); },
     close() { closed = true; drop(); },
     async release(request, seen) {
       if (isSignedOut()) throw signedOut();
-      const wrong = checkRequest(seen.config, request);
+      const wrong = checkRequest(seen.config, request) ?? checkSeen(request, seen);
       if (wrong) throw new Refused(wrong);
       const apps = request.items.map((i) => i.app);
       const twice = apps.find((id) => starting.has(id));

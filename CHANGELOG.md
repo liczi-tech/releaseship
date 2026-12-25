@@ -63,3 +63,7 @@ Format: [Keep a Changelog](https://keepachangelog.com/).
 - That list is kept in your browser, so it is there at once the next time: names, titles and times, until you sign out or
   for 7 days (`SECURITY.md`).
 - A version that test confirmed can be released also when the next one failed there, Git went back, and Argo CD had nothing to report.
+- The board shows first what runs now, then what waits for production. It reads what older releases brought when you open an
+  app, and shows 10 at a time. What is still loading, or could not be read, says so and cannot be released.
+- While there is nothing to show, the logo moves and a sentence says what the page waits for. After 10 seconds it says that
+  GitHub is slow.

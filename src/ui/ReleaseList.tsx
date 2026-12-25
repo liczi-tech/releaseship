@@ -4,7 +4,7 @@ import type { App, AppId, Problem, Release, Run, RunItem, Version } from '../con
 import { moveBefore, releaseAction, splitByTarget, type PlanItem } from '../model.ts';
 import { useBoard } from './context.ts';
 import { Cross, Dots, Mark, Up, type MarkKind } from './marks.tsx';
-import { AppLink, Count, CountsFromBefore, LookInGitHub, ManualSteps, Migration, Move, NO_ANSWER, NOT_CHECKED, Outside, plural, Progress, RunMark, uncheckedMigrations, Ver } from './parts.tsx';
+import { AppLink, Count, CountsFromBefore, LookInGitHub, ManualSteps, Migration, Move, NO_ANSWER, Outside, plural, Progress, RunMark, uncheckedMigrations, Unready, Ver } from './parts.tsx';
 
 interface Props {
   /** The runs to tell about, newest first. */
@@ -100,7 +100,7 @@ function useDrag(drop: (id: AppId, before: AppId | null) => void) {
 
 /** How one app of a run went. */
 function RunLine({ run, item, app }: { run: Run; item: RunItem; app: App }) {
-  const { snapshot, last, ask, mayAsk } = useBoard();
+  const { snapshot, last, ask, mayAsk, unreadTo } = useBoard();
   const here = snapshot.apps[app.id]?.[last.id];
   const open = item.state === 'waiting' || item.state === 'running';
   // Nobody knows how an unknown run ended, so its open steps are not known either.
@@ -120,8 +120,8 @@ function RunLine({ run, item, app }: { run: Run; item: RunItem; app: App }) {
         </div>
         {item.notes?.map((text) => <p key={text} className="sub lines">{text}</p>)}
       </div>
-      {failedNow && here.version !== null && mayAsk(app) && releaseAction(snapshot.config, app, snapshot, here.version).action
-        ? <button className="btn quiet" aria-label={`Put back… ${app.name}`} onClick={() => ask(app, here.version!)}>Put back…</button> : null}
+      {!failedNow || here.version === null || !mayAsk(app) ? null : unreadTo(app, here.version) === 'loading' ? <Unready app={app} unread="loading" look="quiet" />
+        : releaseAction(snapshot.config, app, snapshot, here.version).action ? <button className="btn quiet" aria-label={`Put back… ${app.name}`} onClick={() => ask(app, here.version!)}>Put back…</button> : null}
     </li>
   );
 }
@@ -140,7 +140,9 @@ function RunNote({ run, back }: { run: Run; back: number }) {
 }
 
 export function ReleaseList({ inOrder, setInOrder, open, setOpen, sending, approve, allow, clear, say, ...news }: Props) {
-  const { config, snapshot, last, list, plan, setList, choose } = useBoard();
+  const { config, snapshot, last, list, plan, setList, choose, unreadTo, again } = useBoard();
+  /** Chosen before, and since then something about it could not be read. */
+  const unread = config.apps.filter((a) => list.has(a.id) && !plan.some((i) => i.app.id === a.id) && unreadTo(a, list.get(a.id)!));
   const apart = !snapshot.can.orderAcrossTargets && splitByTarget(config, plan.map((i) => ({ app: i.app.id }))).length > 1;
   const ordered = inOrder && !apart;
   const answers = useRef<HTMLDivElement>(null);
@@ -191,7 +193,7 @@ export function ReleaseList({ inOrder, setInOrder, open, setOpen, sending, appro
   const orderButton = (on: boolean, text: string) => <button aria-pressed={ordered === on} disabled={on && apart} onClick={() => setInOrder(on)}>{text}</button>;
 
   return (
-    <aside className={`list card${open ? ' open' : ''}${rows.length || busy ? '' : ' empty'}`} aria-labelledby="list-title">
+    <aside className={`list card${open ? ' open' : ''}${rows.length || busy || unread.length ? '' : ' empty'}`} aria-labelledby="list-title">
       <div className="list-head"><h2 id="list-title" tabIndex={-1}>To deploy<Count n={plan.length} /></h2>
         <button className="btn line review" aria-expanded={open} onClick={() => setOpen(!open)}>{open ? 'Close' : plan.length ? 'Review' : 'Show'}</button></div>
       <div className="list-body" ref={answers}>
@@ -224,7 +226,7 @@ export function ReleaseList({ inOrder, setInOrder, open, setOpen, sending, appro
                   </button>) : null}
                 <div className="grow"><AppLink app={app} at={`list-${app.id}`} /><div className="sub"><Move app={app.id} from={from} to={to} /></div>
                   <div className="sub">{plural(releases.length, 'release')} {releases.some((r) => r.migration) ? <Migration /> : null}</div>
-                  {uncheckedMigrations(releases) ? <div className="sub">{NOT_CHECKED}</div> : null}
+                  <div className="sub">{uncheckedMigrations(releases)}</div>
                   <CountsFromBefore app={app} v={to} />
                   {refusals.filter((p) => p.app === app.id).map((p, n) => <Refusal key={n} problem={p} />)}
                 </div>
@@ -233,7 +235,8 @@ export function ReleaseList({ inOrder, setInOrder, open, setOpen, sending, appro
               </li>
             ))}
           </ol>
-        ) : busy ? null : <p className="sub">Nothing chosen yet. Add apps here, then approve them together. Nothing goes to {last.name} before that.</p>}
+        ) : busy || unread.length ? null : <p className="sub">Nothing chosen yet. Add apps here, then approve them together. Nothing goes to {last.name} before that.</p>}
+        {unread.length ? <div className="advice warn"><p>Not everything about {unread.map((a) => a.name).join(', ')} could be read, so it does not go out with this list.</p><button className="btn quiet" onClick={again}>Read again</button></div> : null}
       </div>
       {plan.length ? (
         <div className="list-foot">

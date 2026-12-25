@@ -1,6 +1,6 @@
 // What every part of the page needs: the snapshot, the list, and what a person can do. `Board` fills it.
 import { createContext, use } from 'react';
-import type { App, AppId, BoardConfig, EnvId, Release, Run, RunItem, Snapshot, Version } from '../contract.ts';
+import type { App, AppId, BoardConfig, EnvId, Release, Run, RunItem, Snapshot, Unread, Version } from '../contract.ts';
 import type { PlanItem } from '../model.ts';
 
 export type Page = 'dashboard' | 'deployments';
@@ -32,6 +32,11 @@ export interface BoardView {
   /** Whether a rollback of this app may start now. */
   mayGoBack(app: App): boolean;
   label(app: AppId, version: Version): string;
+  /** What is missing of the releases between production and this version. */
+  unreadTo(app: App, version: Version): Unread | undefined;
+  /** Reads what so many of the newest releases of an app bring. */
+  open(app: AppId, rows: number): void;
+  again(): void;
   gap(app: App, env: EnvId): string | undefined;
 }
 

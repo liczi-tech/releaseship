@@ -1,6 +1,7 @@
 // The live source: it reads GitHub (test/fake-github.ts) through the real client and the real sign-in.
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import type { Snapshot } from '../src/contract.ts';
 import { INFRA } from './fixtures/harbor-shop.ts';
 import { FILE, HOUR, page, settled } from './live-page.ts';
 
@@ -16,16 +17,20 @@ test('live source: signed out it asks nothing and says what this is', async (t) 
   assert.deepEqual(w.tab.asked, []);
 });
 
+/** The same board, when nobody reads on: what was not read yet does not say that it is loading. */
+const ended = (s: Snapshot): Snapshot => JSON.parse(JSON.stringify(s).replaceAll('"unread":"loading"', '"unread":"failed"'));
+
 test('live source: it reads when somebody looks, and the snapshot stays the same object until the next read', async (t) => {
   const w = page(t);
   await w.signedIn();
   const first = w.source.getSnapshot()!;
-  assert.deepEqual([first.kind, first.readAt, Object.keys(first.apps).length, w.drawn, w.reads()], ['live', '2026-12-23T10:00:00.000Z', 7, 1, 1]);
+  const { drawn } = w; // the first read is shown in parts, a later one at once
+  assert.deepEqual([first.kind, first.readAt, Object.keys(first.apps).length, w.reads()], ['live', '2026-12-23T10:00:00.000Z', 7, 1]);
   assert.deepEqual(w.source.getViewer!(), { id: 1, login: 'mona', name: 'Mona Lisa' });
   await w.pass(59_999);
   assert.equal(w.source.getSnapshot(), first);
   await w.pass(1);
-  assert.deepEqual([w.source.getSnapshot()!.readAt, w.drawn, w.reads()], ['2026-12-23T10:01:00.000Z', 2, 2]);
+  assert.deepEqual([w.source.getSnapshot()!.readAt, w.drawn, w.reads()], ['2026-12-23T10:01:00.000Z', drawn + 1, 2]);
 });
 
 test('live source: a hidden page does not read, and one that is shown again reads only when a minute is over', async (t) => {
@@ -222,12 +227,12 @@ test('live source: after 8 hours the old data stays, without a token, and nothin
   const w = page(t);
   await w.signedIn();
   await w.pass(4 * HOUR);
-  const old = w.source.getSnapshot();
+  const old = w.source.getSnapshot()!;
   await w.show(false);
   w.clock.now += 4 * HOUR;
   const asked = w.tab.asked.length;
   await w.show(true);
-  assert.deepEqual([w.source.getSnapshot() === old, w.source.getProblem(), w.source.getViewer!()?.login], [true, { code: 'signed-out', text: 'Your sign-in has ended. Sign in again.' }, 'mona']);
+  assert.deepEqual([w.source.getSnapshot(), w.source.getProblem(), w.source.getViewer!()?.login], [ended(old), { code: 'signed-out', text: 'Your sign-in has ended. Sign in again.' }, 'mona']);
   assert.deepEqual([[...w.tab.stored], w.tab.asked.length], [[], asked]);
   const { drawn } = w;
   await w.pass(600_000);
@@ -239,10 +244,10 @@ test('live source: after 8 hours the old data stays, without a token, and nothin
 test('live source: a token that GitHub does not accept any more is the end of the sign-in', async (t) => {
   const w = page(t);
   await w.signedIn();
-  const old = w.source.getSnapshot();
+  const old = w.source.getSnapshot()!;
   w.github.tokens.clear();
   await w.pass(60_000);
-  assert.deepEqual([w.source.getSnapshot() === old, code(w), [...w.tab.stored]], [true, 'signed-out', []]);
+  assert.deepEqual([w.source.getSnapshot(), code(w), [...w.tab.stored]], [ended(old), 'signed-out', []]);
   const asked = w.tab.asked.length;
   await w.pass(600_000);
   assert.equal(w.tab.asked.length, asked);

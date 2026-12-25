@@ -224,6 +224,7 @@ test('check 8: test confirmed the version, the next one failed, and nothing was 
   w.infra.commit({ files: { [file('test', 'checkout')]: kustomization({ checkout: `sha-${w.commits.next}` }) } });
   await w.release(w.deploy());
   assert.deepEqual([w.starts(), w.github.dispatched[0].inputs.several], [1, `checkout@${w.commits.next}`]);
+  await settled(); // a start does not wait until the page shows its read
   assert.equal(w.source.getSnapshot()!.apps.checkout!.test!.health, 'unknown');
 });
 

@@ -3,7 +3,7 @@ import { readFile } from 'node:fs/promises';
 import { expect, test as base, type Locator, type Page } from '@playwright/test';
 import type { BoardConfig } from '../../src/contract.ts';
 import { file, harborShop, INFRA, kustomization, readyShop } from '../fixtures/harbor-shop.ts';
-import { FILE, main, NOW, openShop, row, signIn, type Played, type Shop } from './shop.ts';
+import { FILE, loaded, main, NOW, openShop, row, signIn, type Played, type Shop } from './shop.ts';
 
 interface Live<S extends Played> {
   shop: Shop<S>;
@@ -23,6 +23,7 @@ const inFrontOf = <S extends Played>(make: () => S) => base.extend<{ live: Live<
     const answer = await page.goto(shop.board);
     expect(answer?.headers()['content-security-policy']).toContain("default-src 'none'");
     await signIn(page);
+    await loaded(page);
     await use({ shop: shop as Shop<S>, pass: async (ms) => { now += ms; await page.clock.fastForward(ms); } });
     for (const { url, headers: { authorization = '', ...headers }, body } of await shop.sent()) {
       const { origin, pathname } = new URL(url);
@@ -440,17 +441,17 @@ ready('a trial says so on every page and sends dry_run; when somebody ends it wh
   expect(github.dispatched).toHaveLength(1);
 });
 
-ready('the first read takes long: the page says that it is still reading, and how long a large board can take', async ({ page, live: { shop: { github } } }) => {
+ready('the first read takes long: the page says that it is still reading', async ({ page, live: { shop: { github } } }) => {
   let done = () => {};
   const wait = new Promise<undefined>((resolve) => { done = () => resolve(undefined); });
   await expect(page.getByRole('table')).toBeVisible();
   github.instead = (what) => (what.startsWith('POST /graphql') ? wait : undefined);
   await page.reload();
-  await expect(main(page)).toContainText('Reading the versions… A large board can take half a minute.');
+  await expect(main(page)).toContainText('Reading what runs now…');
   await expect(page.getByRole('table')).toHaveCount(0);
   done();
   await expect(page.getByRole('table')).toBeVisible();
-  await expect(main(page)).not.toContainText('Reading the versions');
+  await expect(main(page)).not.toContainText('Reading what runs now');
 });
 
 ready('the 8 hours end while a release is running: the page says so, and after a new sign-in the run is still there', async ({ page, live: { shop: { github, commits: { next } }, pass } }) => {

@@ -72,4 +72,9 @@ export async function signIn(page: Page, login = 'mona') {
   await expect(page.getByRole('banner')).toContainText(`Signed in as ${login}`);
 }
 export const main = (page: Page) => page.getByRole('main');
+/** Every part of the first read is there. */
+export async function loaded(page: Page) {
+  await expect(page.getByRole('table').or(page.locator('#page-title')).first()).toBeVisible();
+  await expect(main(page)).not.toContainText(/Reading what|Loading/);
+}
 export const row = (page: Page, name: string) => page.getByRole('row').filter({ has: page.getByRole('link', { name, exact: true }) });
