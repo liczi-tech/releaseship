@@ -86,7 +86,7 @@ test('unread: a rollback is sent only when what it takes back was read, or could
 test('unread: the read after the click needs no changes, but all the facts', () => {
   const seen = shop();
   const fresh = (more: Partial<Snapshot>) => checkFresh(request(V[0]), seen, { ...shop(more), config: seen.config });
-  assert.deepEqual(fresh({ releases: { checkout: V.map((v) => release(v, 'loading')) } }), { target: 'cluster', items: [{ app: 'checkout', from: V[2], to: V[0], mode: 'deploy' }] });
+  assert.deepEqual(fresh({ releases: { checkout: V.map((v) => release(v, 'loading')) } }), { target: 'cluster', env: 'prod', items: [{ app: 'checkout', from: V[2], to: V[0], mode: 'deploy' }] });
   for (const unread of ['loading', 'failed'] as const) assert.equal((fresh({ unread: { checkout: unread } }) as { code: string }).code, 'unread');
 });
 

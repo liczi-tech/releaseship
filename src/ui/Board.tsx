@@ -163,7 +163,14 @@ function BoardOf({ source, viewer, home, tour: how }: { source: Source; viewer: 
   const page = route.app && !app ? 'dashboard' : route.page;
   const goals = snapshot ? releaseEnvs(snapshot.config) : [];
   const chosen = goals.find((e) => e.id === route.to) ?? goals.at(-1);
-  const named: BoardView['named'] = (env, word = 'on') => (env === null ? ', environment not known' : snapshot && (goals.length > 1 || env !== goals.at(-1)!.id) ? ` ${word} ${envName(snapshot.config, env)}` : '');
+  /** What this tab could release to before, by id. */
+  const were = useRef(new Map<EnvId, string>());
+  /** The address asks for another environment than the page shows. Its own words are not repeated: anybody can write an address. */
+  const astray = !snapshot || !route.to || chosen!.id === route.to ? null
+    : `${were.current.has(route.to) ? `This board does not release to ${were.current.get(route.to)} any more.` : snapshot.config.environments.some((e) => e.id === route.to) ? `This board does not release to ${envName(snapshot.config, route.to)}.` : 'This board has no such environment as the address names.'} You see ${chosen!.name} now.`;
+  useEffect(() => { for (const { id, name } of goals) were.current.set(id, name); }, [snapshot?.config]);
+  useEffect(() => { if (astray) say(astray); }, [astray]);
+  const named: BoardView['named'] = (env, word = 'on') => (env === null ? ', environment not known' : snapshot && (goals.length > 1 || astray || env !== goals.at(-1)!.id) ? ` ${word} ${envName(snapshot.config, env)}` : '');
   const link = (path: string) => address(path, chosen && chosen !== goals.at(-1) ? chosen.id : null);
 
   // "5 min ago" gets older even when nothing arrives.
@@ -495,6 +502,7 @@ function BoardOf({ source, viewer, home, tour: how }: { source: Source; viewer: 
         <>
           <div className="content">
             {snapshot.dryRun ? <p className="alert soft top">Trial: nothing is deployed</p> : null}
+            {astray ? <p className="alert soft top">{astray}</p> : null}
             {problem ? <div className="alert"><div className="grow"><p className="top lines">{problem.text}</p><p>What you see was read {ago(snapshot.readAt)}.{over && chose ? ' The way to GitHub leaves this page, so your list is lost.' : ''}</p></div>
               {over ? <SignInButton signIn={source.signIn!} /> : <div className="ways-on">{again(problem.guide)}</div>}</div> : null}
             {general.length ? <ul className="alert soft">{general.map((g) => <GapText key={g.what + g.text} gap={g} />)}{general.some((g) => g.guide) ? <li><button className="btn quiet" onClick={() => source.refresh()}>Check again</button></li> : null}</ul> : null}

@@ -1,13 +1,13 @@
 // The board's data. The page reads GitHub by itself, every minute while somebody looks at it, and less often when few requests are left.
 // What was read is in memory only, for one person and one board: signing out drops it, and so does every page load. Only the list of boards
 // is also kept in the browser (kept.ts).
-import { Refused, type App, type AppId, type BoardConfig, type BoardList, type Gap, type Problem, type ReleaseRequest, type Snapshot, type Source, type Started, type Unread, type Version } from '../contract.ts';
+import { Refused, type App, type AppId, type BoardConfig, type BoardList, type EnvId, type Gap, type Problem, type ReleaseRequest, type Snapshot, type Source, type Started, type Unread, type Version } from '../contract.ts';
 import { createGitHub, signedOut, type GitHub } from '../github/client.ts';
 import { openBoard, readAccess, type Access, type Cache, type Reading } from '../github/read.ts';
 import { createReleases, type Releases } from '../github/releases.ts';
 import { createRuns, type Runs } from '../github/runs.ts';
 import { needNetwork, startRelease, startWorkflow } from '../github/start.ts';
-import { checkFresh, checkRelease, checkRequest, checkSeen, envName, lastEnv, neededRows, releaseFirst, sameCode, type Pin } from '../model.ts';
+import { checkFresh, checkRelease, checkRequest, checkSeen, envName, neededRows, releaseEnvs, releaseFirst, sameCode, type Pin } from '../model.ts';
 import { boardName, readConfig, type BoardId } from './board-file.ts';
 import { findBoards } from './boards.ts';
 import type { KeptBoards } from './kept.ts';
@@ -69,8 +69,8 @@ export function createLiveSource({ login, trouble, board, kept, fetch, now }: Op
   let closed = false;
   /** Reads can overtake each other. An older one never replaces a newer one. */
   let [begun, shown] = [0, 0];
-  /** Apps whose start is on its way. */
-  const starting = new Set<AppId>();
+  /** Starts that are on their way: of an app to an environment, or with `null` its release. */
+  const starting: { id: AppId; env: EnvId | null }[] = [];
   let last = -Infinity;
   /** When the runs were asked for. */
   let watched = -Infinity;
@@ -190,7 +190,7 @@ export function createLiveSource({ login, trouble, board, kept, fetch, now }: Op
       const reading: NonNullable<Mine['reading']> = { board, fail, show: () => { if (my !== mine || my.reading !== reading) return; snapshot = now(); tell(); } };
       const goOn = () => { if (my === mine && turn >= shown) my.reading = reading; };
       if (first) { goOn(); all(); }
-      const rows = (what: 'waiting' | 'back') => { const s = now(); return new Map(s.config.apps.map((a) => [a.id, neededRows(s.config, a, s)[what]])); };
+      const rows = (what: 'waiting' | 'back') => { const s = now(); return new Map(s.config.apps.map((a) => [a.id, Math.max(...releaseEnvs(s.config).map((e) => neededRows(s.config, a, s, e.id)[what]))])); };
       await board.changes(rows('waiting'), part); // these first
       await board.changes(rows('back'));
       part?.();
@@ -282,6 +282,7 @@ export function createLiveSource({ login, trouble, board, kept, fetch, now }: Op
     }
   }
 
+  const isReleasing = (my: Mine, fresh: Snapshot, id: AppId, version: Version) => my.releases.shown(fresh).some((r) => r.app === id && r.version === version && r.state === 'running');
   /** Reads everything again, checks, and starts at once: first the releases that give the versions their numbers. Nothing here is ever tried a second time. */
   async function start(request: ReleaseRequest, seen: Snapshot): Promise<Started> {
     const { my, at, fresh, refuse } = await readNow();
@@ -292,8 +293,9 @@ export function createLiveSource({ login, trouble, board, kept, fetch, now }: Op
     for (const { app: id, to, mode } of fresh.dryRun ? [] : approved.items) { // a trial makes no tag
       const app = config.apps.find((a) => a.id === id)!;
       if (mode !== 'deploy' || !releaseFirst(config, app, fresh, to, request.env)) continue;
-      if (my.releases.shown(fresh).some((r) => r.app === id && r.version === to && r.state === 'running')) continue; // of somebody else, or for the same code in another place
-      await sendRelease(my, config, app, to, released ? 'Nothing was deployed.' : undefined);
+      if (isReleasing(my, fresh, id, to)) continue; // of somebody else, or for the same code in another place
+      const end = released ? 'Nothing was deployed.' : undefined;
+      await holding(config, [id], null, () => sendRelease(my, config, app, to, end));
       released++;
     }
     const target = config.targets[approved.target] as Pin; // check 4
@@ -301,7 +303,7 @@ export function createLiveSource({ login, trouble, board, kept, fetch, now }: Op
     const before = my.runs.ids();
     const remember = (id: string | null) => { my.runs.started({ ...approved, ...how, id, before, at }, target.repo); sent(my, id !== null); };
     try {
-      const started = await startWorkflow(my.github, target, approved.items, how);
+      const started = await startWorkflow(my.github, target, approved, how);
       remember(started.runId);
       return started;
     } catch (e) {
@@ -310,13 +312,14 @@ export function createLiveSource({ login, trouble, board, kept, fetch, now }: Op
       throw because(e, released ? 'Nothing was deployed, but the release goes on.' : undefined);
     }
   }
-  /** Holds these apps while a start of them is on its way, and the same code in other places too: it has the same numbers. */
-  async function holding<T>(config: BoardConfig, ids: AppId[], job: () => Promise<T>): Promise<T> {
-    const appOf = (id: AppId) => config.apps.find((a) => a.id === id)!;
-    const twice = ids.find((id) => config.apps.some((a) => starting.has(a.id) && (a.id === id || sameCode(config, a, appOf(id)))));
-    if (twice) throw new Refused({ code: 'busy', text: `${appOf(twice).name} is being sent right now. Wait until its run shows up.`, app: twice });
-    for (const id of ids) starting.add(id);
-    try { return await job(); } finally { for (const id of ids) starting.delete(id); }
+  /** Holds these apps for this environment while a start of them is on its way. A release (`null`) holds the same code in other places too: it has the same numbers. */
+  async function holding<T>(config: BoardConfig, ids: AppId[], env: EnvId | null, job: () => Promise<T>): Promise<T> {
+    const appOf = (id: AppId) => config.apps.find((a) => a.id === id);
+    const twice = ids.find((id) => starting.some((s) => s.env === env && (s.id === id || (env === null && appOf(s.id) && sameCode(config, appOf(s.id)!, appOf(id)!)))));
+    if (twice) throw new Refused({ code: 'busy', text: `${appOf(twice)!.name} is being sent right now. Wait until its run shows up.`, app: twice });
+    const mine = ids.map((id) => ({ id, env }));
+    starting.push(...mine);
+    try { return await job(); } finally { for (const one of mine) starting.splice(starting.indexOf(one), 1); }
   }
 
   return {
@@ -342,11 +345,10 @@ export function createLiveSource({ login, trouble, board, kept, fetch, now }: Op
     close() { closed = true; drop(); },
     async release(request, seen) {
       if (isSignedOut()) throw signedOut();
-      // The workflow is not told the environment, so it would release to the last one.
-      if (request.env !== lastEnv(seen.config)) throw new Refused({ code: 'not-releasable', text: `This page cannot release to ${envName(seen.config, request.env)} yet. Nothing was started.` });
+      if (!releaseEnvs(seen.config).some((e) => e.id === request.env)) throw new Refused({ code: 'not-releasable', text: `This board does not release to ${envName(seen.config, request.env)}. Nothing was started.` });
       const wrong = checkRequest(seen.config, request) ?? checkSeen(request, seen);
       if (wrong) throw new Refused(wrong);
-      return holding(seen.config, request.items.map((i) => i.app), () => start(request, seen));
+      return holding(seen.config, request.items.map((i) => i.app), request.env, () => start(request, seen));
     },
     async makeRelease(id, version) {
       if (isSignedOut()) throw signedOut();
@@ -354,7 +356,7 @@ export function createLiveSource({ login, trouble, board, kept, fetch, now }: Op
       if (!seen) throw because(new Refused({ code: 'unread', text: 'The board has not been read yet.' }));
       const wrong = checkRelease(id, version, seen);
       if (wrong) throw because(new Refused(wrong));
-      await holding(seen.config, [id], async () => {
+      await holding(seen.config, [id], null, async () => {
         const { my, fresh, refuse } = await readNow();
         const changed = checkRelease(id, version, seen, fresh);
         if (changed) return refuse({ ...changed, text: `${changed.text} Nothing was started.` });

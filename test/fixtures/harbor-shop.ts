@@ -108,3 +108,24 @@ export function readyShop() {
   github.serve(config);
   return { github, infra, shop, config, set, commits: { before, now, next } };
 }
+
+/** Dev, Test, Stage and Production, and a workflow that releases to the last three. The newest version is healthy on Dev, and each environment after it is one version behind. */
+export function longShop() {
+  const github = new FakeGitHub();
+  const [infra, shop] = [github.repo(INFRA), github.repo(SHOP)];
+  const ids = ['catalog', 'checkout'];
+  const ENVS = ['dev', 'test', 'stage', 'prod'];
+  const all = ['Zero', 'One', 'Two', 'Three', 'Four'].map((message) => shop.commit({ message, files: { ...(message === 'Zero' ? { 'libs/a.ts': '', 'services/catalog/db/1.sql': '', 'services/checkout/db/1.sql': '' } : {}), ...Object.fromEntries(ids.map((id) => [`services/${id}/a.ts`, message])) } })) as [string, string, string, string, string];
+  infra.commit({ files: { 'k8s/blocked.yaml': 'blocked: []\n' } });
+  /** Writes a version of some apps into some environments, with its result. */
+  const set = (envs: string[], version: string, some = ids, state = 'SUCCESS') => {
+    const oid = infra.commit({ files: Object.fromEntries(envs.flatMap((env) => some.map((id) => [file(env, id), kustomization({ [id]: `sha-${version}` })]))) });
+    for (const env of envs) for (const id of some) infra.status(oid, `argocd/${env}/${id}`, state);
+    return oid;
+  };
+  for (const [i, version] of all.entries()) for (const env of ENVS.slice(0, 5 - i)) set([env], version);
+  const everywhere = (id: string): App['versions'] => Object.fromEntries(ENVS.map((env) => [env, { repo: INFRA, file: file(env, id), image: image(id) }]));
+  const config: BoardConfig = { ...board(ids.map((id) => service(id, { versions: everywhere(id) })), { environments: ['test', 'stage', 'prod'] }), environments: [['dev', 'Dev'], ['test', 'Test'], ['stage', 'Stage'], ['prod', 'Production']].map(([id, name]) => ({ id: id!, name: name! })) };
+  github.serve(config);
+  return { github, infra, shop, config, set, versions: all };
+}

@@ -27,7 +27,7 @@ test('the schema and the contract name the same fields, and the same ones are re
   same('pin', fields<Pin>({ type: 'required', repo: 'required', workflow: 'required', branch: 'optional', blocked: 'optional', environments: 'optional' }), pin);
   same('tag', fields<Tag>({ type: 'required', repo: 'required', prefix: 'required' }), tag);
   same('version file', fields<VersionFile>({ repo: 'required', file: 'required', image: 'required', branch: 'optional' }), schema.$defs.source);
-  same('app', fields<App>({ id: 'required', name: 'required', group: 'optional', repo: 'required', paths: 'optional', migrations: 'optional', target: 'optional', gate: 'optional', tagPrefix: 'optional', release: 'optional', versions: 'required' }), schema.$defs.app);
+  same('app', fields<App>({ id: 'required', name: 'required', group: 'optional', repo: 'required', paths: 'optional', migrations: 'optional', configuration: 'optional', target: 'optional', gate: 'optional', tagPrefix: 'optional', release: 'optional', versions: 'required' }), schema.$defs.app);
   assert.deepEqual(schema.$defs.app.properties.target.type, ['string', 'null']);
   assert.equal(schema.properties.targets.minProperties, undefined);
 });
@@ -66,6 +66,14 @@ test('branches: optional, and the same for a target and the production file it w
   assert.deepEqual(errors((_, checkout) => { Object.assign(infra(checkout), { repo: 'Harbor-Shop/Infra', branch: 'release' }); }), wrong); // the same one to GitHub
   assert.deepEqual(errors((_, __, cluster) => { cluster.branch = ''; })[0], 'target "cluster": branch must be a name.');
   assert.deepEqual(errors((_, checkout) => { checkout.versions.test!.branch = ' '; }), ['app "checkout": branch for "test" must be a name.']);
+});
+
+test('folders with nothing but configuration stand beside the paths of the app, and not inside one', () => {
+  const found = (configuration: unknown, paths: string[] | undefined = ['proxy/src', 'libs']) => errors((_, checkout) => { Object.assign(checkout, { paths, configuration }); });
+  assert.deepEqual(found(['proxy/routes', 'proxy/src-map']), []);
+  for (const wrong of [[], [''], 'proxy/routes']) assert.deepEqual(found(wrong), ['app "checkout": configuration must be a list of folders.']);
+  for (const inside of ['proxy/src/routes', 'proxy/src', 'proxy/src/', 'proxy', 'libs/']) assert.deepEqual(found(['proxy/routes', inside]), [`app "checkout": configuration and paths must be apart, but ${inside} is inside one of them, or has one inside.`], inside);
+  assert.match(errors((_, checkout) => { delete checkout.paths; checkout.configuration = ['proxy/routes']; }).join(), /configuration needs paths/);
 });
 
 test('the file with blocked versions and the folders with migrations are optional, but not empty', () => {
@@ -154,8 +162,8 @@ test('attack: a link to a hostile board, whose file would use up what GitHub all
   };
   const many = (n: number) => Array.from({ length: n }, (_, i) => `p${i}`);
   assert.deepEqual(found((c) => { Object.assign(c.apps[0]!, { paths: many(15), migrations: many(5) }); }), []);
-  assert.deepEqual(found((c) => { Object.assign(c.apps[0]!, { paths: many(15), migrations: many(6) }); }), ['apps[0] has 21 paths and migrations. At most 20 are allowed.']);
-  assert.deepEqual(found((c) => { c.apps = many(11).map((id) => ({ ...c.apps[0]!, id, paths: many(20), migrations: undefined })); }), ['The apps have 220 paths and migrations together. At most 200 are allowed.']);
+  assert.deepEqual(found((c) => { Object.assign(c.apps[0]!, { paths: many(15), migrations: many(6) }); }), ['apps[0] has 21 paths, migrations and configuration folders. At most 20 are allowed.']);
+  assert.deepEqual(found((c) => { c.apps = many(11).map((id) => ({ ...c.apps[0]!, id, paths: many(20), migrations: undefined })); }), ['The apps have 220 paths, migrations and configuration folders together. At most 200 are allowed.']);
 });
 
 test('attack: a link to a hostile board, whose file has other types than it should', () => {

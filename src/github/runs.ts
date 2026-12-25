@@ -1,7 +1,7 @@
 // The runs of the release workflow, as the board shows them: those this tab started, and those of everybody else.
 // What GitHub does not say stays unknown. A run is asked for only while it is active or has just ended.
-import { Refused, type AppId, type BoardConfig, type Gap, type Part, type Run, type RunItem, type Snapshot, type Version } from '../contract.ts';
-import { fullVersion, isPin, samePlace, type Approved } from '../model.ts';
+import { Refused, type AppId, type BoardConfig, type EnvId, type Gap, type Part, type Run, type RunItem, type Snapshot, type Version } from '../contract.ts';
+import { fullVersion, isPin, lastEnv, releaseEnvs, samePlace, type Approved } from '../model.ts';
 import type { GitHub } from './client.ts';
 import { readFacts, type Fact } from './progress.ts';
 
@@ -133,13 +133,23 @@ export function createRuns({ github, person, now }: { github: GitHub; /** Who is
   }
   const active = () => [...known.values()].filter((r) => !isOver(r) && (r.status !== 'completed' || r.jobs !== null));
 
-  /** Finds the run of a start that got no id: the first new one of this person with exactly its list. */
+  /** Where a run releases to: what this tab sent, or the end of its name when the workflow has to be told. null: nobody can tell. */
+  function envOf(run: Known, config: BoardConfig): EnvId | null {
+    const start = starts.find((s) => s.id === run.id);
+    if (start) return start.env;
+    const targets = Object.values(config.targets).filter((t) => samePlace(t, config.targets[run.target]));
+    const named = targets.flatMap((t) => (isPin(t) && t.environments) || []);
+    if (named.length === 0) return targets.length || releaseEnvs(config).length < 2 ? lastEnv(config) : null; // of a workflow that is not in the file any more nobody can tell
+    const env = /: ([\w.-]+)$/.exec(run.title)?.[1];
+    return env !== undefined && named.includes(env) ? env : null;
+  }
+  /** Finds the run of a start that got no id: the first new one of this person with exactly its list and its environment. */
   function recognize(config: BoardConfig, releases: Snapshot['releases']) {
     const text = (items: { app: AppId; to: Version | null }[]) => items.map((i) => `${i.app}@${i.to && (fullVersion(releases[i.app], i.to) ?? i.to)}`).join();
     for (const start of starts) {
       if (start.id !== null) continue;
       const mine = [...known.values()].filter((r) => r.actor === person && !start.before.has(r.id) && !starts.some((s) => s.id === r.id) && samePlace(config.targets[r.target], config.targets[start.target])
-        && isShow(r.title) === start.dryRun && text(listIn(r.title).apps) === text(start.items));
+        && isShow(r.title) === start.dryRun && envOf(r, config) === start.env && text(listIn(r.title).apps) === text(start.items));
       start.id = mine.sort((a, b) => Number(a.id) - Number(b.id))[0]?.id ?? null;
     }
   }
@@ -147,10 +157,10 @@ export function createRuns({ github, person, now }: { github: GitHub; /** Who is
   const isTrial = (run: Known) => starts.find((s) => s.id === run.id)?.dryRun ?? isShow(run.title);
 
   /** Adds what these say about a version while a job ran. `end` is not a number until it ended: what Git got later came from another run. */
-  function prove(proof: Proof, app: AppId, to: Version | null, all: Fact[], end: number) {
+  function prove(proof: Proof, app: AppId, env: EnvId | null, to: Version | null, all: Fact[], end: number) {
     const { since } = proof;
     // Newest first, so the first one is what Git asked for last.
-    const mine = all.filter((f) => f.app === app && !(Date.parse(f.at) > end));
+    const mine = all.filter((f) => f.app === app && f.env === env && !(Date.parse(f.at) > end));
     const found = mine.find((f) => f.to === to);
     if (!found) return;
     const written = found.url !== null && Date.parse(found.at) >= since;
@@ -169,6 +179,7 @@ export function createRuns({ github, person, now }: { github: GitHub; /** Who is
   /** One run as the board shows it, or null when it has only apps of somebody else. */
   function shape(run: Known, config: BoardConfig, { releases, deployments }: Pick<Snapshot, 'releases' | 'deployments'>): Run | null {
     const start = starts.find((s) => s.id === run.id);
+    const env = envOf(run, config);
     const isApp = (id: AppId) => config.apps.some((a) => a.id === id);
     const { whole, apps } = listIn(run.title);
     const jobs = run.jobs ?? [];
@@ -190,7 +201,7 @@ export function createRuns({ github, person, now }: { github: GitHub; /** Who is
       ?? listed.map(({ app, to }) => ({ app, from: null, to: to && (wholeOf(app, to) ?? to.replace(/^sha-(?=[0-9a-f]{40}$)/, '')), mode: null }));
     /** What Argo CD reported for this version: by a deployment since the run began, or by the one Git asks for now. */
     const reported = (app: AppId, to: Version | null) => {
-      const mine = deployments.filter((d) => d.app === app);
+      const mine = deployments.filter((d) => d.app === app && d.env === env);
       const found = mine.find((d) => d.to === to);
       return found && (found === mine[0] || Date.parse(found.at) >= Date.parse(run.at)) ? found.status : null;
     };
@@ -206,7 +217,7 @@ export function createRuns({ github, person, now }: { github: GitHub; /** Who is
       const key = JSON.stringify([run.id, run.attempt, app, to, since]);
       const proof = proofs.get(key) ?? { since, written: false, result: null, part: 1 };
       proofs.set(key, proof);
-      if (began && !dryRun) for (const all of [deployments, facts]) prove(proof, app, to, all, Date.parse(job.completed_at ?? ''));
+      if (began && !dryRun) for (const all of [deployments, facts]) prove(proof, app, env, to, all, Date.parse(job.completed_at ?? ''));
       const { result, written } = proof;
       proof.part = Math.max(proof.part, !began ? (plan?.conclusion === 'success' ? 2 : 1) : result?.is === 'done' ? 4 : result || written ? 3 : 2) as Part;
       return proof;
@@ -239,7 +250,7 @@ export function createRuns({ github, person, now }: { github: GitHub; /** Who is
     const noneRan = jobs.every((j) => !isApp(j.name) || neverRan(j));
     const all = (state: RunItem['state']) => told.length > 0 && told.every((i) => i.state === state);
     return {
-      id: run.id, env: config.environments.at(-1)!.id, target: run.target, startedBy: start ? 'board' : 'elsewhere', at: run.at, inOrder: start?.inOrder ?? false, dryRun,
+      id: run.id, env, target: run.target, startedBy: start ? 'board' : 'elsewhere', at: run.at, inOrder: start?.inOrder ?? false, dryRun,
       status: !ended ? 'running' : refused ? 'refused' : all('done') || (dryRun && plan?.conclusion === 'success' && noneRan && all('not-started')) ? 'done' : told.some((i) => i.state === 'failed') ? 'failed' : 'unknown',
       ...(run.attempt > 1 ? { attempt: run.attempt, since: run.began } : start?.at ? { since: new Date(start.at).toISOString() } : {}),
       ...(run.gone ? { missing: true as const } : {}),
@@ -280,9 +291,9 @@ export function createRuns({ github, person, now }: { github: GitHub; /** Who is
       const askedBefore = askedInAll;
       await Promise.all([...before.values()].map(again));
       if ([...before].some(([id, old]) => { const run = known.get(id)!; return isOver(run) || progress(run) > progress(old); })) return true;
-      const writing = new Set(active().filter((r) => !isTrial(r)).flatMap((r) => (r.jobs ?? []).filter((j) => j.status === 'in_progress').map((j) => j.name)));
-      const apps = config.apps.filter((a) => writing.has(a.id));
-      if (apps.length && askedInAll === askedBefore) facts = await orNull(readFacts(github, config, apps)) ?? facts;
+      const writing = active().filter((r) => !isTrial(r)).flatMap((r) => { const env = envOf(r, config); return env === null ? [] : (r.jobs ?? []).filter((j) => j.status === 'in_progress').map((j) => JSON.stringify([j.name, env])); });
+      const wanted = [...new Set(writing)].flatMap((key) => { const [id, env] = JSON.parse(key); const app = config.apps.find((a) => a.id === id); return app ? [{ app, env }] : []; });
+      if (wanted.length && askedInAll === askedBefore) facts = await orNull(readFacts(github, wanted)) ?? facts;
       return false;
     },
     /** Newest first. */

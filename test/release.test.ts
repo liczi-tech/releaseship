@@ -51,7 +51,7 @@ async function atOnce(w: World, request: ReleaseRequest, code: ProblemCode, more
 // ---- the checks
 test('attack: a start for another environment than the last one is refused, because the workflow would release to production', async (t) => {
   const w = await ready(t);
-  for (const env of ['test', 'stage', '']) await atOnce(w, { ...w.deploy(), env }, 'not-releasable', { text: /^This page cannot release to .* ?yet\. Nothing was started\.$/ });
+  for (const env of ['test', 'stage', '']) await atOnce(w, { ...w.deploy(), env }, 'not-releasable', { text: /^This board does not release to .*\. Nothing was started\.$/ });
   await w.release(w.deploy());
   assert.equal(w.starts(), 1);
   assert.deepEqual(Object.keys(w.github.dispatched[0]!).filter((key) => /env/i.test(key)), [], 'the workflow is told no environment');
