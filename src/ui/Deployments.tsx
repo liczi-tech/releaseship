@@ -4,7 +4,7 @@ import type { App, AppId, Deployment } from '../contract.ts';
 import { wayBack } from '../model.ts';
 import { useBoard } from './context.ts';
 import { Mark, type MarkKind } from './marks.tsx';
-import { ago, AppLink, BackButton, Cell, Progress, Older, ReleaseTo, RunMark, Select, sentence, Ver } from './parts.tsx';
+import { ago, AppLink, BackButton, Cell, Progress, Older, ReadSoFar, ReleaseTo, RunMark, Select, sentence, Ver } from './parts.tsx';
 
 const VERB = { deploy: 'Deployed', rollback: 'Rolled back', redeploy: 'Synced again' };
 
@@ -42,7 +42,7 @@ export function Deployments({ about: asked, setAbout }: { about: AppId; setAbout
   const missing = shown.filter((a) => snapshot.gaps.some((g) => g.app === a.id && g.env === goal.id && g.what === 'history' && g.unread));
   // An older one of another app can still belong in between, so there is no list before all of them are there.
   const loading = shown.some((a) => snapshot.unread?.[a.id] === 'loading');
-  const lines = loading ? [] : snapshot.deployments.flatMap((d) => { const app = d.env === goal.id && shown.find((a) => a.id === d.app); return app ? [<Line key={d.id} d={d} app={app} />] : []; });
+  const went = loading ? [] : snapshot.deployments.filter((d) => d.env === goal.id && shown.some((a) => a.id === d.app));
   const written = (app: AppId) => snapshot.deployments.some((d) => d.app === app && d.env === goal.id && d.status === 'running');
   return (
     <>
@@ -58,9 +58,10 @@ export function Deployments({ about: asked, setAbout }: { about: AppId; setAbout
           return now && now.item.state !== 'waiting' && !written(app.id)
             ? <li key={app.id}><Cell mark={<RunMark item={now.item} />} top={<>{app.name} {now.item.to === null ? null : <Ver app={app.id} v={now.item.to} />}</>} sub={<Progress {...now} />} /></li> : null;
         })}
-        {loading ? <li className="sub">Loading the deployments…</li> : lines.slice(0, rows)}
+        {loading ? <li className="sub">Loading the deployments…</li> : went.slice(0, rows).map((d) => <Line key={d.id} d={d} app={shown.find((a) => a.id === d.app)!} />)}
       </ol>
-      <Older rows={rows} total={lines.length} lines=".log > li" show={() => setRows(rows + FEW)} />
+      <Older rows={rows} total={went.length} lines=".log > li" show={() => setRows(rows + FEW)} />
+      {!loading && went.length <= rows ? <ReadSoFar results={went.map((d) => d.limit)} changes={snapshot.gaps.filter((g) => g.what === 'history' && g.env === goal.id && shown.some((a) => a.id === g.app)).map((g) => g.limit)} /> : null}
       {missing.length ? <p className="advice warn">Older deployments could not be read: {missing.map((a) => a.name).join(', ')}.</p> : null}
     </>
   );

@@ -38,6 +38,13 @@ export const Outside = ({ href, children, ...rest }: { href: string | null | und
 export const SetupGuide = ({ to }: { to: Guide | undefined }) => (to ? <Outside href={guideTo(to)} className="btn quiet guide" aria-label={`Open setup guide: ${HEADINGS[to]}`}>Open setup guide</Outside> : null);
 export const GapText = ({ gap: { text, guide } }: { gap: Gap }) => <li>{guide ? <><span className="grow">{text}</span><SetupGuide to={guide} /></> : text}</li>;
 
+/** At the end of a history: how far back it was read. Each list says how many commits that were, for what is shown. */
+export function ReadSoFar({ results, changes }: { results: (number | undefined)[]; changes: (number | undefined)[] }) {
+  const last = (all: (number | undefined)[]) => [...new Set(all.filter((n) => n !== undefined))].join(' or ');
+  const text = [last(results) && `Results are read for the last ${last(results)} commits. Older deployments are listed without one.`, last(changes) && `The last ${last(changes)} changes of a version file are read. Older ones are not listed.`].filter(Boolean).join(' ');
+  return text ? <p className="sub">{text}</p> : null;
+}
+
 /** Who made this. In the side bar, at the end of a narrow page and under the sign-in, and nowhere else (decision 30). */
 export const Maker = () => <p className="maker"><img src={liczi} alt="" width="18" height="18" /> Made by <Outside href="https://liczi.tech">Liczi Tech</Outside></p>;
 

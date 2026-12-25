@@ -5,7 +5,7 @@ import { appStatus, earlierVersions, gateEnv, goesTo, neededRows, releaseAction,
 import { useBoard, type Environment, type Page } from './context.ts';
 import { NOT_VISIBLE, Reason } from './Dashboard.tsx';
 import { Mark, Waiting } from './marks.tsx';
-import { ago, AfterFailure, BackButton, Cell, CountsFromBefore, GapText, healthOf, ManualSteps, Nothing, Older, Outside, PickButton, plural, Progress, ReleaseHere, RunMark, sentence, SetupGuide, Unready, useShown, Ver, What, WithAction } from './parts.tsx';
+import { ago, AfterFailure, BackButton, Cell, CountsFromBefore, GapText, healthOf, ManualSteps, Nothing, Older, Outside, PickButton, plural, Progress, ReadSoFar, ReleaseHere, RunMark, sentence, SetupGuide, Unready, useShown, Ver, What, WithAction } from './parts.tsx';
 
 const noRecord = (d: Deployment | undefined) => (d?.unread ? 'The result of this version was not read' : 'No result was recorded for this version');
 
@@ -227,7 +227,7 @@ export function AppPage({ app, from, arrived }: { app: App; from: Page; arrived:
   const here = snapshot.apps[app.id]?.[goal.id];
   const running = here && here.health !== 'syncing' && here.health !== 'unknown' ? here.version : null;
   // Gaps about a version or the newest build are told where that version would stand.
-  const gaps = snapshot.gaps.filter((g) => g.app === app.id && g.what !== 'version' && g.what !== 'newest');
+  const gaps = snapshot.gaps.filter((g) => g.app === app.id && g.what !== 'version' && g.what !== 'newest' && !g.limit);
   return (
     <>
       <div className="title">
@@ -254,6 +254,8 @@ export function AppPage({ app, from, arrived }: { app: App; from: Page; arrived:
         </table>
         <Older rows={rows} total={releases.length} lines=".versions tbody th" show={() => setFew(rows + FEW)}><span className="sub">{rows} of {plural(releases.length, 'release')}</span></Older>
       </div> : null}
+      {!loading && releases.length <= rows ? <ReadSoFar changes={snapshot.gaps.filter((g) => g.app === app.id && g.what === 'history').map((g) => g.limit)}
+        results={releases.flatMap((r) => [before && r.limit, snapshot.deployments.find((d) => d.app === app.id && d.env === goal.id && d.to === r.version)?.limit])} /> : null}
       {/* These arrive late, so they stand where they move nothing. */}
       {late ? notices : null}
       {st.kind === 'ready' ? <CountsFromBefore app={app} v={st.to!} className="advice" /> : null}

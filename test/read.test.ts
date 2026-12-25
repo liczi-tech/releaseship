@@ -52,9 +52,31 @@ test('versions: only the last 30 commits of a file are read, and the board says 
   assert.deepEqual([s.deployments.at(-1)!.to, s.deployments.at(-1)!.from], ['0.1.0', null]);
   assert.deepEqual([s.deployments.at(-1)!.by, s.deployments.at(-1)!.url, s.deployments[0]!.by], [null, null, 'ida'], 'the oldest commit that was read may not be the one that released it');
   assert.match(gaps(s, 'history').join(), /last 30 changes/);
+  assert.equal(s.gaps.find((g) => g.what === 'history')!.limit, 30);
   const same = checkoutOnly();
   for (let i = 0; i < 31; i++) same.infra.commit({ files: { [file('prod', 'checkout')]: kustomization({ checkout: '1.0.0', sidecar: `${i}` }) } });
   assert.equal(place(await read(same), 'prod')!.at, null, 'since when is not known');
+});
+
+test('limits: what is behind the last 100 commits is marked, in the lines and in the gap, and a failure is no limit', async () => {
+  const w = checkoutOnly();
+  for (const version of ['1', '2']) for (const env of ['test', 'prod'] as const) w.result(w.set(env, version), env, 'SUCCESS');
+  for (let i = 0; i < 101; i++) w.infra.commit();
+  for (const env of ['test', 'prod'] as const) w.result(w.set(env, '3'), env, 'SUCCESS');
+  const told = async () => {
+    const s = await read(w);
+    return { lines: s.deployments.map((d) => [d.to, d.status, d.limit]), releases: s.releases.checkout!.map((r) => [r.version, r.tested!.test, r.limit]), gaps: s.gaps.filter((g) => g.app === null && g.what === 'result').map((g) => g.limit) };
+  };
+  assert.deepEqual(await told(), {
+    lines: [['3', 'done', undefined], ['2', 'unknown', 100], ['1', 'unknown', 100]],
+    releases: [['3', 'healthy', undefined], ['2', 'unknown', 100], ['1', 'unknown', 100]], gaps: [100],
+  });
+  // Nothing says how production is now, so the board looks further, and GitHub does not answer.
+  w.set('prod', '4');
+  for (let i = 0; i < 101; i++) w.infra.commit();
+  w.github.instead = (what, body) => (what.endsWith('Results') && body.variables.cursor ? new Response('', { status: 502 }) : undefined);
+  const failed = await told();
+  assert.deepEqual([failed.lines.map(([, status, limit]) => [status, limit]), failed.gaps], [Array(4).fill(['unknown', undefined]), [undefined]]);
 });
 
 // ---- rules 3 and 4: the result of a version, and the place

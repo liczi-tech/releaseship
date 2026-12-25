@@ -8,7 +8,7 @@ import { openBoard, readBoard, type Cache } from '../src/github/read.ts';
 import { appStatus, earlierVersions, neededRows, releaseAction } from '../src/model.ts';
 import type { FakeGitHub } from './fake-github.ts';
 import { board, checkoutOnly, file, INFRA, kustomization, service, versions } from './fixtures/harbor-shop.ts';
-import { readBoard as readAsBefore } from './old-read.ts';
+import { asBefore, readBoard as readAsBefore } from './old-read.ts';
 import { world } from './random-shop.ts';
 
 interface World { github: FakeGitHub; config: BoardConfig }
@@ -267,13 +267,13 @@ test('parts: a folder that no commit touches stays "not checked" when a part of 
 
 const HISTORIES = 600;
 test(`parts: opened in any order and piece by piece, it is the board of before, over ${HISTORIES} random histories`, async () => {
-  // The reader of before knew no way to the setup guide.
-  const calm = (s: Snapshot) => ({ ...s, gaps: s.gaps.map(({ guide: _, ...g }) => ({ ...g, text: g.text.replace(/ for ([^:]+):/, (_, names: string) => ` for ${names.split(', ').sort().join(', ')}:`) })).sort((a, b) => (JSON.stringify(a) < JSON.stringify(b) ? -1 : 1)) });
+  const calm = (s: Snapshot) => ({ ...s, gaps: s.gaps.map((g) => ({ ...g, text: g.text.replace(/ for ([^:]+):/, (_, names: string) => ` for ${names.split(', ').sort().join(', ')}:`) })).sort((a, b) => (JSON.stringify(a) < JSON.stringify(b) ? -1 : 1)) });
   let claimed = 0;
   for (let seed = 0; seed < HISTORIES; seed++) {
     const w = world(seed, false);
     const before = calm(can(await readAsBefore({ config: w.config, github: createGitHub({ token: 't', fetch: w.github.fetch }), now: NOW, dryRun: false, cache: new Map() })));
-    const { first, now, reading, rows } = await open(w);
+    const { first: early, now: read, reading, rows } = await open(w);
+    const [first, now] = [asBefore(early), () => asBefore(read())];
     /** What a part says without "loading" is what the whole board says. */
     const agrees = (s: Snapshot, part: string) => {
       for (const app of w.config.apps) {

@@ -95,3 +95,4 @@ Format: [Keep a Changelog](https://keepachangelog.com/).
 - A tour of the board behind the button "App tour". The demo offers it once. It only shows, and never picks or starts anything.
 - A button to ReleaseShip on GitHub, beside the tour and on the sign-in page.
 - When something is not set up, the page leads to the part of the new setup guide about exactly that (`docs/setup.md`), and has "Check again".
+- How far back the board reads is no longer said above it, but at the end of "Deployments" and of the releases of an app, and only when it matters there.
