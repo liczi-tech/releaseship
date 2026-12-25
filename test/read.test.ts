@@ -499,7 +499,7 @@ test('gate: a newer result that cannot be checked does not let an older success 
   assert.deepEqual(gate(w, await read(w), w.two), UNHEALTHY);
   w.github.instead = (what) => (what.endsWith('Files') ? new Response('', { status: 502 }) : undefined);
   const s = await read(w);
-  assert.deepEqual([gate(w, s, w.two), place(s)!.health, place(s)!.confirmedAt], [UNCONFIRMED, 'unknown', undefined]);
+  assert.deepEqual([gate(w, s, w.two), place(s)!.health, place(s)!.confirmedAt], [{ action: null, why: 'unread' }, 'unknown', undefined]);
 });
 
 test('releases: an app without a test environment has only those of production, and a gap', async () => {

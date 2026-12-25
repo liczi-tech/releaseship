@@ -330,10 +330,12 @@ export function checkFresh({ items, block }: ReleaseRequest, seen: Pick<Snapshot
     found.push({ app: app.id, from, to: version, mode: 'deploy' });
   }
   for (const [i, { app }] of all.entries()) {
-    const { action, why = 'unknown' } = verdict(config, app, fresh, found[i]!.to);
+    const before = releaseAction(config, app, seen, found[i]!.to);
+    const now = verdict(config, app, fresh, found[i]!.to);
+    // A result that this read did not get does not undo what the one before it found.
+    const { action, why = 'unknown' } = now.unsure && before.why === 'never-ran' ? before : now;
     if (!action) return no(app, WHY_NOT[why].code, `${app.name} ${versionLabel(fresh, app.id, found[i]!.to)} ${WHY_NOT[why].text}`);
-    const before = releaseAction(config, app, seen, found[i]!.to).action;
-    if (before && before !== action) return no(app, 'moved', `What this would do to ${app.name} changed since you looked. Look at the board again before you release.`);
+    if (before.action && before.action !== action) return no(app, 'moved', `What this would do to ${app.name} changed since you looked. Look at the board again before you release.`);
     if (action === 'deploy' && releasedSince(seen, fresh, app.id, found[i]!.to)) return no(app, 'moved', `${app.name} ${versionLabel(fresh, app.id, found[i]!.to)} was released and taken back since you looked. Look at the board again before you release.`);
     found[i]!.mode = action;
   }

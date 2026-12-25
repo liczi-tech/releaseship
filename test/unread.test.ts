@@ -134,3 +134,11 @@ test('unread: a result that GitHub did not give is not a missing one, on test an
   const onProduction = shop({ apps: { checkout: { test: place(V[2]), prod: place(V[2], lost) } } });
   assert.deepEqual([status(onProduction).kind, status(onProduction).guess], ['unread', 'same'], 'it may have failed');
 });
+
+test('unread: a version that never ran does not become one that nobody knows about, because the read after the click lost its result', () => {
+  const past = (status: 'failed' | 'unknown') => shop({ deployments: [{ id: 'x', app: 'checkout', from: V[2]!, to: V[3]!, by: 'Sam', at: '2026-12-20T10:00:00Z', mode: 'deploy', status, url: null, ...(status === 'unknown' ? { unread: 'failed' as const } : {}) }] });
+  const [seen, fresh] = [past('failed'), past('unknown')];
+  assert.deepEqual([action(seen, V[3]).why, action(fresh, V[3])], ['never-ran', { action: 'rollback', unsure: true }]);
+  assert.equal((checkFresh(request(V[3]), seen, { ...fresh, config: seen.config }) as { code: string }).code, 'never-ran');
+  assert.ok('items' in checkFresh(request(V[3]), fresh, { ...fresh, config: fresh.config }), 'who was told that nobody knows can go on');
+});
