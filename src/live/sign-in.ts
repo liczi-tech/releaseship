@@ -38,7 +38,7 @@ const random = () => base64url(crypto.getRandomValues(new Uint8Array(32)));
 const isViewer = (v: unknown): v is Viewer => isObject(v) && typeof v.id === 'number' && typeof v.login === 'string';
 
 export function createSignIn({ storage, location, history, fetch, now, kept }: Tab) {
-  function stored(key: 'sign-in' | 'session' | 'came-back'): unknown {
+  function stored(key: 'sign-in' | 'session' | 'came-back' | 'ended'): unknown {
     try { return JSON.parse(storage.getItem(key) ?? 'null'); } catch { return null; }
   }
   /** Asks our own function. Whatever goes wrong is an empty answer. */
@@ -53,10 +53,16 @@ export function createSignIn({ storage, location, history, fetch, now, kept }: T
   /** Whether GitHub confirmed it. */
   const endToken = async (token: string) => (await ask('/api/end', { token })).ended === true;
 
+  /** It ended by itself. The page can be on its way out in that moment, so the next one of this tab has to know it too. */
+  function drop() {
+    storage.removeItem('session');
+    try { storage.setItem('ended', 'true'); } catch { /* then without the reason */ }
+  }
+
   function session(): Session | null {
     const found = stored('session');
     if (isObject(found) && typeof found.token === 'string' && typeof found.until === 'number' && isViewer(found.viewer) && found.until > now()) return found as Session;
-    storage.removeItem('session');
+    if (found === null) storage.removeItem('session'); else drop();
     return null;
   }
 
@@ -68,12 +74,16 @@ export function createSignIn({ storage, location, history, fetch, now, kept }: T
     try { storage.setItem('session', ''); } catch { /* nothing can be kept here, so nothing is */ }
     storage.removeItem('session');
     storage.removeItem('sign-in');
+    storage.removeItem('ended');
     return mine ? endToken(mine.token) : true;
   }
 
   return {
     /** Null when nobody is signed in, or not any more. */
     session,
+
+    /** Why nobody is signed in: the last sign-in of this tab ended by itself, and nobody signed out. */
+    ended: () => stored('ended') === true,
 
     /** The name of the App in addresses at GitHub. Null: our function does not say. */
     async slug(): Promise<string | null> {
@@ -145,7 +155,7 @@ export function createSignIn({ storage, location, history, fetch, now, kept }: T
     },
 
     /** GitHub does not accept the token any more. */
-    drop: () => storage.removeItem('session'),
+    drop,
   };
 }
 export type SignIn = ReturnType<typeof createSignIn>;

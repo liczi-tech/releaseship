@@ -1,6 +1,15 @@
 // The table stands still: another environment changes what it says, and moves nothing. The room is shared as the owner asked.
 import { expect, test, type Page } from '@playwright/test';
 
+// On Windows and Linux a scrollbar takes room from the page, and on Linux the letters are wider (each takes whole pixels). A Mac has to find what that breaks.
+test.use({ launchOptions: { ignoreDefaultArgs: ['--hide-scrollbars'] } }); // Playwright hides them, on Linux too
+const LETTERS = process.platform === 'linux' ? '' : 'label.goes { letter-spacing: .43px }';
+test.beforeEach(({ page }) => page.addInitScript((letters) => {
+  const sheet = new CSSStyleSheet();
+  sheet.replaceSync(`::-webkit-scrollbar { width: 15px } ${letters}`);
+  document.adoptedStyleSheets = [sheet];
+}, LETTERS));
+
 const ENVS = ['Test', 'Stage', 'Production'];
 const goal = (page: Page, name: string) => page.getByRole('group', { name: 'Release to' }).getByRole('radio', { name, exact: true });
 const head = (page: Page, name: string) => page.getByRole('columnheader', { name, exact: true });
@@ -52,8 +61,12 @@ for (const width of [360, 700, 960, 1280, 1440, 1920]) {
 test('the environments share the room, and nothing in a cell touches its lines', async ({ page }) => {
   await page.goto('#/?to=stage');
   await expect(goal(page, 'Stage')).toBeChecked();
-  for (const width of [640, 700, 960, 1261, 1280, 1440, 1920]) {
+  for (const width of [...Array.from({ length: 79 }, (_, i) => 360 + 20 * i), 1261]) {
     await page.setViewportSize({ width, height: 900 });
+    expect(await page.evaluate(() => innerWidth - document.documentElement.clientWidth), 'the scrollbar takes room').toBe(15);
+    const sides = await page.locator('thead label.goes').evaluateAll((all) => all.map((el) => { const [own, at] = [el.getBoundingClientRect(), el.closest('th')!.getBoundingClientRect()]; return Math.min(own.left - at.left, at.right - own.right); }));
+    expect(Math.min(...sides), `"Release here" inside its column at ${width} px`).toBeGreaterThanOrEqual(3.9);
+    if (width < 640) continue; // there are no columns
     const [, , ...found] = (await page.locator('.matrix thead tr > *').evaluateAll((all) => all.map((th) => th.getBoundingClientRect().width)));
     const waits = found.pop()!;
     expect(Math.max(...found) - Math.min(...found), `equally wide at ${width} px`).toBeLessThan(0.1);
@@ -72,6 +85,21 @@ test('the environments share the room, and nothing in a cell touches its lines',
   }
 });
 
+test('"No test environment" and the name of its app above it are whole', async ({ page }) => {
+  await page.goto('#/');
+  const sub = page.locator('.app > .sub', { hasText: 'No test environment' });
+  for (const width of [640, 700, 960, 1280, 1920]) {
+    await page.setViewportSize({ width, height: 900 });
+    expect(await sub.evaluate((el) => {
+      const [words, cell] = [document.createRange(), el.closest('th')!.getBoundingClientRect()];
+      words.selectNodeContents(el);
+      const { right, bottom } = words.getBoundingClientRect();
+      const cut = [...el.parentElement!.children].filter((x) => getComputedStyle(x).overflow !== 'visible' && (x.scrollHeight > x.clientHeight + 1 || x.scrollWidth > x.clientWidth)).map((x) => x.textContent);
+      return { cut, inside: right < cell.right - 4 && bottom < cell.bottom };
+    }), `at ${width} px`).toEqual({ cut: [], inside: true });
+  }
+});
+
 test('what is cut in a closed row is whole when it is open, and for a screen reader', async ({ page }) => {
   await page.setViewportSize({ width: 700, height: 900 });
   await page.goto('#/?to=stage');
@@ -86,7 +114,7 @@ test('what is cut in a closed row is whole when it is open, and for a screen rea
   await expect(page.locator('.more')).toHaveCount(0);
 });
 
-/** For each button: how far the middle of the words is from its middle, where button and words are, and the room on both sides of the check mark as it is drawn. */
+/** For each button: how far the middle of the words is from its middle, where button and words are, and the room on both sides of the check mark as it is drawn, up to the edge of the blue: the head of the column, or the button on a card. */
 const buttons = (page: Page) => page.locator('label.goes').evaluateAll((all) => all.map((button) => {
   const [box, range, sign] = [button.getBoundingClientRect(), document.createRange(), button.querySelector('path')!];
   range.selectNodeContents([...button.childNodes].find((n) => n.nodeType === Node.TEXT_NODE)!);
@@ -97,7 +125,7 @@ const buttons = (page: Page) => page.locator('label.goes').evaluateAll((all) => 
     off: Math.abs(words.left + words.width / 2 - box.left - box.width / 2),
     place: [box.x, box.y + scrollY, box.width, box.height, words.x, words.width].map(round).join(' '),
     shown: getComputedStyle(sign).visibility === 'visible',
-    room: [mark.left - half - box.left - button.clientLeft, words.left - mark.right - half].map(round),
+    room: [mark.left - half - (button.closest('th') ?? button).getBoundingClientRect().left, words.left - mark.right - half].map(round),
   };
 }));
 for (const width of [360, 640, 700, 960, 1280, 1920]) for (const hash of ['#/', '#/apps/checkout']) {
@@ -111,7 +139,7 @@ for (const width of [360, 640, 700, 960, 1280, 1920]) for (const hash of ['#/', 
       expect(found.map((b) => b.shown)).toEqual(ENVS.map((_, n) => n === i));
       for (const { off, room } of found) {
         expect(off, `${env} is chosen`).toBeLessThanOrEqual(1);
-        expect(Math.min(...room), `the room beside the check mark: ${room}`).toBeGreaterThanOrEqual(1);
+        expect(Math.min(...room), `the room beside the check mark: ${room}`).toBeGreaterThanOrEqual(width === 640 ? 1 : 2.5); // 4 with the letters of a Mac
       }
       places ??= found.map((b) => b.place);
       expect(found.map((b) => b.place), `${env} is chosen`).toEqual(places);

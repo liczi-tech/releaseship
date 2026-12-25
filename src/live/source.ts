@@ -56,7 +56,7 @@ export function createLiveSource({ login, trouble, board, kept, fetch, now }: Op
   const out = (text: string): Problem => ({ code: 'signed-out', text });
   let viewer = login.session()?.viewer ?? null;
   let snapshot: Snapshot | null = null;
-  let problem: Problem | null = !viewer ? out(trouble ? TROUBLE[trouble] : 'See what runs on test and production, and what is still waiting to go out.') : board && 'code' in board ? board : null;
+  let problem: Problem | null = !viewer ? trouble ? out(TROUBLE[trouble]) : login.ended() ? signedOut().problem : out('See what runs on test and production, and what is still waiting to go out.') : board && 'code' in board ? board : null;
   /** What belongs to this sign-in. An answer that arrives when it is another one, or none, is thrown away. */
   let mine: Mine | null = null;
   const mineKept = viewer && kept.of(viewer.id);
