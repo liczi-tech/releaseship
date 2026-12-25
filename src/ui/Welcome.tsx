@@ -19,7 +19,8 @@ export function Welcome({ text, where, signIn }: { text: string; where: ReactNod
       <h1 id="page-title" ref={title} tabIndex={-1}>ReleaseShip</h1>
       {where}
       <p>{text}</p>
-      <SignInButton signIn={signIn} />
+      {/* The demo is a page of its own, so it works whatever is wrong with the sign-in. */}
+      <div className="ways"><SignInButton signIn={signIn} /><p className="or">or</p><a className="btn line" href="/demo">Open demo</a></div>
       <Maker />
     </main>
   );

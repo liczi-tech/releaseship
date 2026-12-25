@@ -85,6 +85,7 @@ nav a[aria-current] { background: light-dark(#dbe7f8, #17395a); font-weight: 600
 .side-foot { display: grid; gap: 12px; margin-top: auto; }
 .demo { padding: 0 10px; font-size: 13px; color: var(--quiet); }
 .demo label { display: flex; align-items: center; gap: 8px; min-height: 40px; color: var(--text); line-height: 1.3; }
+.demo a { display: inline-flex; align-items: center; min-height: 32px; color: var(--link); font-weight: 500; }
 input[type="checkbox"] { width: 18px; height: 18px; flex: none; accent-color: light-dark(#1f4fd6, #8ab4ff); cursor: inherit; }
 .themes { display: grid; grid-template-columns: repeat(3, 1fr); padding: 3px; border-radius: 9px; background: var(--hover); }
 .themes button { min-height: 30px; padding: 0 8px; border: 0; border-radius: 7px; background: none; font-size: 13px; font-weight: 500; }
@@ -107,6 +108,10 @@ footer { display: none; } /* only on a narrow page */
 .welcome { grid-column: 1 / -1; display: grid; grid-template-columns: minmax(0, 420px); align-content: center; justify-content: center; justify-items: start; gap: 16px; max-width: none; min-height: 100vh; }
 .welcome .logo { height: 30px; }
 .welcome .btn { min-height: 44px; padding: 0 20px; }
+.ways { display: grid; gap: 12px; text-align: center; }
+.ways a.btn { justify-content: center; }
+.or { display: flex; align-items: center; gap: 12px; font-size: 13px; color: var(--quiet); }
+.or::before, .or::after { content: ""; flex: 1; border-top: 1px solid var(--edge); }
 .welcome .maker { margin-top: 20px; padding: 0; }
 /* The logo while there is nothing to show. It comes after 200 ms, so a fast answer does not flash. */
 .waiting { display: grid; justify-items: center; align-content: center; gap: 16px; min-height: 50vh; padding: 16px; color: var(--quiet); text-align: center; animation: appear .15s .2s backwards; }
@@ -490,6 +495,7 @@ dialog h2 { font-size: 21px; }
   .side { gap: 6px 8px; padding-inline: 12px; }
   nav a { padding: 0 8px; font-size: 14px; }
   .demo p { display: none; }
+  .demo a { min-height: 44px; }
   .themes button, .release-to label { min-height: 40px; }
   main { padding-inline: 12px; }
   .tools, .title > .btn, .title > .select { width: 100%; }

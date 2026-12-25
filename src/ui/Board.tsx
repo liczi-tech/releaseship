@@ -114,13 +114,13 @@ const NOTHING: Map<AppId, Version> = new Map();
 const TRIAL_OVER: Problem = { code: 'moved', text: 'The trial is over: what you approve from now on is deployed. The list was emptied, so choose again.' };
 
 /** A board of its own for each person: the list, the search and what was said belong to who is signed in. */
-export function Board({ source }: { source: Source }) {
+export function Board({ source, home }: { source: Source; /** From the demo: the page with the sign-in. */ home?: string | undefined }) {
   useOnePress();
   const viewer = useSyncExternalStore(source.subscribe, () => source.getViewer?.() ?? null);
-  return <BoardOf key={viewer?.id} source={source} viewer={viewer} />;
+  return <BoardOf key={viewer?.id} source={source} viewer={viewer} home={home} />;
 }
 
-function BoardOf({ source, viewer }: { source: Source; viewer: Viewer | null }) {
+function BoardOf({ source, viewer, home }: { source: Source; viewer: Viewer | null; home: string | undefined }) {
   const snapshot = useSyncExternalStore(source.subscribe, source.getSnapshot);
   const problem = useSyncExternalStore(source.subscribe, source.getProblem);
   const boards = useSyncExternalStore(source.subscribe, () => source.getBoards?.() ?? null);
@@ -308,7 +308,7 @@ function BoardOf({ source, viewer }: { source: Source; viewer: Viewer | null }) 
   const main = (inside: React.ReactNode) => (
     <>
       <a className="skip" href="#main" onClick={(e) => { e.preventDefault(); document.getElementById('main')!.focus(); }}>Skip to the content</a>
-      <SideBar snapshot={snapshot} goal={chosen?.id ?? null} link={link} app={app?.id ?? null} page={page} failing={failing} setFailing={source.failNext && ((on) => { setFailing(on); source.failNext!(on); })} viewer={over ? null : viewer} signOut={source.signOut && (() => void source.signOut!())} />
+      <SideBar snapshot={snapshot} goal={chosen?.id ?? null} link={link} app={app?.id ?? null} page={page} failing={failing} setFailing={source.failNext && ((on) => { setFailing(on); source.failNext!(on); })} viewer={over ? null : viewer} home={home} signOut={source.signOut && (() => void source.signOut!())} />
       <main id="main" tabIndex={-1}>{inside}</main>
       <div id="toast" className={toast.on ? 'on' : ''} aria-hidden="true">{toast.text ? <><Mark kind={toast.bad ? 'bad' : 'ok'} />{toast.text}</> : null}</div>
       <footer><Maker /></footer>

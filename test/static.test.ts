@@ -15,6 +15,7 @@ async function served(t: TestContext) {
   await mkdir(join(top, 'site-secret'));
   await writeFile(join(top, 'site', '_headers'), "/*\n  Content-Security-Policy: default-src 'none'; img-src https://x.example\n  X-Content-Type-Options: nosniff\n");
   await writeFile(join(top, 'site', 'index.html'), 'home');
+  await writeFile(join(top, 'site', 'demo.html'), 'the demo');
   await writeFile(join(top, 'site', 'app.js'), 'code');
   await writeFile(join(top, 'site-secret', 'key'), 'secret');
   const server = createServer(await serveFolder(join(top, 'site'))).listen(0, '127.0.0.1');
@@ -33,7 +34,9 @@ test('the static server sends every file with the headers of _headers', async (t
   const get = await served(t);
   const home = await get('/');
   assert.deepEqual([home.status, home.body, home.headers['content-type']], [200, 'home', 'text/html; charset=utf-8']);
-  for (const path of ['/', '/app.js', '/missing']) {
+  const demo = await get('/demo'); // the address that Cloudflare Pages gives to demo.html
+  assert.deepEqual([demo.status, demo.body, demo.headers['content-type']], [200, 'the demo', 'text/html; charset=utf-8']);
+  for (const path of ['/', '/demo', '/app.js', '/missing']) {
     const { headers } = await get(path);
     assert.equal(headers['content-security-policy'], "default-src 'none'; img-src https://x.example", path);
     assert.equal(headers['x-content-type-options'], 'nosniff', path);

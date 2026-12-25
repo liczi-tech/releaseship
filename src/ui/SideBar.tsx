@@ -32,9 +32,9 @@ function dot(snapshot: Snapshot, app: Snapshot['config']['apps'][number], env: E
   }
 }
 
-interface Props { snapshot: Snapshot | null; /** Of which environment the dots tell. Null while there is no board. */ goal: EnvId | null; link: (path: string) => string; app: AppId | null; page: Page; failing: boolean; setFailing?: ((on: boolean) => void) | undefined; /** Null: nobody is signed in, or there is no sign-in. */ viewer: Viewer | null; signOut?: (() => void) | undefined }
+interface Props { snapshot: Snapshot | null; /** Of which environment the dots tell. Null while there is no board. */ goal: EnvId | null; link: (path: string) => string; app: AppId | null; page: Page; failing: boolean; setFailing?: ((on: boolean) => void) | undefined; /** Null: nobody is signed in, or there is no sign-in. */ viewer: Viewer | null; signOut?: (() => void) | undefined; /** From the demo: the page with the sign-in. */ home?: string | undefined }
 
-export function SideBar({ snapshot, goal, link: address, app, page, failing, setFailing, viewer, signOut }: Props) {
+export function SideBar({ snapshot, goal, link: address, app, page, failing, setFailing, viewer, signOut, home }: Props) {
   const apps = snapshot?.config.apps ?? [];
   const link = (path: string, key: string, name: string, here: boolean) => <a href={address(path)} data-key={key} aria-current={here ? 'page' : undefined}>{name}</a>;
   return (
@@ -52,7 +52,8 @@ export function SideBar({ snapshot, goal, link: address, app, page, failing, set
       <div className="side-foot">
         {snapshot?.kind === 'demo' ? (
           <div className="demo"><p><strong>Demo.</strong> Invented shop, nothing is deployed.</p>
-            {setFailing ? <label><input type="checkbox" checked={failing} onChange={(e) => setFailing(e.target.checked)} /> Make the next deployment fail</label> : null}</div>
+            {setFailing ? <label><input type="checkbox" checked={failing} onChange={(e) => setFailing(e.target.checked)} /> Make the next deployment fail</label> : null}
+            {home ? <a href={home}>Back to the sign-in</a> : null}</div>
         ) : null}
         {viewer ? <p className="who"><span title={viewer.name ?? undefined}>Signed in as <strong>{viewer.login}</strong></span><button className="link" onClick={signOut}>Sign out</button></p> : null}
         <Themes />
