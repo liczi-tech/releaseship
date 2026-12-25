@@ -1,0 +1,87 @@
+// The table stands still: another environment changes what it says, and moves nothing. The room is shared as the owner asked.
+import { expect, test, type Page } from '@playwright/test';
+
+const ENVS = ['Test', 'Stage', 'Production'];
+const goal = (page: Page, name: string) => page.getByRole('group', { name: 'Release to' }).getByRole('radio', { name, exact: true });
+const head = (page: Page, name: string) => page.getByRole('columnheader', { name, exact: true });
+/** A person clicks somewhere on the head, and the pointer stays there. */
+const choose = async (page: Page, name: string) => { await head(page, name).click({ position: { x: 20, y: 14 } }); await expect(goal(page, name)).toBeChecked(); };
+/** Where everything is and how large: the table, each head, each row, and what a person clicks in a head. */
+const places = (page: Page) => page.locator('.matrix').evaluate((table) => {
+  const of = (el: Element) => { const { x, y, width, height } = el.getBoundingClientRect(); return [x, y + scrollY, width, height].map((n) => Math.round(n * 100) / 100).join(' '); };
+  const found: Record<string, string> = { table: of(table) };
+  for (const [i, th] of table.querySelectorAll('thead th').entries()) { found[`head ${i}`] = of(th); for (const el of th.querySelectorAll('label.goes')) found[`choice ${i}`] = of(el); }
+  for (const tr of table.querySelectorAll('tbody tr')) found[tr.querySelector('.app-link')!.textContent!] = of(tr);
+  return found;
+});
+
+for (const width of [360, 700, 960, 1280, 1440, 1920]) {
+  test(`nothing moves at ${width} px when another environment is chosen`, async ({ page }) => {
+    await page.setViewportSize({ width, height: 900 });
+    await page.goto('#/');
+    await expect(goal(page, 'Production')).toBeChecked();
+    const still = async (when: string) => {
+      await choose(page, 'Production');
+      const before = await places(page);
+      expect(Object.keys(before).length).toBeGreaterThan(15);
+      for (const env of ENVS) {
+        await head(page, env).hover({ position: { x: 20, y: 14 } });
+        expect(await places(page), `${when}, the pointer on ${env}`).toEqual(before);
+        await choose(page, env);
+        expect(await places(page), `${when}, ${env} is chosen`).toEqual(before);
+      }
+      return before;
+    };
+    const rest = await still('at rest');
+    if (width > 360) expect(new Set(Object.entries(rest).filter(([name]) => !/^(table|head|choice)/.test(name)).map(([, at]) => at.split(' ')[3])).size, 'every closed row is equally high').toBe(1);
+
+    await choose(page, 'Stage');
+    await page.getByRole('checkbox', { name: /^Add Checkout / }).check();
+    expect(await still('with an app picked')).toEqual(rest);
+
+    await choose(page, 'Stage');
+    const review = page.getByRole('button', { name: 'Review' });
+    if (await review.isVisible()) await review.click();
+    await page.getByRole('button', { name: /^Approve and deploy/ }).click();
+    await expect(page.locator('.matrix .progress')).toBeVisible();
+    if (await page.locator('.list.open').count()) await page.getByRole('button', { name: 'Close' }).click();
+    expect(await still('while an app deploys')).toEqual(rest);
+  });
+}
+
+test('the environments share the room, and nothing in a cell touches its lines', async ({ page }) => {
+  await page.goto('#/?to=stage');
+  await expect(goal(page, 'Stage')).toBeChecked();
+  for (const width of [640, 700, 960, 1261, 1280, 1440, 1920]) {
+    await page.setViewportSize({ width, height: 900 });
+    const [, , ...found] = (await page.locator('.matrix thead tr > *').evaluateAll((all) => all.map((th) => th.getBoundingClientRect().width)));
+    const waits = found.pop()!;
+    expect(Math.max(...found) - Math.min(...found), `equally wide at ${width} px`).toBeLessThan(0.1);
+    expect(waits, `what waits at ${width} px`).toBeLessThanOrEqual(Math.min(280, 2 * found[0]!) + 1);
+    const tight = await page.locator('.matrix thead th:is(.free, .goal), .matrix td[data-label]').evaluateAll((cells) => cells.flatMap((cell) => {
+      const at = cell.getBoundingClientRect();
+      return [...cell.querySelectorAll('.top, .sub, .mark, .progress, label.goes')].flatMap((el) => {
+        const range = document.createRange();
+        range.selectNodeContents(el);
+        const own = el.matches('.top, .sub') ? range.getBoundingClientRect() : el.getBoundingClientRect();
+        return own.left - at.left < 4 || at.right - own.right < 4 ? [`${el.textContent || el.className}: ${own.left - at.left} and ${at.right - own.right}`] : [];
+      });
+    }));
+    expect(tight, `at ${width} px`).toEqual([]);
+    for (const text of await page.locator('label.goes').evaluateAll((all) => all.map((el) => { const range = document.createRange(); range.selectNodeContents(el); return `${el.textContent}: ${new Set([...range.getClientRects()].filter((r) => r.width > 20).map((r) => Math.round(r.top))).size}`; }))) expect(text, `at ${width} px`).toBe('Release here: 1');
+  }
+});
+
+test('what is cut in a closed row is whole when it is open, and for a screen reader', async ({ page }) => {
+  await page.setViewportSize({ width: 700, height: 900 });
+  await page.goto('#/?to=stage');
+  const row = page.getByRole('row').filter({ has: page.getByRole('link', { name: 'Website', exact: true }) });
+  const more = row.getByRole('button', { name: /Deployed to Stage by the pipeline/ });
+  await expect(more).toHaveAttribute('aria-expanded', 'false');
+  await more.click();
+  const whole = page.locator('.more').getByText('Deployed to Stage by the pipeline');
+  await expect(whole).toBeVisible();
+  expect(await whole.evaluate((el) => el.scrollWidth <= el.clientWidth && el.scrollHeight <= el.clientHeight + 1)).toBe(true);
+  await more.click();
+  await expect(page.locator('.more')).toHaveCount(0);
+});

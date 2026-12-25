@@ -42,14 +42,14 @@ export function Reason({ app, st }: { app: App; st: Status }) {
 }
 
 function EnvCell({ app, env, st }: { app: App; env: Environment; st: Status }) {
-  const { snapshot, goal, at, gap } = useBoard();
+  const { snapshot, goal, at } = useBoard();
   if (!(env.id in app.versions)) return <Nothing>Not used</Nothing>;
   const here = snapshot.apps[app.id]?.[env.id];
   const now = at(env.id).current(app); // whichever is chosen
   if (now && now.item.state !== 'waiting') return <RunCell {...now} />;
   const { kind, name, tone } = healthOf(here);
-  // The last column has more room, and names the gap when it is what stands in the way.
-  if (!here) return <Cell tone="words" mark={<Mark kind={kind} name={name} />} top={(st.kind !== 'unknown' && gap(app, env.id)) || name} />;
+  // The page of the app says why, and so does the last column when it is what stands in the way.
+  if (!here) return <Cell tone="words" mark={<Mark kind={kind} name={name} />} top={name} />;
   const version = here.version === null ? 'Not known' : <Ver app={app.id} v={here.version} />;
   if (now) return <Cell tone="going" mark={<Mark kind="none" name="Waiting" />} top={version} sub={<Progress {...now} barOnly />} />;
   const mark = <Mark kind={kind} tone={kind === 'ok' && env.id === goal.id && st.waiting ? 'before' : kind} name={name} />;
@@ -67,47 +67,55 @@ const Tick = ({ label, text, on, some = false, change, off = false, at }: { /** 
 interface Row { app: App; st: Status }
 const anyLoading = ({ apps }: Snapshot, app: App) => Object.values(apps[app.id] ?? {}).some((p) => p.unread === 'loading');
 
-/** What stands in the last column. What is still loading takes the place that it will need. */
-function Waiting({ app, st, waiting, shown, toggle, wrong }: Row & { waiting: Release[]; shown: boolean; toggle: () => void; /** Something was still loading, so the row had two lines. */ wrong: boolean }) {
+/** Why an app cannot simply be ticked, or what can be said about that by now. Null when there is nothing to explain. */
+function useWhy({ app, st }: Row, waits: boolean): Status | null {
   const { config, snapshot, goal } = useBoard();
-  const words = (top: React.ReactNode, sub: React.ReactNode, why: boolean) => <span className="grow"><span className="top">{top}</span><span className={`sub ${why ? `why ${toneOf(st.guess ? { kind: st.guess } : st)}` : ''}`}>{sub}</span></span>;
-  if (waiting.length > 0) {
-    const reason = st.unread === 'loading' && st.kind === 'unread' ? 'Loading the changes…' : st.kind === 'unread' ? 'Could not be read' : st.kind === 'ready' ? headline(waiting)!.title : <Reason app={app} st={st} />;
-    return <button className="news" data-key={`news-${app.id}`} aria-expanded={shown} aria-controls={`news-${app.id}`} onClick={toggle}>
-      <span className="grow waits"><strong aria-hidden="true">{waiting.length}</strong><span className="sr">{plural(waiting.length, 'release')}: </span><span className={`sub ${st.kind === 'ready' ? 'title-of' : st.kind === 'unread' ? '' : `why ${toneOf(st)}`}`}>{reason}</span></span><Chevron /></button>;
-  }
-  // The names of the groups say this too, but there are none when the apps are sorted by name.
-  if (st.kind === 'same' || st.kind === 'not-shipped') return <span className="sub none"><span aria-hidden="true">–</span><span className="sr">{st.kind === 'same' ? `Nothing waits for ${goal.name}` : `Not shipped to ${goal.name}`}</span></span>;
-  if (st.guess === 'newest-unknown') return <span className="sub"><Reason app={app} st={{ kind: st.guess }} /></span>;
-  if (st.kind !== 'unread') return wrong && st.kind !== 'newest-unknown' ? <div className="news">{words('Not ready', <Reason app={app} st={st} />, true)}</div> : <span className={`sub ${toneOf(st)}`}><Reason app={app} st={st} /></span>;
+  if (st.kind !== 'unread') return ['ready', 'same', 'not-shipped'].includes(st.kind) ? null : st;
+  if (st.guess === 'newest-unknown') return { kind: st.guess };
   // The versions of now tell already why it could not go out.
   const there = snapshot.apps[app.id]?.[gateEnv(config, app, goal.id) ?? goal.id];
   const to = there?.wanted ?? there?.version;
-  const known = st.guess && !['ready', 'same', 'unknown'].includes(st.guess) && to;
-  return <div className="news">{words(st.unread === 'loading' ? 'Loading…' : 'Not known', known ? <Reason app={app} st={{ kind: st.guess!, to }} /> : st.unread === 'loading' ? `What waits for ${goal.name}` : 'Could not be read', Boolean(known))}<span className="later"><Chevron /></span></div>;
+  return !waits && to && st.guess && !['ready', 'same', 'not-shipped', 'unknown'].includes(st.guess) ? { kind: st.guess, to } : null;
 }
 
-function AppRow({ app, st, open, toggle, roomy, wrong }: Row & { open: boolean; toggle: () => void; roomy: boolean; wrong: boolean }) {
+/** What stands in the last column: two lines, whatever waits. What is cut there is whole when the row is open. */
+function Waiting({ app, st, waiting, why, shown, toggle }: Row & { waiting: Release[]; why: Status | null; shown: boolean; toggle: () => void }) {
+  const { goal } = useBoard();
+  // The names of the groups say this too, but there are none when the apps are sorted by name.
+  if (st.kind === 'same' || st.kind === 'not-shipped') return <span className="sub none"><span aria-hidden="true">–</span><span className="sr">{st.kind === 'same' ? `Nothing waits for ${goal.name}` : `Not shipped to ${goal.name}`}</span></span>;
+  const [loading, unread] = [st.unread === 'loading', st.kind === 'unread'];
+  const top = waiting.length ? plural(waiting.length, 'release') : unread && why?.kind !== 'newest-unknown' ? loading ? 'Loading…' : 'Not known' : null;
+  const words = (
+    <span className="grow">{top ? <span className="top">{top} </span> : null}
+      <span className={`sub ${top ? '' : 'both-lines'} ${why ? `why ${toneOf(why)}` : ''}`}>{why ? <Reason app={app} st={why} />
+        : !unread ? headline(waiting)?.title : !loading ? 'Could not be read' : waiting.length ? 'Loading the changes…' : `What waits for ${goal.name}`}</span></span>
+  );
+  return waiting.length || why ? <button className="news" data-key={`news-${app.id}`} aria-expanded={shown} aria-controls={`news-${app.id}`} onClick={toggle}>{words}<Chevron /></button> : <div className="news">{words}</div>;
+}
+
+function AppRow({ app, st, open, toggle }: Row & { open: boolean; toggle: () => void }) {
   const { config, snapshot, goal, goals, list, busy, choose, label, unplaced } = useBoard();
   const ready = st.kind === 'ready';
   const picked = list.has(app.id) ? 'picked' : '';
   const waiting: Release[] = st.waiting ? releasesBetween(snapshot.releases[app.id] ?? [], snapshot.apps[app.id]![goal.id]!.version, st.to!) ?? [] : [];
-  const shown = open && waiting.length > 0;
+  const why = useWhy({ app, st }, waiting.length > 0);
+  const shown = open && (waiting.length > 0 || why !== null);
   return (
     <>
-      <tr className={roomy ? `roomy ${picked}` : picked}>
+      <tr className={picked}>
         <td className="pick">{ready && !busy(app) ? <Tick at={`tick-${app.id}`} label={`Add ${app.name} ${label(app.id, st.to!)} to the list`} on={picked !== ''} change={(on) => choose(app, on ? st.to! : null)} />
           : st.guess === 'ready' && st.unread === 'loading' && !busy(app) ? <Tick label={`${app.name} is still loading`} on={false} change={() => {}} off /> : null}</td>
-        <th scope="row"><AppLink app={app} at={`app-${app.id}`} />{st.direct || (st.guess ?? st.kind) === 'newest-unknown' ? <span className="sub">No test environment</span> : null}{unplaced(app) ? <span className="sub">In a run, environment not known</span> : null}</th>
+        <th scope="row"><div className="app"><AppLink app={app} at={`app-${app.id}`} />{unplaced(app) ? <span className="sub long">In a run, environment not known</span> : st.direct || (st.guess ?? st.kind) === 'newest-unknown' ? <span className="sub">No test environment</span> : null}</div></th>
         {config.environments.map((env) => <td key={env.id} data-label={env.name} className={goals.length > 1 && env.id === goal.id ? 'goal' : undefined}><EnvCell app={app} env={env} st={st} /></td>)}
-        <td className="what"><Waiting app={app} st={st} waiting={waiting} shown={shown} toggle={toggle} wrong={wrong} /></td>
+        <td className="what"><Waiting app={app} st={st} waiting={waiting} why={why} shown={shown} toggle={toggle} /></td>
       </tr>
       {shown ? (
         <tr className={`more ${picked}`} id={`news-${app.id}`}><td className="pick" />
           <td colSpan={config.environments.length + 2}>
-            <ul className="releases">{waiting.map((r) => (
+            {why ? <p className={`sub why ${toneOf(why)}`}><Reason app={app} st={why} /></p> : null}
+            {waiting.length ? <ul className="releases">{waiting.map((r) => (
               <li key={r.version}><strong><Ver app={app.id} v={r.version} /></strong><span><What r={r} /></span><span className="sub">{[r.by, ago(r.at)].filter(Boolean).join(', ')}</span></li>))}
-            </ul>
+            </ul> : null}
             {st.kind === 'by-hand' && byTag(app, config.targets) ? <ManualSteps items={[{ app, to: st.to! }]} /> : null}
           </td>
         </tr>
@@ -152,19 +160,15 @@ export function Dashboard({ find, setFind, order, setOrder, open, toggle }: { fi
   const places = useRef({ readAt: '', goal: '', of: new Map<AppId, string>() });
   if (places.current.readAt !== snapshot.readAt || places.current.goal !== goal.id) places.current = { readAt: snapshot.readAt, goal: goal.id, of: new Map() };
   const { of } = places.current;
-  /** Apps whose result came late. They keep the room for it as long as this page is open. */
-  const { current: roomy } = useRef(new Set<AppId>());
-  for (const { app, st } of all) {
-    if (!of.has(app.id) && (st.unread || anyLoading(snapshot, app))) of.set(app.id, placeOf({ app, st }));
-    if (anyLoading(snapshot, app)) roomy.add(app.id);
-  }
+  for (const { app, st } of all) if (!of.has(app.id) && (st.unread || anyLoading(snapshot, app))) of.set(app.id, placeOf({ app, st }));
   const loading = all.some(({ app, st }) => st.unread === 'loading' || anyLoading(snapshot, app));
   /** Whether every app is known, and stands where it belongs. Only then a number is right. */
   const sorted = !loading && all.every(({ app, st }) => st.kind !== 'unread' && (of.get(app.id) ?? groupOf(st)) === groupOf(st));
   /** Ticks what is ready in these rows. */
   const tickAll = (rows: Row[]) => {
     const free = rows.filter(({ app, st }) => st.kind === 'ready' && !busy(app));
-    if (free.length === 0 || loading) return null;
+    // Its line on a narrow page stays when another environment is chosen.
+    if (free.length === 0 || loading) return goals.length > 1 && order === 'name' ? <Tick label="Nothing is ready to add" text="Nothing is ready" on={false} change={() => {}} off /> : null;
     const on = free.filter(({ app }) => list.has(app.id)).length;
     return <Tick label="Add everything that is ready to the list" text="Everything that is ready" on={on === free.length} some={on > 0} change={(yes) => setList((before) => {
       const next = new Map(before);
@@ -172,8 +176,7 @@ export function Dashboard({ find, setFind, order, setOrder, open, toggle }: { fi
       return next;
     })} />;
   };
-  const draw = (rows: Row[]) => rows.map((row) => <AppRow key={row.app.id} {...row} open={open.has(row.app.id)} toggle={() => toggle(row.app.id)}
-    roomy={roomy.has(row.app.id)} wrong={of.has(row.app.id) || roomy.has(row.app.id)} />);
+  const draw = (rows: Row[]) => rows.map((row) => <AppRow key={row.app.id} {...row} open={open.has(row.app.id)} toggle={() => toggle(row.app.id)} />);
   return (
     <>
       <div className="title"><h1 id="page-title" tabIndex={-1}>{config.title}</h1>
@@ -182,7 +185,8 @@ export function Dashboard({ find, setFind, order, setOrder, open, toggle }: { fi
       </div>
       <div className="card" {...(goals.length > 1 ? { role: 'group', 'aria-label': 'Release to' } : {})}>{shown.length === 0 ? <p className="pad sub">No app matches.</p> : (
         <table className={`matrix${config.environments.length > 2 ? ' many' : ''}${goals.length > 1 ? ' choice' : ''}`}>
-          <thead className={roomy.size ? 'roomy' : undefined}><tr><td className="pick">{order === 'name' ? tickAll(shown) : null}</td><th scope="col"><span className="top">App</span></th>{config.environments.map((env) => <EnvHead key={env.id} env={env} />)}<th scope="col"><span className="top">Waiting for {goal.name}</span></th></tr></thead>
+          <colgroup><col className="col-pick" /><col className="col-app" />{config.environments.map((env) => <col key={env.id} />)}<col className="col-waits" /></colgroup>
+          <thead><tr><td className="pick">{order === 'name' ? tickAll(shown) : null}</td><th scope="col"><span className="top">App</span></th>{config.environments.map((env) => <EnvHead key={env.id} env={env} />)}<th scope="col"><span className="top">Waiting for {goal.name}</span></th></tr></thead>
           {order === 'name' ? <tbody>{draw(shown)}</tbody> : groups.map(({ id, name }) => {
             const mine = shown.filter(({ app, st }) => (of.get(app.id) ?? groupOf(st)) === id);
             if (mine.length === 0) return null;

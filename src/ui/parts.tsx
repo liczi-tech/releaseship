@@ -51,10 +51,10 @@ const Goal = ({ env }: { env: Environment }) => {
   const { goal, pickGoal } = useBoard();
   return <input type="radio" name="release-to" className="sr" aria-label={env.name} checked={env === goal} onChange={() => pickGoal(env.id)} />;
 };
-/** In the head of a column and on a card. The whole head or card is its label. */
+/** In the head of a column and on a card. The whole head or card is its label. The place of the check mark is kept free, so nothing moves with the choice. */
 export const ReleaseHere = ({ env }: { env: Environment }) => {
   const chosen = useBoard().goal === env;
-  return <label className={`goes${chosen ? ' on' : ''}`}><Goal env={env} />{chosen ? <><Check /><span>Releasing here</span></> : 'Release here'}</label>;
+  return <label className={`goes${chosen ? ' on' : ''}`}><Goal env={env} /><Check />Release here</label>;
 };
 /** The same choice where no column and no card stands for an environment. Only when there is more than one. */
 export function ReleaseTo() {
