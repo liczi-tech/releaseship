@@ -26,6 +26,7 @@ const signedIn = async (page: Page, { shop }: Slow) => { await page.goto(shop.bo
 /** It is there, it moves, and it says what for. */
 async function waits(page: Page, text: string) {
   await expect(waiting(page)).toHaveCount(1);
+  await expect(waiting(page)).toHaveCSS('display', 'grid'); // without the stylesheet it counts as visible, but nothing is painted yet
   await expect(waiting(page)).toBeVisible();
   await expect(waiting(page).getByText(text).first()).toBeVisible();
   await expect(spoken(page)).toHaveText(text);
@@ -291,7 +292,7 @@ test('from the first paint to the board it is one wait: the logo does not go awa
     const real = setInterval;
     real(() => {
       const el = document.querySelector('.waiting');
-      const now = !el ? 'none' : getComputedStyle(el).visibility;
+      const now = !el || !document.styleSheets.length ? 'none' : getComputedStyle(el).visibility; // nothing is painted before the stylesheet
       if (seen.at(-1) !== now) seen.push(now);
     }, 5);
   });
