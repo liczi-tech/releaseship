@@ -7,7 +7,7 @@ import { NOT_VISIBLE, Reason } from './Dashboard.tsx';
 import { Mark } from './marks.tsx';
 import { AfterFailure, ago, BackButton, Cell, CountsFromBefore, healthOf, ManualSteps, Nothing, Older, Outside, PickButton, plural, Progress, RunCell, RunMark, sentence, Unready, Ver, What, WithAction } from './parts.tsx';
 
-const noRecord = (d: Deployment | undefined) => (d?.unread ? 'The result of this version could not be read' : 'No result was recorded for this version');
+const noRecord = (d: Deployment | undefined) => (d?.unread ? 'The result of this version was not read' : 'No result was recorded for this version');
 
 const FEW = 10;
 

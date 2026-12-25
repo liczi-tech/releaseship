@@ -13,7 +13,7 @@ const FEW = 30;
 function look(d: Deployment): { kind: MarkKind; text: string } {
   if (d.status === 'failed') return { kind: 'bad', text: 'Failed' };
   if (d.status === 'running') return { kind: 'run', text: 'Deploying' };
-  if (d.status === 'unknown') return { kind: 'none', text: d.unread ? 'Its result could not be read' : 'No result reported' };
+  if (d.status === 'unknown') return { kind: 'none', text: d.unread ? 'Its result was not read' : 'No result reported' };
   return { kind: d.mode === 'rollback' ? 'back' : 'ok', text: d.mode ? VERB[d.mode] : 'Went out' }; // back or forth, nobody knows
 }
 

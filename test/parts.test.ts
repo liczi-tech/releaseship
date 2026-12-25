@@ -221,6 +221,15 @@ test('parts: results that GitHub did not give are not missing ones, and a failur
   assert.deepEqual(s.deployments.map((d) => [d.status, d.unread]), Array(3).fill(['unknown', 'failed']), 'so the page can say why');
 });
 
+test('parts: an old deployment behind the results that are read has one that was not read, and not none', async () => {
+  const w = checkoutOnly();
+  const [one, two] = [w.build('One'), w.build('Two')];
+  w.result(w.set('prod', one), 'prod', 'SUCCESS');
+  for (let i = 0; i < 110; i++) w.infra.commit();
+  for (const env of ['prod', 'test']) w.result(w.set(env, two), env, 'SUCCESS');
+  assert.deepEqual((await open(w)).now().deployments.map((d) => [d.status, d.unread]), [['done', undefined], ['unknown', 'failed']]);
+});
+
 test('parts: a result whose file GitHub did not give is not "no result", and nothing goes out on it', async () => {
   const w = checkoutOnly();
   const [one, two] = [w.build('One'), w.build('Two')];

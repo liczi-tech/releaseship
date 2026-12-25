@@ -81,7 +81,7 @@ export function AskDialog({ question: { app, from, to, pick }, changed, send, cl
             : <strong><Ver app={app.id} v={version} /></strong>}</div>
         </div>
         {choice ? <p className="sub">{more ? changed ? `${app.name} has changed since you opened this. Open it again for older versions.` : 'Loading older versions…' : `${plural(options.length, 'version')} to choose from`}</p> : null}
-        {releaseAction(config, app, snapshot, version).unsure ? <p className="advice warn">{snapshot.deployments.some((d) => d.app === app.id && d.to === version && d.status === 'failed') ? 'A deployment of this version failed, and no other result shows that it ran well.' : snapshot.deployments.some((d) => d.app === app.id && d.to === version && d.unread) ? 'The result of this version could not be read, so nobody knows whether it ran.' : 'No result was recorded for this version, so nobody knows whether it ran.'}</p> : null}
+        {releaseAction(config, app, snapshot, version).unsure ? <p className="advice warn">{snapshot.deployments.some((d) => d.app === app.id && d.to === version && d.status === 'failed') ? 'A deployment of this version failed, and no other result shows that it ran well.' : snapshot.deployments.some((d) => d.app === app.id && d.to === version && d.unread) ? 'The result of this version was not read, so nobody knows whether it ran.' : 'No result was recorded for this version, so nobody knows whether it ran.'}</p> : null}
         {back ? (
           <>
             <h3>Takes back {plural(moved.length, 'release')}</h3>
