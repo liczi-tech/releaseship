@@ -37,6 +37,7 @@ The board starts it with `workflow_dispatch` and these inputs. The names are the
 | `seen` | `app@version` for every app of the list, in any order: what production ran when the person looked. A tag that names no commit comes whole and without quotes. If it runs another version at the click, refuse the whole list, unless it already runs the version asked for. Empty when a person starts it in GitHub |
 | `block` | a reason; the version production leaves is refused from then on. It belongs to the whole call and not to an app in the list, so refuse it together with more than one app |
 | `app`, `action`, `version` | for a person in GitHub: one app from a list, "what test runs" / "the previous version" / "this version". Ignore them when `several` is set. GitHub refuses a start without a required input, so the board sends `app` with the first app of its list, and that app has to be one of the choices |
+| `environment` | only when the target in the file of the board names [`environments`](configuration.md#more-than-one-environment): the id of the one to release to, such as `stage`. The board never sends it otherwise, because GitHub refuses an input that a workflow does not declare |
 | `dry_run` | show the plan and stop: no job of an app may run. The board only asks for it. If such a job ran anyway, the page says so |
 
 How it should behave:
@@ -108,6 +109,20 @@ on:
 - When the time is up, or the release run of this commit ended without a tag: `::error::Refused: …`, and write nothing.
 - It needs to read the repository of the app. It does not start the release, and it makes no tag.
 - It writes the commit **and the digest** into Git, never the number.
+
+### More than one environment
+
+Only for a target with [`environments`](configuration.md#more-than-one-environment). One run releases to one environment.
+
+```yaml
+run-name: "${{ inputs.dry_run && 'Show' || 'Release' }} ${{ inputs.several || inputs.app }}: ${{ inputs.environment }}"
+```
+
+- **The name of the run ends with the environment.** From it the board knows where the run of somebody else goes. Without it nobody can tell, and until the run ends the board starts only rollbacks of its apps.
+- **Refuse an environment that is missing or not in your list.** Never fall back to production.
+- Where this page says "production", it is the environment of the run: `seen` is what that one ran, and the version is written into its file. Where it says "test", it is the environment **of this app** before it.
+- The result is the status `argocd/<environment>/<app>`. What [Argo CD](#3-argo-cd) needs on production, it needs on every environment that is released to.
+- A blocked version is refused for every environment.
 
 **An order needs one target.** Apps released by different workflows cannot wait for each other.
 

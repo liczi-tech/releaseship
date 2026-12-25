@@ -206,8 +206,8 @@ app, side by side. An app that fails does not stop or undo the others.
 ### Which environment
 
 A target says where its workflow releases to ([configuration](configuration.md#more-than-one-environment)). When that is more than one
-environment, a person chooses one in the head of its column ([decisions 39 and 47](decisions.md)). Only the demo has that until
-[task 20](tasks/20-live-environments.md): the live page refuses the field, and releases to the last environment as before.
+environment, a person chooses one in the head of its column ([decisions 39 and 47](decisions.md)). The demo and
+real boards do the same ([task 20](tasks/20-live-environments.md)). The environment is sent only to a target that names some.
 
 - **Every head says "Deploy here",** and the chosen one is filled and has a check mark. It is a group of radio buttons, so the arrow keys choose. The cards on
   the page of an app are the same choice. Deployments has no columns, so there it is a bar.

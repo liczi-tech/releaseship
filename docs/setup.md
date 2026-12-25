@@ -178,6 +178,7 @@ Try **Run workflow** on GitHub. If it is not there for you either, it is your ac
 GitHub refuses a start with an input that the workflow does not declare, or on a branch that does not exist.
 
 - Compare the inputs of the workflow with [the list](requirements.md#2-the-workflow): `several`, `in_order`, `seen`, `block`, `app` and `dry_run`.
+- With `environments` in the target there is one more: `environment`.
 - `app` is a choice in most workflows, and each app of the board has to be one of its options.
 - `branch` of the target is the branch it runs on, `main` when missing.
 - The `release` workflow of an app takes `app` and `sha`, and runs on the default branch ([what it has to do](requirements.md#when-versions-get-a-number)).
