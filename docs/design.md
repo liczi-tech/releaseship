@@ -127,13 +127,24 @@ versions in one repository, measured on a fake GitHub (`test/requests.test.ts`):
 
 | | Before [09](tasks/09-fewer-requests.md) | Now |
 | --- | --- | --- |
-| First read, and every reload | 870 REST and 206 GraphQL | 23 GraphQL, or 198 with merge commits between all releases |
-| So in one hour | 5 reloads | 25 or more |
+| First read, and every reload | 870 REST and 206 GraphQL | 16 GraphQL, or 17 with merge commits between all releases |
+| All releases of all 30 apps opened, one app after another | the same | 46 GraphQL together, or 236 with those merge commits |
+| So in one hour | 5 reloads | 100 or more |
 | Looking at it, per visible tab | 8 a minute, about 500 an hour | the same, and 1 REST a minute for the runs of each workflow |
 | While a release runs, per tab | 2 to 3 REST every 10 seconds, about 1,000 an hour | the same; every 30 seconds with few left |
 
 **On the real GitHub,** with a board of 13 apps and 278 versions (December 2026): the first read took 54 requests and 19
-seconds, and 220 and 40 before 09. GitHub accepted every query. So the page says that a large board can take half a minute.
+seconds, and 220 and 40 before 09. GitHub accepted every query. This was before the board was read in parts, and has not been
+measured again. A fake board of that size (13 apps, 279 releases) needs:
+
+| | Requests | KB |
+| --- | --- | --- |
+| Before [13](tasks/13-first-things-first.md), until anything showed | 75 | 1,337 |
+| Until the first table | 3 | 56 |
+| Until a release or a rollback can be picked | 18 | 532 |
+| And one app with all its releases | 31 | 1,042 |
+| Everything opened | 74 | 1,473 |
+| The next read | 5, as before | |
 
 - **Several tabs** each read for themselves, and a hidden one reads nothing. Five visible ones are fine while nobody
   releases. During a release each of them also uses about 1,000 REST requests an hour, so five would reach the
@@ -148,6 +159,28 @@ seconds, and 220 and 40 before 09. GitHub accepted every query. So the page says
   after a minute. A person who asks for a read gets it, and a start is still possible: it needs about 10, and its read is
   never shortened. A release that runs is asked for every 30 seconds instead of every 10, because somebody waits for it.
   The page knows each counter from the last answer that used it, and every read uses both.
+
+### In parts
+
+The first read of a tab shows the board step by step, and everything in it is read at one commit of the branch:
+
+1. **What runs now**, once, when all of it is there: the newest 3 edits of each version file, the newest 100 commits
+   with their results, the blocked versions and the runs.
+2. **All facts that the rules need**: the other edits, older results that the gate still needs, and the commit behind
+   every version. Then what the releases bring that wait for production, and what a rollback to the version before
+   takes back.
+3. **What older releases brought**, 10 at a time, when the page of an app or the dialog of a rollback is open. It stays for
+   this tab.
+
+- **Loading, not read and none are three things.** `unread` says `loading` or `failed` beside a value that is empty or
+  unknown. The rules allow no release on it, and the page shows no count until everything is sorted.
+- **A start does not depend on what was opened.** It reads the facts again, and refuses when something was
+  missing on the screen of the person who clicked. A rollback may go when what it takes back *could not* be read, because
+  in an incident nothing may stand in its way, and the dialog says so.
+- **A part that fails** leaves the others. The board names the apps and offers to read again.
+- **Nothing jumps.** An app keeps its place until the next read, also when a later part shows that it belongs elsewhere. Until
+  then the title says "Look at each app".
+- **Later reads show no parts.** They replace the board when they have everything that was there before.
 
 ## Approved together, deployed apart
 
@@ -251,7 +284,8 @@ went", because that is not a failure.
 
 - **What you can go back to:** versions that ran on production. A release that was skipped there never
   proved itself, so it is not offered. One that production has left stays on offer after a failed rollback to it; if
-  no result shows that it ran well, the board says so. A blocked version is not offered: after a rollback the previous
+  no result shows that it ran well, the board says so. The version before is offered without the older releases; the choice
+  of versions says when it is still loading more. A blocked version is not offered: after a rollback the previous
   version is the broken one, and the workflow refuses it anyway.
 - **It is the same write:** the older version goes into the file, so Git keeps saying what runs.
 - **After a failure** the old version usually still runs while Git asks for the new one. Going back means

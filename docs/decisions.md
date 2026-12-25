@@ -157,3 +157,10 @@ follows from them and stands unless the owner changes it.
     and so does the sign-in of another person. What is older than 7 days is not used and is deleted. **The price:** who
     closes the tab without signing out leaves these names on that computer. *Rejected:* a list only in memory, which every
     tab would have to wait for.
+36. **What matters first, the rest when somebody opens it** (13), decided by the owner on 25 December 2026. The first read
+    shows what runs now, then what waits for production. What older releases brought is read when an app is opened
+    ([design](design.md#in-parts)). What is not read yet is marked `unread`, and no rule allows a release on it. *Rejected:*
+    showing each answer as it comes, because half of the facts can say something false; working out "ran there" or
+    the order of versions from the part that is there.
+    **The price:** apps that are opened one by one cannot share requests. Who opens every release of every app needs
+    about as many requests as before with 13 apps, and more with 30 in one repository.

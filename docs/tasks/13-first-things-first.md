@@ -35,6 +35,9 @@ refuses and never releases.
 - `Snapshot.unread[app]`: only `apps[app]` counts. The rules answer `unread` for everything else.
 - `Place.unread`: its result, or since when, is not settled.
 - `Release.unread`: `changes` and `migration` are not read.
+- `Deployment.unread`: its result was not read, which is not the same as none.
+- `Snapshot.unordered[app]`: the versions whose commit GitHub did not give, so nobody knows what is newer. Nothing new of this app
+  goes out. A rollback between two other versions can.
 - `Source.open(app, rows)`: somebody looks at so many of the newest releases of this app.
 
 ## What the page does
@@ -60,5 +63,6 @@ refuses and never releases.
 - `npm run check` passes with the network switched off.
 - `npm test` prints requests and KB before the first table, before a release can be picked, and in total.
 - With everything opened, the board is the same as the old reader's over at least 500 random histories.
-- Never more requests in total than before for somebody who opens everything, and at most 10 a minute on the large board.
+- Never more requests in total than before for somebody who opens everything on the large board, and at most 10 a minute. It does
+  not hold for 30 apps in one repository ([numbers](../design.md#requests-reloads-and-several-tabs)).
 - No new entry in the browser's storage.
