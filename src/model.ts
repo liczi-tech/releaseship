@@ -12,6 +12,7 @@ export interface Facts {
   can?: Pick<Abilities, 'targets'>;
   gaps?: Pick<Gap, 'app' | 'what'>[];
   unread?: Snapshot['unread'];
+  unordered?: Snapshot['unordered'];
 }
 export type Why = 'unknown' | 'never-ran' | 'blocked' | 'current' | 'not-tested' | 'unhealthy' | 'unconfirmed' | 'by-hand' | 'unread';
 export interface Verdict { action: Mode | null; why?: Why; /** Nothing proves that this version ran well. */ unsure?: true }
@@ -185,7 +186,8 @@ function startable(config: BoardConfig, app: App, state: Facts): boolean {
 export function unreadTo(config: BoardConfig, app: App, state: Facts, version: Version): Unread | undefined {
   const here = state.apps[app.id]?.[lastEnv(config)];
   const between = here && releasesBetween(state.releases[app.id] ?? [], wanted(here), version);
-  return state.unread?.[app.id] ?? (['loading', 'failed'] as const).find((u) => between?.some((r) => r.unread === u));
+  const some = (unread: Unread) => between?.some((r) => r.unread === unread);
+  return state.unread?.[app.id] ?? (some('loading') ? 'loading' : some('failed') || (between?.length && state.unordered?.includes(app.id)) ? 'failed' : undefined);
 }
 
 /** What can be done with one release on production, and if nothing, why. Nothing goes out while somebody could not see all that it brings. */
@@ -211,6 +213,7 @@ function verdict(config: BoardConfig, app: App, state: Facts, version: Version):
   }
   if (state.blocked[`${app.id}@${version}`]) return { action: null, why: 'blocked' };
   if (mode === 'redeploy') return { action: able && (here.wanted || here.sync === 'out') ? mode : null, why: 'current' };
+  if (state.unordered?.includes(app.id)) return { action: null, why: 'unread' };
   const gate = gateEnv(config, app);
   const there = gate && state.apps[app.id]?.[gate];
   if (gate && app.gate !== 'none') {
@@ -222,7 +225,7 @@ function verdict(config: BoardConfig, app: App, state: Facts, version: Version):
     const now = ahead === 'redeploy' ? there : null;
     if (tested === 'failed' || now?.wanted || now?.health === 'degraded') return { action: null, why: 'unhealthy' };
     const confirmed = !now || now.health === 'healthy' || (now.health === 'unknown' && now.confirmedAt !== undefined);
-    if (tested === 'unknown' || !confirmed) return { action: null, why: 'unconfirmed' };
+    if (tested === 'unknown' || !confirmed) return { action: null, why: now?.unread ? 'unread' : 'unconfirmed' };
   }
   return { action: 'deploy' };
 }
@@ -294,8 +297,9 @@ export function checkSeen({ items }: ReleaseRequest, seen: Pick<Snapshot, 'confi
   for (const { app: id, to } of items) {
     const app = seen.config.apps.find((a) => a.id === id)!; // check 3
     const version = fullVersion(seen.releases[id], to) ?? to;
+    const unread = unreadTo(seen.config, app, seen, version);
     // After a failure a rollback may go: the dialog said that nobody knows what it takes back.
-    if (releaseAction(seen.config, app, seen, version).why !== 'unread' && unreadTo(seen.config, app, seen, version) !== 'loading') continue;
+    if (releaseAction(seen.config, app, seen, version).why !== 'unread' && (!unread || (unread === 'failed' && verdict(seen.config, app, seen, version).action === 'rollback'))) continue;
     return { code: 'unread', text: `The board had not read everything about ${app.name} when you looked. Nothing was started. Wait until it is there, then try again.`, app: id };
   }
   return null;
@@ -351,8 +355,12 @@ export function appStatus(config: BoardConfig, app: App, { unread, ...state }: F
   if (unread?.[app.id]) {
     // The versions of now are enough for these, whatever is read later. One that may have failed is not up to date.
     if (['not-shipped', 'failed'].includes(st.kind) || !here || (!here.unread && gateEnv(config, app) && (!there || wanted(there) === here.version))) return st;
-    return { kind: 'unread', guess: st.kind === 'unconfirmed' && there?.unread ? 'ready' : st.kind, unread: unread[app.id]! };
+    return { kind: 'unread', guess: st.kind === 'unread' ? 'ready' : st.kind, unread: unread[app.id]! };
   }
+  const { waiting, ...rest } = st;
+  if (st.kind === 'unread') return { ...(state.unordered?.includes(app.id) ? rest : st), guess: 'ready', unread: 'failed' };
+  // It may have failed on production, or the one on test may be newer.
+  if (['same', 'newest-unknown'].includes(st.kind) && (here?.unread || (there && unreadTo(config, app, state, wanted(there)!) === 'failed'))) return { kind: 'unread', guess: st.kind, unread: here?.unread ?? 'failed' };
   const missing = st.waiting ? unreadTo(config, app, state, st.to!) : undefined;
   return !missing ? st : { ...st, ...(st.kind === 'ready' ? { kind: 'unread', guess: 'ready' } : {}), unread: missing };
 }
@@ -393,7 +401,7 @@ export function neededRows(config: BoardConfig, app: App, state: Facts): { waiti
 }
 /** Whether a later snapshot says the same about an app, and at most more of what was still loading. */
 export function sameFacts(a: Snapshot, b: Snapshot, app: AppId): boolean {
-  const facts = (s: Snapshot) => JSON.stringify([s.dryRun, s.can, s.unread?.[app], s.apps[app], s.releases[app]?.map((r) => [r.version, r.tested]), s.deployments.filter((d) => d.app === app).map((d) => [d.id, d.status]), Object.entries(s.blocked).filter(([key]) => key.startsWith(`${app}@`))]);
+  const facts = (s: Snapshot) => JSON.stringify([s.dryRun, s.can, s.unread?.[app], s.unordered?.includes(app), s.apps[app], s.releases[app]?.map((r) => [r.version, r.tested]), s.deployments.filter((d) => d.app === app).map((d) => [d.id, d.status]), Object.entries(s.blocked).filter(([key]) => key.startsWith(`${app}@`))]);
   /** What was there already stays as it is, so nothing that a person reads changes. */
   const kept = (a.releases[app] ?? []).every((r, i) => r.unread === 'loading' || JSON.stringify(r) === JSON.stringify(b.releases[app]?.[i]));
   return a.config === b.config && facts(a) === facts(b) && kept;

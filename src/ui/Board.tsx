@@ -65,6 +65,10 @@ function useFocusKept() {
   useLayoutEffect(() => {
     // An element that is still there keeps its place: a person may have left it on purpose.
     if (!last.current || last.current.isConnected || document.activeElement !== document.body) return;
+    // Its row can have moved to another group, where it is a new element.
+    const key = last.current.getAttribute('data-key');
+    if (key) document.querySelector<HTMLElement>(`[data-key="${CSS.escape(key)}"]`)?.focus({ preventScroll: true });
+    if (document.activeElement !== document.body) return;
     for (const id of inList.current ? ['list-title', 'page-title'] : ['page-title']) {
       document.getElementById(id)?.focus({ preventScroll: true });
       if (document.activeElement !== document.body) return;
@@ -96,6 +100,9 @@ function useOnePress() {
 interface Started { id: string | null; url: string | null; apps: AppId[]; known: Set<string>; at: number }
 const isRunOf = (s: Started, run: Run) => (s.id ? run.id === s.id : !s.known.has(run.id) && run.items.some((i) => s.apps.includes(i.app) && (i.to === null || run.startedBy === 'board')));
 const isVisible = (s: Started, { runs }: Snapshot) => runs.some((r) => isRunOf(s, r));
+
+/** Whether GitHub did not give something that the dashboard shows of an app. */
+const isMissing = (s: Snapshot, a: App) => appStatus(s.config, a, s).unread === 'failed' || Object.values(s.apps[a.id] ?? {}).some((p) => p.unread === 'failed');
 
 const TRIAL_OVER: Problem = { code: 'moved', text: 'The trial is over: what you approve from now on is deployed. The list was emptied, so choose again.' };
 
@@ -147,6 +154,8 @@ function BoardOf({ source, viewer }: { source: Source; viewer: Viewer | null }) 
   }, [app?.name, page, boards === null, snapshot?.config.title, snapshot?.kind]);
 
   const before = useRef<Snapshot | null>(null);
+  /** For each app the last snapshot that had everything about it. Only two of these show what was released in between. */
+  const whole = useRef(new Map<AppId, Snapshot>());
   const returned = useRef(new Set<string>());
   const missed = useRef(new Set<string>());
   /** The runs and deployments from before each start, by the run that GitHub named. */
@@ -178,11 +187,14 @@ function BoardOf({ source, viewer }: { source: Source; viewer: Viewer | null }) 
       const starts = run.items.map((i): LostStart => ({ app: i.app, to: i.to!, call: run.items.map((x) => x.app), starts: 1, known, at: Date.now(), run: run.id })); // the page sent them, so it knows the versions
       setLost((all) => [...all, ...starts.filter((s) => !all.some((x) => x.app === s.app))]);
     }
+    const complete = whole.current;
+    whole.current = new Map([...complete, ...snapshot.config.apps.filter((a) => !snapshot.unread?.[a.id]).map((a) => [a.id, snapshot] as const)]);
     // What production has now, or has left behind, was chosen for another moment. It must not come back by itself later.
     setList((now) => {
       const left = [...now].filter(([id, to]) => {
         const here = snapshot.apps[id]?.[snapshot.config.environments.at(-1)!.id];
         if (snapshot.unread?.[id]) return true; // nothing is known against it, and it does not go out meanwhile
+        const old = complete.get(id);
         if (old && releasedSince(old, snapshot, id, to)) return false;
         return ['deploy', null].includes(deployMode(snapshot.releases[id], here?.wanted ?? here?.version ?? null, to));
       });
@@ -240,9 +252,14 @@ function BoardOf({ source, viewer }: { source: Source; viewer: Viewer | null }) 
   /** Apps that cannot be released before the rest of the board is there. */
   const reading = snapshot ? snapshot.config.apps.filter((a) => appStatus(snapshot.config, a, snapshot).unread === 'loading').length > 0 : false;
   const wasReading = useRef(false);
+  /** Where each general gap stands. */
+  const told = useRef({ readAt: '', texts: new Map<string, 'above' | 'below'>() });
   useEffect(() => {
     if (reading) say('What runs now is there. What waits is still loading.');
-    else if (wasReading.current) say('What waits is there.');
+    else if (wasReading.current && snapshot && !problem) {
+      const names = snapshot.config.apps.filter((a) => isMissing(snapshot, a)).map((a) => a.name).join(', ');
+      say(names ? `GitHub did not give everything about ${names}.` : 'What waits is there.');
+    }
     wasReading.current = reading;
   }, [reading]);
   /** More versions can come into an open dialog, as long as nothing that it says becomes another thing. */
@@ -379,9 +396,13 @@ function BoardOf({ source, viewer }: { source: Source; viewer: Viewer | null }) 
     again: () => source.refresh(),
     unblock: (a, version) => { source.unblock?.(a.id, version); say(`${a.name} ${versionLabel(snapshot, a.id, version)} is no longer blocked`); },
   };
-  // Which older results are missing is known late, so it is told below.
-  const [late, general] = [true, false].map((yes) => snapshot.gaps.filter((g) => g.app === null && (g.what === 'result') === yes)) as [typeof snapshot.gaps, typeof snapshot.gaps];
-  const missing = (app ? [app] : config.apps).filter((a) => appStatus(config, a, snapshot).unread === 'failed' || Object.values(snapshot.apps[a.id] ?? {}).some((p) => p.unread === 'failed') || (app && snapshot.releases[a.id]?.some((r) => r.unread === 'failed')));
+  // What comes out only while a read goes on is told below, where it moves nothing.
+  const all = snapshot.gaps.filter((g) => g.app === null);
+  const { readAt, texts } = told.current;
+  if (readAt === snapshot.readAt) for (const g of all) if (!texts.has(g.text)) texts.set(g.text, 'below');
+  if (readAt !== snapshot.readAt) told.current = { readAt: snapshot.readAt, texts: new Map(all.map((g) => [g.text, texts.get(g.text) ?? 'above'])) };
+  const [late, general] = (['below', 'above'] as const).map((where) => all.filter((g) => told.current.texts.get(g.text) === where)) as [typeof all, typeof all];
+  const missing = (app ? [app] : config.apps).filter((a) => isMissing(snapshot, a) || (app && snapshot.releases[a.id]?.some((r) => r.unread === 'failed')));
   return (
     <BoardContext value={view}>
       {main(
@@ -407,7 +428,7 @@ function BoardOf({ source, viewer }: { source: Source; viewer: Viewer | null }) 
       )}
       {/* The dialog keeps showing the board from when it was opened, because that is what the person approves. */}
       {question ? <BoardContext value={{ ...view, snapshot: question.seen, config: question.seen.config, label: (id, version) => versionLabel(question.seen, id, version), unreadTo: (a, version) => unreadTo(question.seen.config, a, question.seen, version) }}>
-        <AskDialog question={question} send={(request, anyway) => send(request, anyway, question.seen)} close={() => setQuestion(null)} refuse={(p) => refuse([p])} />
+        <AskDialog question={question} changed={!sameFacts(question.seen, snapshot, question.app.id)} send={(request, anyway) => send(request, anyway, question.seen)} close={() => setQuestion(null)} refuse={(p) => refuse([p])} />
       </BoardContext> : null}
     </BoardContext>
   );

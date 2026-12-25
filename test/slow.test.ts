@@ -243,3 +243,28 @@ test('parts: another file of the board in the middle does not mix two boards', a
   assert.deepEqual([w.snapshot()!.config.title, Object.keys(w.snapshot()!.apps)], ['Another title', ['checkout']]);
   assert.equal((await problemOf(w.source.release(w.deploy(), seen))).code, 'unread', INFRA);
 });
+
+test('parts: an app that is opened after a later read failed is read all the same, and the problem stays on the page', async (t) => {
+  const w = await slow(t, /never/, merged);
+  w.held.hold(/BoardFile/);
+  await w.pass(60_000);
+  w.held.fail(/./);
+  await settled();
+  assert.equal(w.source.getProblem()?.code, 'github-down');
+  w.source.open!('checkout', 99);
+  await settled();
+  assert.ok(w.snapshot()!.releases.checkout!.every((r) => !r.unread));
+  assert.equal(w.source.getProblem()?.code, 'github-down');
+});
+
+test('parts: a rollback goes out when the commit of a new build cannot be read, and that build does not', async (t) => {
+  const w = await slow(t, /never/);
+  w.set('test', w.shop.commit({ message: 'Newest', files: { 'services/checkout/a.ts': 'n' } }), ['checkout']);
+  w.github.instead = (what) => (/History|Code/.test(what) ? new Response('', { status: 502 }) : undefined);
+  await w.pass(60_000);
+  const seen = w.snapshot()!;
+  const { version } = seen.apps.checkout!.test!;
+  assert.equal((await problemOf(w.source.release({ items: [{ app: 'checkout', from: w.commits.now, to: version! }], inOrder: false, block: null }, seen))).code, 'unread');
+  await w.source.release(w.back(), seen);
+  assert.deepEqual(w.github.dispatched.map((d) => d.inputs.several), [`checkout@${w.commits.before}`]);
+});

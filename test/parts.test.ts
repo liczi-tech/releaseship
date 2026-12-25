@@ -208,6 +208,38 @@ test('parts: a page that lies between two reads is read once, and the older ones
   assert.deepEqual(next.now().releases.checkout!.map((r) => r.changes?.length), [6, 4, 12, undefined]);
 });
 
+test('parts: results that GitHub did not give are not missing ones, and a failure is not offered as "nobody knows"', async () => {
+  const w = checkoutOnly();
+  const [one, two, three] = [w.build('One'), w.build('Two'), w.build('Three')];
+  w.result(w.set('prod', one), 'prod', 'SUCCESS');
+  w.result(w.set('prod', two), 'prod', 'FAILURE');
+  for (const env of ['prod', 'test']) w.result(w.set(env, three), env, 'SUCCESS');
+  w.github.instead = (what) => (what.endsWith('Results') ? new Response('', { status: 502 }) : undefined);
+  const { now } = await open(w);
+  const s = now();
+  assert.deepEqual([s.apps.checkout!.test!.unread, s.apps.checkout!.prod!.unread, status(w, s).kind], ['failed', 'failed', 'unread']);
+  assert.deepEqual(s.deployments.map((d) => [d.status, d.unread]), Array(3).fill(['unknown', 'failed']), 'so the page can say why');
+});
+
+test('parts: a folder that no commit touches stays "not checked" when a part of the paths did not come', async () => {
+  const w = checkoutOnly({ paths: undefined, migrations: ['services/chekout/db'] }); // a typing mistake
+  for (let i = 0; i < 3; i++) {
+    const main = w.shop.branches.main!;
+    const side = w.shop.commit({ branch: 's', parents: [main], files: { 'services/checkout/db/x.sql': `${i}` } });
+    w.set('test', w.shop.commit({ message: `Merge ${i}`, parents: [main, side], files: { 'services/checkout/db/x.sql': `${i}` } }));
+  }
+  let asked = 0;
+  w.github.instead = async (what, body) => {
+    if (!what.endsWith('Paths') || asked++) return undefined;
+    const answer = await (await w.github.fetch('https://api.github.com/graphql', { method: 'POST', headers: { authorization: 'Bearer t' }, body: JSON.stringify(body) })).json();
+    answer.data.repository.x1 = null;
+    return Response.json({ ...answer, errors: [{ type: 'SERVICE_UNAVAILABLE', path: ['repository', 'x1'] }] });
+  };
+  const { reading, now, rows } = await open(w);
+  await reading.changes(rows(99));
+  assert.deepEqual([now().releases.checkout![0]!.migration, now().releases.checkout![1]!.unread], [null, 'failed']);
+});
+
 const HISTORIES = 600;
 test(`parts: opened in any order and piece by piece, it is the board of before, over ${HISTORIES} random histories`, async () => {
   const calm = (s: Snapshot) => ({ ...s, gaps: s.gaps.map((g) => ({ ...g, text: g.text.replace(/ for ([^:]+):/, (_, names: string) => ` for ${names.split(', ').sort().join(', ')}:`) })).sort((a, b) => (JSON.stringify(a) < JSON.stringify(b) ? -1 : 1)) });

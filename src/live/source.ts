@@ -183,7 +183,9 @@ export function createLiveSource({ login, trouble, board, kept, fetch, now }: Op
       const { board, now } = await opening;
       const all = () => show(now());
       const part = first ? all : undefined;
-      const goOn = () => { if (my === mine && turn >= shown) my.reading = { board, show: all, fail }; };
+      /** What somebody opens later comes from here, until a newer read is there. One that failed is none, and its problem stays. */
+      const reading: NonNullable<Mine['reading']> = { board, fail, show: () => { if (my !== mine || my.reading !== reading) return; snapshot = now(); tell(); } };
+      const goOn = () => { if (my === mine && turn >= shown) my.reading = reading; };
       if (first) { goOn(); all(); }
       const rows = (what: 'waiting' | 'back') => { const s = now(); return new Map(s.config.apps.map((a) => [a.id, neededRows(s.config, a, s)[what]])); };
       await board.changes(rows('waiting'), part); // these first
@@ -192,12 +194,14 @@ export function createLiveSource({ login, trouble, board, kept, fetch, now }: Op
       while (await board.changes(my.opened, part)); // somebody can open one more meanwhile
       goOn();
       all();
-    }).catch((e) => { fail(e); });
+    }).catch((e) => {
+      if (first && my === mine && snapshot) [snapshot, my.reading] = [stopped(snapshot), null];
+      fail(e);
+    });
     return { facts, done };
   }
   function failed(found: Problem, my: Mine) {
     problem = found;
-    if (snapshot?.unread) snapshot = stopped(snapshot); // the first read ended in the middle
     if (found.code === 'no-board') { snapshot = my.reading = null; my.cache.clear(); }
     if (found.code === 'signed-out') { login.drop(); drop(); }
   }

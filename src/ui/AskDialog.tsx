@@ -11,11 +11,13 @@ interface Props {
   /** Null when it started, otherwise why not. */
   send: (request: ReleaseRequest, anyway: boolean) => Promise<Problem | null>;
   close: () => void;
+  /** The app is not any more what it was when this was opened, so nothing is added here. */
+  changed: boolean;
   /** For a refusal that arrives after the dialog was closed. */
   refuse: (problem: Problem) => void;
 }
 
-export function AskDialog({ question: { app, from, to, pick }, send, close, refuse }: Props) {
+export function AskDialog({ question: { app, from, to, pick }, changed, send, close, refuse }: Props) {
   const { config, snapshot, last, label, held, unreadTo, open } = useBoard();
   const [version, setVersion] = useState(to);
   const [block, setBlock] = useState(true);
@@ -40,7 +42,7 @@ export function AskDialog({ question: { app, from, to, pick }, send, close, refu
   const options = all.filter((v) => unreadTo(app, v) !== 'loading');
   const more = options.length < all.length;
   const reached = releases.findIndex((r) => r.unread === 'loading');
-  useEffect(() => { if (more) open(app.id, reached + 10); }, [more, reached]);
+  useEffect(() => { if (more && !changed) open(app.id, reached + 10); }, [more, reached, changed]);
   const [choice] = useState(all.length > 1);
   const [old, next] = [label(app.id, from), label(app.id, version)];
   const target = app.target ? config.targets[app.target] : undefined;
@@ -78,8 +80,8 @@ export function AskDialog({ question: { app, from, to, pick }, send, close, refu
             ? <select aria-label="Version to go back to" value={version} onChange={(e) => setVersion(e.target.value)}>{options.map((v) => <option key={v} value={v}>{label(app.id, v)}</option>)}</select>
             : <strong><Ver app={app.id} v={version} /></strong>}</div>
         </div>
-        {choice ? <p className="sub">{more ? 'Loading older versions…' : `${plural(options.length, 'version')} to choose from`}</p> : null}
-        {releaseAction(config, app, snapshot, version).unsure ? <p className="advice warn">{snapshot.deployments.some((d) => d.app === app.id && d.to === version && d.status === 'failed') ? 'A deployment of this version failed, and no other result shows that it ran well.' : 'No result was recorded for this version, so nobody knows whether it ran.'}</p> : null}
+        {choice ? <p className="sub">{more ? changed ? `${app.name} has changed since you opened this. Open it again for older versions.` : 'Loading older versions…' : `${plural(options.length, 'version')} to choose from`}</p> : null}
+        {releaseAction(config, app, snapshot, version).unsure ? <p className="advice warn">{snapshot.deployments.some((d) => d.app === app.id && d.to === version && d.status === 'failed') ? 'A deployment of this version failed, and no other result shows that it ran well.' : snapshot.deployments.some((d) => d.app === app.id && d.to === version && d.unread) ? 'The result of this version could not be read, so nobody knows whether it ran.' : 'No result was recorded for this version, so nobody knows whether it ran.'}</p> : null}
         {back ? (
           <>
             <h3>Takes back {plural(moved.length, 'release')}</h3>

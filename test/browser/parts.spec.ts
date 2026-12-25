@@ -2,13 +2,16 @@
 import { expect, test as base, type Page } from '@playwright/test';
 import { FakeGitHub, holdBack } from '../fake-github.ts';
 import { board, file, INFRA, kustomization, service, SHOP, versions } from '../fixtures/harbor-shop.ts';
-import { loaded, main, NOW, openShop, row, signIn, type Shop } from './shop.ts';
+import { FILE, loaded, main, NOW, openShop, row, signIn, type Shop } from './shop.ts';
 
+const MINUTE = 60_000;
+const LATE = ['late-ok', 'late-test', 'late-prod'];
 /** One app of each kind, with 14 releases that are out already. What waits brings a migration for Checkout. */
-function everyKind() {
+/** `late`: also apps whose results are behind the newest hundred commits, good and bad. */
+function everyKind({ late = false, blocked = '' } = {}) {
   const github = new FakeGitHub();
   const [infra, shop] = [github.repo(INFRA), github.repo(SHOP)];
-  const ids = ['billing', 'catalog', 'checkout', 'delivery', 'mailer', 'reports', 'search', 'wishlist'];
+  const ids = ['billing', 'catalog', 'checkout', 'delivery', 'mailer', 'reports', 'search', 'wishlist', ...(late ? LATE : [])];
   const on = (env: string) => ids.filter((id) => env === 'prod' || id !== 'reports');
   const set = (env: string, version: string, some: string[], state = 'SUCCESS') => {
     const oid = infra.commit({ files: Object.fromEntries(some.map((id) => [file(env, id), kustomization({ [id]: `sha-${version}` }, `namePrefix: a${infra.commits.size}-\n`)])) });
@@ -26,12 +29,18 @@ function everyKind() {
   for (const v of out.slice(0, -1)) for (const env of ['test', 'prod']) set(env, v, on(env));
   const next = build('Pay later, in three parts and without a fee', { 'services/checkout/db/2.sql': '2' });
   for (const v of [now, next]) set('test', v, ['wishlist']); // its result is behind the newest hundred commits
+  if (late) {
+    set('test', now, LATE);
+    set('prod', now, ['late-ok', 'late-test']);
+    set('prod', now, ['late-prod'], 'FAILURE');
+    set('test', next, ['late-test'], 'FAILURE');
+  }
   for (let i = 0; i < 110; i++) infra.commit();
-  set('test', now, on('test').filter((id) => id !== 'wishlist'));
-  set('prod', now, ids);
+  set('test', now, on('test').filter((id) => id !== 'wishlist' && !LATE.includes(id)));
+  set('prod', now, ids.filter((id) => !LATE.includes(id)));
   set('test', next, ['billing', 'catalog', 'checkout', 'search']);
   set('test', next, ['mailer'], 'FAILURE');
-  infra.commit({ files: { 'k8s/blocked.yaml': `blocked:\n- app: search\n  version: sha-${next}\n  reason: The index is broken\n` } });
+  infra.commit({ files: { 'k8s/blocked.yaml': `blocked:\n- app: search\n  version: sha-${next}\n  reason: The index is broken\n${blocked}` } });
   const config = board(ids.map((id) => service(id, { migrations: ['services/checkout/db'], ...(id === 'billing' ? { target: null } : id === 'reports' ? { gate: 'none', versions: { prod: versions('reports').prod! } } : {}) })));
   github.serve(config);
   return { github, infra, shop, config, set, build, commits: { next, now, before: out.at(-2)!, out } };
@@ -42,15 +51,18 @@ type Held = ReturnType<typeof holdBack>;
 interface Slow {
   shop: Shop<ReturnType<typeof everyKind>>;
   held: Held;
+  /** Time goes on, here and at GitHub. */
+  pass: (ms: number) => Promise<void>;
   /** Lets one more answer go, or fail, the oldest or the newest one, and waits until the page has it. False: nothing is left. */
   next: (how?: { newest?: boolean; fail?: RegExp }) => Promise<boolean>;
   /** Up to the first table. */
   first: () => Promise<void>;
 }
-const test = base.extend<{ slow: Slow }>({
+const inFrontOf = (make: () => ReturnType<typeof everyKind>) => base.extend<{ slow: Slow }>({
   slow: [async ({ page, context }, use) => {
-    const shop = await openShop(context, everyKind());
-    shop.github.now = () => NOW;
+    const shop = await openShop(context, make());
+    let now = NOW;
+    shop.github.now = () => now;
     await page.clock.install({ time: NOW });
     const held = holdBack(shop.github, PARTS);
     await page.goto(shop.board);
@@ -64,12 +76,16 @@ const test = base.extend<{ slow: Slow }>({
       await page.waitForTimeout(40);
       return true;
     };
-    await use({ shop, held, next, first: async () => { while (!(await page.getByRole('table').isVisible()) && await next()); await expect(page.getByRole('table')).toBeVisible(); } });
+    const pass = async (ms: number) => { now += ms; await page.clock.fastForward(ms); await page.waitForTimeout(150); };
+    await use({ shop, held, next, pass, first: async () => { while (!(await page.getByRole('table').isVisible()) && await next()); await expect(page.getByRole('table')).toBeVisible(); } });
     held.hold(/never/);
     while (held.waiting().length) held.go(/./);
     await shop.close();
   }, { auto: true }],
 });
+const test = inFrontOf(() => everyKind());
+/** With results that come late, and an entry in the blocked file that can never match. */
+const surprised = inFrontOf(() => everyKind({ late: true, blocked: '- app: Checkout\n  version: 1234567\n  reason: x\n' }));
 const open = (page: Page, hash: string) => page.evaluate((to) => { location.hash = to; }, hash);
 const starts = ({ shop }: Slow) => shop.github.seen.filter((x) => x.endsWith('/dispatches')).length;
 const stage = (page: Page, name: string) => page.getByRole('list', { name: 'The way to Production' }).getByRole('listitem').filter({ has: page.getByRole('heading', { name, exact: true }) });
@@ -240,8 +256,7 @@ for (const [part, what] of [['Paths', '1 releaseCould not be read'], ['Versions'
     await expect(page.locator('.title .btn')).toHaveText('Could not be read');
     await open(page, '#/');
     slow.held.hold(/never/);
-    slow.shop.github.now = () => NOW + 10_000;
-    await page.clock.fastForward(10_000);
+    await slow.pass(10_000);
     await page.getByRole('button', { name: 'Read again' }).click();
     await expect(page.getByRole('checkbox', { name: /^Add Checkout / })).toBeEnabled();
     await expect(main(page)).not.toContainText('GitHub did not give everything');
@@ -254,7 +269,135 @@ test('the deployments of all apps come together, because an older one could belo
   await expect(main(page)).toContainText('Loading the deployments…');
   while (await slow.next());
   await expect(main(page)).not.toContainText('Loading');
-  await expect(page.locator('.log > li')).toHaveCount(31);
+  await expect(page.locator('.log > li')).toHaveCount(30);
   await page.getByRole('button', { name: 'Show older' }).click();
-  await expect(page.locator('.log > li')).toHaveCount(61);
+  await expect(page.locator('.log > li')).toHaveCount(60);
+});
+
+// ---- found by the reviewers
+const said = (page: Page) => page.locator('#live');
+const everything = async (slow: Slow, how = {}) => { await slow.first(); while (await slow.next(how)); slow.held.hold(/never/); };
+const Late = (name: string) => `Late-${name}`;
+
+surprised('results that come late and are bad: nothing moves, no number and no title is wrong, and the next read sorts and keeps the focus', async ({ page, slow }) => {
+  await slow.first();
+  const link = row(page, Late('test')).getByRole('link', { name: Late('test'), exact: true });
+  await link.focus();
+  const before = await places(page);
+  while (await slow.next());
+  await loaded(page);
+  stays({ ...before }, { ...before, ...await places(page) }, 'the end');
+  await expect(row(page, Late('prod'))).toContainText('What runs now is not known');
+  await expect(row(page, Late('test'))).toContainText('is not healthy on Test');
+  await expect(main(page)).toContainText('Look at each app');
+  await expect(main(page)).not.toContainText(/Ready for Production|Could not check/);
+  expect(await page.locator('.group .n').count()).toBe(0);
+  await expect(main(page)).toContainText('the board cannot use');
+  slow.held.hold(/never/);
+  await slow.pass(MINUTE);
+  await expect(main(page)).toContainText('Ready for Production3');
+  await expect(main(page)).toContainText('Needs attention4');
+  await expect(link).toBeFocused();
+});
+
+for (const width of [1280, 360]) surprised(`the page of an app whose results come late and are bad, ${width} px: nothing moves`, async ({ page, slow }) => {
+  await page.setViewportSize({ width, height: 800 });
+  await slow.first();
+  for (const app of ['late-prod', 'late-test']) {
+    if (app === 'late-test') { slow.held.hold(PARTS); await page.reload(); await expect(page.locator('.flow')).toHaveCount(0); while (!(await page.locator('.flow').isVisible())) await slow.next(); }
+    await open(page, `#/apps/${app}`);
+    await expect(stage(page, app === 'late-prod' ? 'Production' : 'Test')).toContainText('Loading');
+    const before = await places(page);
+    while (await slow.next());
+    await expect(stage(page, app === 'late-prod' ? 'Production' : 'Test')).toContainText('failed');
+    stays(before, await places(page), app);
+  }
+});
+
+test('a screen reader hears what is missing, and not that everything is there', async ({ page, slow }) => {
+  slow.shop.expected.push(/status of 502/);
+  await everything(slow, { fail: /Paths/ });
+  await expect(said(page)).toHaveText(/^GitHub did not give everything about Billing, Catalog, Checkout, /);
+});
+
+test('the sign-in ends in the middle: that is what is said, and nothing is loading for ever', async ({ page, slow }) => {
+  slow.shop.expected.push(/status of 401/);
+  await slow.first();
+  slow.shop.github.tokens.clear();
+  while (await slow.next());
+  await expect(said(page)).toHaveText('Your sign-in has ended. Sign in again.');
+  await expect(main(page)).not.toContainText('Loading');
+  await open(page, '#/deployments');
+  await expect(main(page)).not.toContainText(/Loading|No result reported/);
+});
+
+test('an app that is opened after a read failed: it loads, and so does its dialog, which says when the app has changed', async ({ page, slow }) => {
+  const { shop } = slow;
+  shop.expected.push(/status of 502/);
+  await everything(slow);
+  shop.github.instead = (what) => (/BoardFile/.test(what) ? new Response('', { status: 502 }) : undefined);
+  await slow.pass(MINUTE);
+  await expect(main(page)).toContainText('What you see was read');
+  await open(page, '#/apps/delivery');
+  await expect(main(page)).not.toContainText('Loading');
+  await open(page, '#/apps/catalog');
+  await expect(main(page)).not.toContainText('Loading');
+  slow.held.hold(/Paths/);
+  await open(page, '#/apps/checkout');
+  await page.getByRole('button', { name: 'Roll back Checkout', exact: true }).click();
+  await expect(page.getByRole('dialog')).toContainText('Loading older versions…');
+  shop.set('test', shop.build('Newer'), ['checkout']);
+  shop.github.instead = () => undefined;
+  slow.held.hold(/never/);
+  await slow.pass(MINUTE);
+  await expect(page.getByRole('dialog')).toContainText(/Checkout has changed since you opened this\. Open it again for older versions\.|versions to choose from/);
+});
+
+test('results that GitHub did not give are not called missing, and can be asked for again', async ({ page, slow }) => {
+  slow.shop.expected.push(/status of 502/);
+  await slow.first();
+  while (await slow.next({ fail: /Results/ }));
+  await expect(row(page, 'Wishlist')).toContainText('Could not be read');
+  await expect(main(page)).not.toContainText('No result reported');
+  await expect(main(page)).toContainText('GitHub did not give everything about Wishlist');
+  await expect(page.getByRole('button', { name: 'Read again' })).toHaveCount(1);
+});
+
+test('the last "Show older" leaves the focus at the first release that it brought', async ({ page, slow }) => {
+  await everything(slow);
+  await open(page, '#/apps/checkout');
+  await page.getByRole('button', { name: 'Show older' }).press('Enter');
+  const rows = page.locator('.versions tbody tr');
+  await expect(rows).toHaveCount(15);
+  await expect(rows.nth(10).getByRole('rowheader')).toBeFocused();
+});
+
+for (const how of ['every read is good', 'a read in between gets only a part', 'the file of the board is gone for one read']) test(`attack: a version that was chosen, released by somebody and taken back does not go out: ${how}`, async ({ page, slow }) => {
+  const { shop } = slow;
+  shop.expected.push(/status of 502/);
+  await everything(slow);
+  await page.getByRole('checkbox', { name: /^Add Checkout / }).check();
+  const approve = page.getByRole('button', { name: /^Approve and deploy/ });
+  await expect(approve).toBeVisible();
+  shop.set('prod', shop.commits.next, ['checkout']);
+  shop.set('prod', shop.commits.now, ['checkout']);
+  shop.set('test', shop.build('Newer'), ['checkout']);
+  if (how.includes('part')) {
+    shop.github.instead = (what) => (/History|Code/.test(what) ? new Response('', { status: 502 }) : undefined);
+    await slow.pass(MINUTE);
+    await expect(main(page)).toContainText('GitHub did not give everything about');
+    shop.github.instead = () => undefined;
+  }
+  if (how.includes('gone')) {
+    const text = shop.infra.commits.get(shop.infra.branches.main!)!.files[FILE]!;
+    shop.infra.commit({ files: { [FILE]: null } });
+    await slow.pass(MINUTE);
+    await expect(page.getByRole('table')).toHaveCount(0);
+    shop.infra.commit({ files: { [FILE]: text } });
+  }
+  await slow.pass(MINUTE);
+  await loaded(page);
+  await expect(row(page, 'Checkout')).toContainText('2 releases');
+  await expect(approve).toHaveCount(0);
+  expect(starts(slow)).toBe(0);
 });

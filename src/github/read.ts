@@ -35,11 +35,11 @@ type Result = 'healthy' | 'failed' | 'syncing' | 'unknown';
 /** A commit that gave an app another version in one environment. */
 interface VersionChange { /** null: the file cannot be read there. */ version: string | null; from: string | null; oid: Oid; at: string; by: string | null; /** The oldest commit read, so it may have been so before. */ edge: boolean }
 /** One app in one environment, and what is known about it. */
-interface Spot { app: App; env: EnvId; source: VersionFile; /** The image that Git asks for now. */ pin?: string; /** Newest first. */ changes: VersionChange[]; results: Map<Oid, { state: Result; at: string; /** The commit it was reported for. */ on: Oid }>; /** As in `Place`. */ confirmedAt?: string; unread?: Unread; /** GitHub did not give its older changes. */ cut?: true }
+interface Spot { app: App; env: EnvId; source: VersionFile; /** The image that Git asks for now. */ pin?: string; /** Newest first. */ changes: VersionChange[]; results: Map<Oid, { state: Result; at: string; /** The commit it was reported for. */ on: Oid }>; /** As in `Place`. */ confirmedAt?: string; unread?: Unread; /** GitHub did not give its older changes. */ cut?: true; /** The commits whose results were read. */ read?: Set<Oid> }
 /** The commits that touch a path, back from one commit. */
 interface Touches { oids: Set<Oid>; oldest: string; complete: boolean }
 /** One app, and what is found out about its releases on the way. */
-interface Draft { app: App; mine: Spot[]; prod: Spot | undefined; before: Spot | undefined; /** Versions, newest first. */ order: string[]; /** What each adds to the next one. */ ranges: (Range | Refused | null)[]; /** By version and path. */ touches: Map<string, Touches | Refused>; /** Of so many of the newest releases it is known what they bring. */ read: number; /** Of the app as a whole. */ unread?: Unread }
+interface Draft { app: App; mine: Spot[]; prod: Spot | undefined; before: Spot | undefined; /** Versions, newest first. */ order: string[]; /** What each adds to the next one. */ ranges: (Range | Refused | null)[]; /** By version and path. */ touches: Map<string, Touches | Refused>; /** Of so many of the newest releases it is known what they bring. */ read: number; /** Of the app as a whole. */ unread?: Unread; /** See `Snapshot`. */ unordered: boolean }
 /** The history of a repository, as far as it was read in this tab. */
 interface Walk {
   graph: Graph; /** In a page of the default branch. */ seen: Set<Oid>; /** Asked for, and on no page. */ tried: Set<Oid>;
@@ -251,6 +251,7 @@ export async function openBoard({ config, github, now, dryRun, cache, early }: O
 
     const commits: BranchCommit[] = [];
     const read = new Set<Oid>();
+    for (const spot of mine) spot.read = read;
     /** The gate counts results from an earlier time of the version too. */
     const counts = ({ app, env }: Spot) => app.gate !== 'none' && gateEnv(config, app) === env;
     /** Whether a commit was not read that can have a result which counts: the one of now, and without a result of now those of every earlier time. */
@@ -345,7 +346,7 @@ export async function openBoard({ config, github, now, dryRun, cache, early }: O
         gap(spot.app, spot.env, 'result', spot.confirmedAt ? 'none was found since it came back.'
           : read.has(now.oid) && !(problem && unread) ? `none was found${now.edge ? ' in what was read' : ''}. Argo CD has to report it to GitHub.`
           : problem || `it went there before the last ${commits.length} commits of ${repo}, so nobody looked it up.`, `${short(now.version)} on ${envName(spot.env)}`);
-        if (problem && unread) gaps.at(-1)!.unread = true;
+        if (problem && unread) { gaps.at(-1)!.unread = true; spot.unread = 'failed'; }
       }
       if (commits.length && mine.some((s) => s.changes.slice(1).some((c) => !read.has(c.oid)))) {
         gap(null, null, 'result', `only the last ${commits.length} commits of ${repo}, branch ${branch}, were read.`, 'older deployments');
@@ -451,9 +452,8 @@ export async function openBoard({ config, github, now, dryRun, cache, early }: O
     const prod = mine.find((s) => s.env === production);
     const before = mine.filter((s) => s !== prod).at(-1);
     const order = whole ? orderOf(app, before, prod) : [...new Set([before, prod].flatMap((s) => s?.changes[0]?.version ?? []))];
-    // Without the commit of a version nobody knows which one is newer.
-    const failed = mine.some((s) => s.cut) || order.some((version) => isOutage(known.get(codeKey(app.repo, version))));
-    return { app, mine, prod, before, order, ranges: [], touches: new Map(), read: 0, ...(!whole ? { unread: 'loading' } : failed ? { unread: 'failed' } : {}) };
+    const unordered = whole && order.some((version) => isOutage(known.get(codeKey(app.repo, version))));
+    return { app, mine, prod, before, order, ranges: [], touches: new Map(), read: 0, unordered, ...(!whole ? { unread: 'loading' } : mine.some((s) => s.cut) ? { unread: 'failed' } : {}) };
   });
   /** What the newer commit adds to the older one. */
   const rangeOf = (repo: string, older: Oid, newer: Oid) => once([repo, older, newer], async (): Promise<Range> => {
@@ -568,8 +568,11 @@ export async function openBoard({ config, github, now, dryRun, cache, early }: O
     const compared = order.filter((_, i) => ranges[i]);
     const missing = (version: string, i: number) => isOutage(known.get(codeKey(app.repo, version))) || isOutage(found[i]) || (ranges[i] && all.some((path) => isOutage(historyOf(version, path))));
     /** A path that no commit touches is more likely a typing mistake than a folder without changes. */
-    const mistaken = new Set(all.filter((path) => compared.length > 0 && compared.every((version) => { const h = historyOf(version, path); return !(h instanceof Refused) && h.oids.size === 0; })));
-    for (const path of mistaken) gap(app, null, paths.includes(path) ? 'changes' : 'migrations', `no commit touches ${path} in ${app.repo}. Check it in the configuration.`);
+    const mistaken = new Set(all.filter((path) => {
+      const read = compared.map((version) => historyOf(version, path)).filter((h): h is Touches => !(h instanceof Refused));
+      return read.length > 0 && read.every((h) => h.oids.size === 0);
+    }));
+    for (const path of mistaken) if (!compared.some((version) => historyOf(version, path) instanceof Refused)) gap(app, null, paths.includes(path) ? 'changes' : 'migrations', `no commit touches ${path} in ${app.repo}. Check it in the configuration.`);
     /** Whether a commit of a release touches one of the paths. Null when nobody can tell. */
     const touched = (version: string, some: string[], commit: CodeCommit): boolean | null => {
       const mine = some.map((path) => ({ path, history: historyOf(version, path) }));
@@ -617,13 +620,13 @@ export async function openBoard({ config, github, now, dryRun, cache, early }: O
     // Which version runs after a failure is not in Git.
     return state === 'failed' ? { version: null, wanted: now.version, health: 'unknown', at } : { version: now.version, health: state, at, ...(confirmedAt ? { confirmedAt } : {}) };
   }
-  const deploymentsOf = ({ app, source, changes, results }: Spot, releases: Release[]): Deployment[] => changes.flatMap(({ version, from, oid, at, by, edge }, i) => {
+  const deploymentsOf = ({ app, source, changes, results, read }: Spot, releases: Release[]): Deployment[] => changes.flatMap(({ version, from, oid, at, by, edge }, i) => {
     if (version === null) return [];
     const state = results.get(oid)?.state;
     // The oldest commit that was read may not be the one that released it, so nobody is named for it.
     // One that was replaced while it was running does not run any more.
     const status = state === 'healthy' ? 'done' : state === 'failed' ? 'failed' : state === 'syncing' && i === 0 ? 'running' : 'unknown';
-    return [{ id: `${app.id}@${oid}`, app: app.id, from, to: version, by: edge ? null : by, at, mode: deployMode(releases, from, version), status, url: edge ? null : `https://github.com/${source.repo}/commit/${oid}` }];
+    return [{ id: `${app.id}@${oid}`, app: app.id, from, to: version, by: edge ? null : by, at, mode: deployMode(releases, from, version), status, ...(status === 'unknown' && !read?.has(oid) ? { unread: 'failed' } : {}), url: edge ? null : `https://github.com/${source.repo}/commit/${oid}` }];
   });
 
   function snapshot(): Snapshot {
@@ -633,7 +636,7 @@ export async function openBoard({ config, github, now, dryRun, cache, early }: O
       const releases = releasesOf(draft);
       const entries = blocks.find(([id]) => id === app.target)?.[1].filter((e) => e.app === app.id) ?? [];
       return {
-        id: app.id, releases, unread, deployments: prod ? deploymentsOf(prod, unread ? [] : releases) : [],
+        id: app.id, releases, unread, deployments: prod ? deploymentsOf(prod, unread || draft.unordered ? [] : releases) : [],
         places: Object.fromEntries(mine.flatMap((s) => { const place = placeOf(s); return place ? [[s.env, place]] : []; })),
         blocked: releases.flatMap(({ version }) => {
           const entry = entries.find((e) => sameVersion(e.version, version));
@@ -644,6 +647,7 @@ export async function openBoard({ config, github, now, dryRun, cache, early }: O
     const all = [...gaps];
     gaps.length = own;
     const unread = apps.flatMap((a) => (a.unread ? [[a.id, a.unread] as const] : []));
+    const unordered = drafts.filter((d) => d.unordered).map((d) => d.app.id);
     return {
       kind: 'live', config, readAt: new Date(now).toISOString(), dryRun,
       can: { targets: [], unblock: false, orderAcrossTargets: false, rollbackWhileRunning: true },
@@ -653,7 +657,7 @@ export async function openBoard({ config, github, now, dryRun, cache, early }: O
       blocked: Object.fromEntries(apps.flatMap((a) => a.blocked)),
       runs: [],
       gaps: all.filter((g, i) => all.findIndex((o) => o.app === g.app && o.env === g.env && o.text === g.text) === i),
-      ...(unread.length ? { unread: Object.fromEntries(unread) } : {}),
+      ...(unread.length ? { unread: Object.fromEntries(unread) } : {}), ...(unordered.length ? { unordered } : {}),
     };
   }
   // ---- the parts, one after the other

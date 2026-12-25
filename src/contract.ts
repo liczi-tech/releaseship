@@ -72,6 +72,8 @@ export interface Release {
 export interface Deployment {
   id: string; app: AppId; from: Version | null; to: Version; by: string | null; at: string;
   mode: Mode | null; status: 'done' | 'failed' | 'running' | 'unknown'; url: string | null;
+  /** With the status "unknown": its result was not read, which is not the same as none. */
+  unread?: Unread;
 }
 export interface RunItem {
   app: AppId; from: Version | null; to: Version | null; mode: Mode | null;
@@ -127,6 +129,8 @@ export interface Snapshot {
   gaps: Gap[];
   /** Apps of which only `apps` counts by now. Their releases, deployments and blocks are not known, and the rules allow nothing. */
   unread?: Record<AppId, Unread>;
+  /** Apps of which GitHub did not give a commit, so nobody knows which version is newer. Nothing new goes out, and a rollback can. */
+  unordered?: AppId[];
 }
 
 // ---- what the board asks for

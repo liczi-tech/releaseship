@@ -369,7 +369,7 @@ test('gate: the result from before is looked for on older pages, and what cannot
     let page = 0;
     w.github.instead = (what) => (what.endsWith('Results') && ++page > readable ? new Response('', { status: 502 }) : undefined);
     const s = await read(w);
-    assert.deepEqual(gate(w, s, two), UNCONFIRMED);
+    assert.deepEqual(gate(w, s, two), { action: null, why: 'unread' }); // not "no result": GitHub did not give it
     assert.match(gaps(s, 'result').join(), /GitHub did not answer/);
     assert.ok(s.gaps.some((g) => g.env === 'test' && g.unread));
   }
@@ -397,7 +397,7 @@ test('gate: an older success does not count while the commit of a newer time was
     };
     const again = (what: string) => (what.endsWith('Results') ? new Response('', { status: 502 }) : undefined);
     const s = await read(w);
-    assert.deepEqual([gate(w, s, w.two), place(s)!.confirmedAt], [UNCONFIRMED, undefined], String(later));
+    assert.deepEqual([gate(w, s, w.two), place(s)!.confirmedAt], [{ action: null, why: 'unread' }, undefined], String(later));
   }
 });
 
@@ -874,7 +874,7 @@ test('asking: a failed answer is not kept', async () => {
     w.github.instead = (what) => (failing.test(what) || /History/.test(what) ? new Response('', { status: 500 }) : undefined);
     const s = await read(w, cache);
     assert.deepEqual([s.releases.checkout![0]!.changes, s.releases.checkout![0]!.migration, s.releases.checkout![0]!.unread], [null, null, 'failed'], String(failing));
-    assert.deepEqual(s.unread, failing.test('Code') ? { checkout: 'failed' } : undefined, 'without their commits nobody knows the order of the versions');
+    assert.deepEqual([s.unread, s.unordered], [undefined, failing.test('Code') ? ['checkout'] : undefined], 'without their commits nobody knows the order of the versions');
     assert.match(gaps(s, 'changes').join(), /GitHub did not answer/, String(failing));
   }
   w.github.instead = () => undefined;

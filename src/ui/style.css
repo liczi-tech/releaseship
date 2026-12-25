@@ -176,7 +176,8 @@ tbody tr { border-top: 1px solid var(--line); }
 .matrix thead th:last-child { width: 33%; }
 /* Room for what a part that is still loading can say, so that the rows below stay where they are. */
 .roomy .cell, .roomy .news { min-height: 84px; }
-thead.roomy .sub { min-height: 38px; }
+thead.roomy .sub { min-height: 57px; }
+.stage.roomy .sub { min-height: 57px; }
 .later { visibility: hidden; }
 .picked { background: var(--picked); }
 .now { background: light-dark(#f2faf6, #0d2b33); }

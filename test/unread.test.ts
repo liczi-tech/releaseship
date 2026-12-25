@@ -105,3 +105,31 @@ test('unread: a dialog goes on with a newer snapshot only when that says the sam
     assert.equal(sameFacts(seen, next(more), 'checkout'), false, Object.keys(more)[0]);
   }
 });
+
+test('unread: what could not be read keeps a deploy back, whatever else stands in its way on the screen', () => {
+  const releases = { checkout: V.map((v, i) => release(v, i === 0 ? 'failed' : undefined)) };
+  const s = shop({ releases, apps: { checkout: { test: place(V[0], { health: 'unknown' }), prod: place(V[2]) } } });
+  s.releases.checkout![0]!.tested = 'unknown';
+  assert.deepEqual([action(s, V[0]).why, checkSeen(request(V[0]), s)?.code], ['unconfirmed', 'unread'], 'its result can arrive before the click');
+});
+
+test('unread: when nobody can put the versions in order, nothing new goes out, and a rollback does', () => {
+  const s = shop({ unordered: ['checkout'] });
+  assert.deepEqual([action(s, V[0]), plan(s), checkSeen(request(V[0]), s)?.code], [UNREAD, [], 'unread']);
+  assert.deepEqual(status(s), { kind: 'unread', guess: 'ready', to: V[0], direct: false, unread: 'failed' }, 'and how many wait is not known either');
+  assert.deepEqual([action(s, V[3]), checkSeen(request(V[3]), s)], [{ action: 'rollback' }, null]);
+  assert.equal((checkFresh(request(V[0]), shop(), { ...s, config: shop().config }) as { code: string }).code, 'moved');
+  const seen = shop();
+  assert.equal((checkFresh(request(V[0]), seen, { ...s, config: seen.config }) as { code: string }).code, 'unread', 'also after the click');
+  const back = shop({ unordered: ['checkout'], apps: { checkout: { test: place(V[3]), prod: place(V[2]) } } });
+  assert.equal(status(back).kind, 'unread', 'not up to date: the one on test may be newer');
+});
+
+test('unread: a result that GitHub did not give is not a missing one, on test and on production', () => {
+  const lost = { health: 'unknown' as const, unread: 'failed' as const };
+  const onTest = shop({ apps: { checkout: { test: place(V[0], lost), prod: place(V[2]) } } });
+  onTest.releases.checkout![0]!.tested = 'unknown';
+  assert.deepEqual([action(onTest, V[0]), status(onTest).kind, status(onTest).unread], [UNREAD, 'unread', 'failed']);
+  const onProduction = shop({ apps: { checkout: { test: place(V[2]), prod: place(V[2], lost) } } });
+  assert.deepEqual([status(onProduction).kind, status(onProduction).guess], ['unread', 'same'], 'it may have failed');
+});

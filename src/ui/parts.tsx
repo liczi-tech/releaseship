@@ -1,5 +1,5 @@
 // Parts that several pages share.
-import type { ReactNode } from 'react';
+import { useEffect, useRef, type ReactNode } from 'react';
 import type { App, AppId, Place, Release, Run, RunItem, Unread, Version } from '../contract.ts';
 import { gateEnv, githubSteps, type PlanItem } from '../model.ts';
 import { useBoard } from './context.ts';
@@ -57,7 +57,7 @@ export const Move = ({ app, from, to }: { app: AppId; from: Version | null; to: 
 /** The mark and the words for one app on one environment. Only a reported result may look healthy. */
 export function healthOf(here: Place | undefined): { kind: MarkKind; name: string; tone: string } {
   if (!here) return { kind: 'none', name: 'Version not readable', tone: '' };
-  if (here.unread) return here.unread === 'loading' ? { kind: 'load', name: 'Loading…', tone: '' } : { kind: 'none', name: 'Result could not be read', tone: '' };
+  if (here.unread) return here.unread === 'loading' ? { kind: 'load', name: 'Loading…', tone: '' } : { kind: 'none', name: 'Could not be read', tone: '' };
   if (here.wanted) return { kind: 'bad', name: 'Failed', tone: 'alarm' };
   if (here.health === 'degraded') return { kind: 'bad', name: 'Not healthy', tone: 'alarm' };
   if (here.health === 'syncing') return { kind: 'run', name: 'Deploying', tone: '' };
@@ -112,6 +112,19 @@ export function What({ r }: { r: Release }) {
 }
 /** Why nobody knows whether there is a migration. */
 export const uncheckedMigrations = (releases: Release[]) => (releases.some((r) => r.unread) ? 'Migrations could not be read' : releases.some((r) => r.migration === null) ? 'Migrations are not checked for this app' : null);
+
+/** Shows more lines of a long list. When there is nothing older it goes, and the focus goes on to the first line that it brought. */
+export function Older({ rows, total, lines, show, children }: { rows: number; total: number; /** Selects the lines. */ lines: string; show: () => void; children?: ReactNode }) {
+  const next = useRef<number | null>(null);
+  useEffect(() => {
+    const line = next.current === null || rows < total ? null : document.querySelectorAll<HTMLElement>(lines)[next.current];
+    next.current = null;
+    if (!line) return;
+    line.tabIndex = -1;
+    line.focus({ preventScroll: true });
+  }, [rows]);
+  return total > rows ? <div className="older"><button className="btn quiet" onClick={() => { next.current = rows; show(); }}>Show older</button>{children}</div> : null;
+}
 
 /** In the place of a button that needs what is not read yet. */
 export const Unready = ({ app, unread, look = 'line' }: { app: App; unread: Unread; look?: string }) => {
