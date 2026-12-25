@@ -52,7 +52,7 @@ Status is one of: ready, waiting, in progress, in review, done.
 | 13 | [First things first](tasks/13-first-things-first.md): what runs now shows at once, older releases when somebody opens them | 05, 09 | in review | agent |
 | 14 | [How far a release is](tasks/14-progress.md): a bar from the click to the result, and one link to GitHub | 05, 13 | in review | agent |
 | 17 | [A quiet matrix](tasks/17-quiet-matrix.md): while an app deploys, its cell shows only the bar | 14 | done | agent |
-| 18 | [Release to more than one environment](tasks/18-several-environments.md): the rules, the screen, the demo | 17 | in review | agent |
+| 18 | [Release to more than one environment](tasks/18-several-environments.md): the rules, the screen, the demo. Also the choice by column, the apps by name, and the demo from the sign-in | 17 | in review | agent |
 | 19 | [A demo that people can play with](tasks/19-demo.md): commits, stories, a configuration change. Also the link in the README | 18 | waiting | agent |
 | 20 | [The live board releases to more than one environment](tasks/20-live-environments.md) | 18 | waiting | agent |
 | 21 | [A skill that sets a project up](tasks/21-setup-skill.md), the check of a board file, and the prompt in the README | 08 | waiting | agent |

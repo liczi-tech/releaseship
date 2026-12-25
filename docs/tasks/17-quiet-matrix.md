@@ -15,7 +15,7 @@ the page of the app.
   a failure after the run ended, a trial whose workflow runs the app anyway, and what was seen last before the sign-in ended.
 - **A failure that Argo CD reports while the run goes on** is the thick part of the bar, and "failed" in its name. It can be told without
   colour, and also where the system replaces the colours of the page.
-- **The list, the page of an app, "Deployments" and the dialog** did not change.
+- **The list, "Deployments" and the dialog** did not change. The page of an app followed with 18: there too only the bar, because the list beside it has the words.
 - **The row keeps its height** from one part to the next.
 
 ## Acceptance criteria

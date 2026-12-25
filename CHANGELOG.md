@@ -79,3 +79,11 @@ Format: [Keep a Changelog](https://keepachangelog.com/).
   board refuses that field for now, and works as before.
 - Why a version cannot go out is said with the names from your file, such as "is not healthy on Stage".
 - A board with more than two environments has narrow columns that fit, and says that builds before the last two are not visible.
+- Choose the environment in the head of its column, or on its card on the page of an app. The table keeps the place and the size of everything when you choose
+  another one, and the environments get most of its room.
+- The dashboard sorts the apps by name. "Group by status" brings the groups back, and your device remembers it.
+- What waits stands apart from the environments. Open a row to read all of it, also the reason why an app cannot be released.
+- While an app deploys, its page shows the bar, and the list at the right has the words.
+- "Open demo" on the sign-in page, and a way back from the demo.
+- The arrow of a list no longer stands at its border.
+- The list to approve moves to the lower edge below 1260 px, and not only below 1180, so that the environments have room.

@@ -201,3 +201,11 @@ follows from them and stands unless the owner changes it.
     proven one is, and `npm run check` needs Python 3 from then on. *Rejected:* a script with the names inside, as in our own.
 46. **The skill fetches this repository instead of carrying copies** (21): documents, template and the check come from one commit, which its plan names. **The price:** it needs the network, and access to this
     repository. *Rejected:* copies in `references/`, which get old; an npm package, which is one more thing to publish and to trust.
+
+## How the board looks
+
+47. **The head of a column is the choice, and nothing moves with it** (18), decided by the owner on 25 December 2026. Every head says "Release here", and only the look says which one is
+    chosen. The environments share the room of the table, and what waits gets the width of two of them at most. **The price:** beside the list, at 1280 px, the title of what waits is cut
+    early, and whole only when the row is open. *Rejected:* a bar above the table; "Releasing" in the chosen head, which reads as if a release were running; rows as high as their text.
+48. **The apps are sorted by name** (18), decided by the owner on 25 December 2026, and grouped by status when somebody chooses that. The device remembers it, as it does the theme.
+49. **The page of an app says each thing once** (18), decided by the owner on 25 December 2026: the words about a run are in the list beside it, and the tile has the bar. A failure is said in both.
