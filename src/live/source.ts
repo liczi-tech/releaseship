@@ -6,7 +6,7 @@ import { createGitHub, signedOut, type GitHub } from '../github/client.ts';
 import { openBoard, readAccess, type Access, type Cache, type Reading } from '../github/read.ts';
 import { createRuns, type Runs } from '../github/runs.ts';
 import { needNetwork, startWorkflow } from '../github/start.ts';
-import { checkFresh, checkRequest, checkSeen, neededRows, type Pin } from '../model.ts';
+import { checkFresh, checkRequest, checkSeen, envName, lastEnv, neededRows, type Pin } from '../model.ts';
 import { boardName, readConfig, type BoardId } from './board-file.ts';
 import { findBoards } from './boards.ts';
 import type { KeptBoards } from './kept.ts';
@@ -298,6 +298,8 @@ export function createLiveSource({ login, trouble, board, kept, fetch, now }: Op
     close() { closed = true; drop(); },
     async release(request, seen) {
       if (isSignedOut()) throw signedOut();
+      // The workflow is not told the environment, so it would release to the last one.
+      if (request.env !== lastEnv(seen.config)) throw new Refused({ code: 'not-releasable', text: `This page cannot release to ${envName(seen.config, request.env)} yet. Nothing was started.` });
       const wrong = checkRequest(seen.config, request) ?? checkSeen(request, seen);
       if (wrong) throw new Refused(wrong);
       const apps = request.items.map((i) => i.app);

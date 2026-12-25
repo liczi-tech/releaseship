@@ -9,7 +9,7 @@ export type Mode = 'deploy' | 'rollback' | 'redeploy';
 
 // ---- configuration (schema/releaseship.schema.json)
 export type Target =
-  | { type: 'pin'; repo: string; workflow: string; branch?: string; blocked?: string }
+  | { type: 'pin'; repo: string; workflow: string; branch?: string; blocked?: string; /** Where its workflow releases to. Missing: only to the last environment. */ environments?: EnvId[] }
   | { type: 'tag'; repo: string; prefix: string };
 export interface VersionFile { repo: string; file: string; image: string; branch?: string }
 export interface App {
@@ -43,7 +43,7 @@ export interface Place {
   sync?: 'out';
   at: string | null;
   /**
-   * Before production, and only while `health` is unknown: this version was there before, and its newest result was good.
+   * On an environment that is a gate, and only while `health` is unknown: this version was there before, and its newest result was good.
    * When that was reported. The gate counts it (decision 16), and it must not be shown as the health of now.
    */
   confirmedAt?: string;
@@ -62,15 +62,15 @@ export interface Release {
   at: string | null;
   /** null: cannot be told. Never show it as "no migration". */
   migration: boolean | null;
-  /** Its last result on the environment before production. Missing: the source does not say (demo). */
-  tested?: 'healthy' | 'failed' | 'unknown';
+  /** Its last result on each environment that is a gate. Missing: the source does not say. */
+  tested?: Partial<Record<EnvId, 'healthy' | 'failed' | 'unknown'>>;
   /** Commits it adds to the release before it. null: cannot be told. Missing: `title` says it all (demo). */
   changes?: Change[] | null;
   /** `changes` and `migration` were not read, which is not the same as "cannot be told". */
   unread?: Unread;
 }
 export interface Deployment {
-  id: string; app: AppId; from: Version | null; to: Version; by: string | null; at: string;
+  id: string; app: AppId; env: EnvId; from: Version | null; to: Version; by: string | null; at: string;
   mode: Mode | null; status: 'done' | 'failed' | 'running' | 'unknown';
   /** The commit. Null when nobody can tell which one it was (then `at` is not when it went out), and in the demo. */
   url: string | null;
@@ -97,6 +97,8 @@ export interface RunItem {
   notes?: string[];
 }
 export interface Run {
+  /** One run releases to one environment. null: nobody can tell which. */
+  env: EnvId | null;
   /** `target`: a key in `targets`. Missing: the source does not say (demo). */
   id: string; target?: string; url: string | null; startedBy: 'board' | 'elsewhere'; at: string; inOrder: boolean; dryRun: boolean;
   status: 'running' | 'done' | 'failed' | 'refused' | 'unknown';
@@ -136,7 +138,7 @@ export interface Snapshot {
   /** Newest first. */
   releases: Record<AppId, Release[]>;
   apps: Record<AppId, Record<EnvId, Place>>;
-  /** Production only, newest first. */
+  /** Of every environment that can be released to, newest first. */
   deployments: Deployment[];
   /** Reason by "app@version". */
   blocked: Record<string, string>;
@@ -151,10 +153,11 @@ export interface Snapshot {
 
 // ---- what the board asks for
 export interface ReleaseRequest {
+  env: EnvId;
   /** `from` is what Git asked for when the person looked, so a change since then is noticed. */
   items: { app: AppId; from: Version; to: Version }[];
   inOrder: boolean;
-  /** Blocks the version production leaves. Only with one item. */
+  /** Blocks the version that the environment leaves, and for all of them. Only with one item. */
   block: string | null;
 }
 export interface Started { runId: string | null; url: string | null }

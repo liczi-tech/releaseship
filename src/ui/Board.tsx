@@ -189,7 +189,7 @@ function BoardOf({ source, viewer }: { source: Source; viewer: Viewer | null }) 
     for (const run of snapshot.runs.filter((r) => r.missing && r.startedBy === 'board' && !r.dryRun && !missed.current.has(r.id))) {
       missed.current.add(run.id);
       const known = beforeRun.current.get(run.id) ?? new Set([...snapshot.runs, ...snapshot.deployments].map((x) => x.id).filter((id) => id !== run.id));
-      const starts = run.items.map((i): LostStart => ({ app: i.app, to: i.to!, call: run.items.map((x) => x.app), starts: 1, known, at: Date.now(), run: run.id })); // the page sent them, so it knows the versions
+      const starts = run.items.map((i): LostStart => ({ app: i.app, env: run.env!, to: i.to!, call: run.items.map((x) => x.app), starts: 1, known, at: Date.now(), run: run.id })); // the page sent them, so it knows the versions
       setLost((all) => [...all, ...starts.filter((s) => !all.some((x) => x.app === s.app))]);
     }
     const complete = whole.current;
@@ -200,7 +200,7 @@ function BoardOf({ source, viewer }: { source: Source; viewer: Viewer | null }) 
         const here = snapshot.apps[id]?.[snapshot.config.environments.at(-1)!.id];
         if (snapshot.unread?.[id]) return true; // nothing is known against it, and it does not go out meanwhile
         const old = complete.get(id);
-        if (old && releasedSince(old, snapshot, id, to)) return false;
+        if (old && releasedSince(old, snapshot, id, to, snapshot.config.environments.at(-1)!.id)) return false;
         return ['deploy', null].includes(deployMode(snapshot.releases[id], here?.wanted ?? here?.version ?? null, to));
       });
       return left.length === now.size ? now : new Map(left);
@@ -330,8 +330,8 @@ function BoardOf({ source, viewer }: { source: Source; viewer: Viewer | null }) 
   const plan = planList(config, snapshot, list).filter((i) => !busy(i.app));
 
   /** What a call asks for, as a run in its first part. */
-  const askedRun = ({ items, inOrder }: ReleaseRequest, seen: Snapshot, at: string): Run => ({
-    id: `asked-${items.map((i) => i.app).join()}`, url: null, startedBy: 'board', at, inOrder, dryRun: seen.dryRun, status: 'running', refusal: [],
+  const askedRun = ({ env, items, inOrder }: ReleaseRequest, seen: Snapshot, at: string): Run => ({
+    id: `asked-${items.map((i) => i.app).join()}`, env, url: null, startedBy: 'board', at, inOrder, dryRun: seen.dryRun, status: 'running', refusal: [],
     items: items.map((i) => ({ ...i, mode: deployMode(seen.releases[i.app], i.from, i.to), state: 'waiting', part: 0, url: null })),
   });
   /** One call to the source. Never repeated: when no answer came back, it may have started, and its apps are held.
@@ -366,7 +366,7 @@ function BoardOf({ source, viewer }: { source: Source; viewer: Viewer | null }) 
         const at = Date.now();
         setLost((all) => [...all.filter((s) => !apps.includes(s.app)), ...request.items.map(({ app: id, to }) => {
           const earlier = all.find((s) => s.app === id);
-          return { app: id, to, call: apps, starts: (earlier?.starts ?? 0) + 1, known: earlier?.known ?? known, at };
+          return { app: id, env: request.env, to, call: apps, starts: (earlier?.starts ?? 0) + 1, known: earlier?.known ?? known, at };
         })]);
       }
       say(''); // so that the same words are heard again with the next try
@@ -390,14 +390,14 @@ function BoardOf({ source, viewer }: { source: Source; viewer: Viewer | null }) 
     const no: Problem[] = [];
     setList((now) => new Map([...now].filter(([id]) => items.some((i) => i.app === id) || isHeld(id)))); // what else could not go out now is not kept for later
     // The bars of all begin at the click. Those that wait for the call before have no time yet.
-    const next = groups.map((items) => askedRun({ items, inOrder: false, block: null }, snapshot!, ''));
+    const next = groups.map((items) => askedRun({ env: view.last.id, items, inOrder: false, block: null }, snapshot!, ''));
     setAsking((all) => [...next, ...all]);
     for (const [n, group] of groups.entries()) {
       setAsking((all) => all.filter((r) => r !== next[n]));
       // While an earlier call was open, a person may have taken an app out again, or started it another way.
       const still = n === 0 ? group : group.filter((i) => latest.current.get(i.app) === i.to && !pending.current.held(i.app) && !pending.current.sent(i.app));
       if (still.length === 0) continue;
-      const problem = await send({ items: still, inOrder: inOrder && groups.length === 1 && still.length > 1, block: null });
+      const problem = await send({ env: view.last.id, items: still, inOrder: inOrder && groups.length === 1 && still.length > 1, block: null });
       if (problem) no.push(problem.app || groups.length === 1 ? problem : { ...problem, text: `${still.map((i) => nameOf(i.app)).join(', ')}: ${problem.text}` });
     }
     refuse(no);

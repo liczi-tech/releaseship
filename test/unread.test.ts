@@ -6,11 +6,11 @@ import { appStatus, checkFresh, checkSeen, earlierVersions, neededRows, planList
 import { board, service } from './fixtures/harbor-shop.ts';
 
 const V = [4, 3, 2, 1].map((n) => String(n).repeat(40)) as [string, string, string, string]; // newest first
-const release = (version: string, unread?: Unread): Release => ({ version, label: version.slice(0, 7), commit: version, title: 'Work', by: 'ida', at: null, tested: 'healthy', ...(unread ? { migration: null, changes: null, unread } : { migration: false, changes: [] }) });
+const release = (version: string, unread?: Unread): Release => ({ version, label: version.slice(0, 7), commit: version, title: 'Work', by: 'ida', at: null, tested: { test: 'healthy' }, ...(unread ? { migration: null, changes: null, unread } : { migration: false, changes: [] }) });
 const place = (version: string, more: Partial<Place> = {}): Place => ({ version, health: 'healthy', at: '2026-12-20T00:00:00Z', ...more });
 /** Test runs the newest, production the second oldest, and before that the oldest. */
 function shop(more: Partial<Snapshot> = {}, app: App = service('checkout')): Snapshot {
-  const deployed = (to: string, from: string | null, id: string) => ({ id, app: 'checkout', from, to, by: 'ida', at: '2026-12-20T00:00:00Z', mode: 'deploy' as const, status: 'done' as const, url: null });
+  const deployed = (to: string, from: string | null, id: string) => ({ id, app: 'checkout', env: 'prod', from, to, by: 'ida', at: '2026-12-20T00:00:00Z', mode: 'deploy' as const, status: 'done' as const, url: null });
   return {
     kind: 'live', config: board([app]), readAt: '2026-12-23T10:00:00Z', dryRun: false, can: { targets: ['pin'], unblock: false, orderAcrossTargets: false, rollbackWhileRunning: true },
     releases: { checkout: V.map((v) => release(v)) }, apps: { checkout: { test: place(V[0]), prod: place(V[2]) } },
@@ -21,7 +21,7 @@ const app = (s: Snapshot) => s.config.apps[0]!;
 const status = (s: Snapshot) => appStatus(s.config, app(s), s);
 const action = (s: Snapshot, version: string) => releaseAction(s.config, app(s), s, version);
 const plan = (s: Snapshot, version = V[0]) => planList(s.config, s, new Map([['checkout', version]]));
-const request = (to: string, from = V[2]) => ({ items: [{ app: 'checkout', from, to }], inOrder: false, block: null });
+const request = (to: string, from = V[2]) => ({ env: 'prod', items: [{ app: 'checkout', from, to }], inOrder: false, block: null });
 const UNREAD = { action: null, why: 'unread' };
 
 test('unread: everything known, as a measure for the rest', () => {
@@ -58,7 +58,7 @@ test('unread: what the first part already proves is not called loading', () => {
 test('unread: the guess, which only says where the row stands', () => {
   const guess = (more: Partial<Snapshot>, a?: App) => status(shop({ unread: { checkout: 'loading' }, releases: { checkout: [release(V[0], 'loading'), release(V[2], 'loading')] }, deployments: [], ...more }, a)).guess;
   assert.equal(guess({}), 'ready');
-  assert.equal(guess({ apps: { checkout: { test: place(V[0], { health: 'unknown', unread: 'loading' }), prod: place(V[2]) } }, releases: { checkout: [{ ...release(V[0], 'loading'), tested: 'unknown' }, release(V[2], 'loading')] } }), 'ready', 'its result is probably on the next page');
+  assert.equal(guess({ apps: { checkout: { test: place(V[0], { health: 'unknown', unread: 'loading' }), prod: place(V[2]) } }, releases: { checkout: [{ ...release(V[0], 'loading'), tested: { test: 'unknown' } }, release(V[2], 'loading')] } }), 'ready', 'its result is probably on the next page');
   assert.equal(guess({ blocked: { [`checkout@${V[0]}`]: 'Broken' } }), 'blocked');
   assert.equal(guess({}, service('checkout', { target: null })), 'by-hand');
 });
@@ -93,8 +93,8 @@ test('unread: the read after the click needs no changes, but all the facts', () 
 test('unread: older deployments that arrive with a later part were not made since', () => {
   const [now, before] = shop().deployments;
   const early = { deployments: [now!], unread: { checkout: 'loading' as const } };
-  assert.equal(releasedSince(early, { deployments: [now!, before!] }, 'checkout', V[3]), false);
-  assert.equal(releasedSince({ deployments: [now!] }, { deployments: [now!, before!] }, 'checkout', V[3]), true);
+  assert.equal(releasedSince(early, { deployments: [now!, before!] }, 'checkout', V[3], 'prod'), false);
+  assert.equal(releasedSince({ deployments: [now!] }, { deployments: [now!, before!] }, 'checkout', V[3], 'prod'), true);
 });
 
 test('unread: a dialog goes on with a newer snapshot only when that says the same about the app', () => {
@@ -109,7 +109,7 @@ test('unread: a dialog goes on with a newer snapshot only when that says the sam
 test('unread: what could not be read keeps a deploy back, whatever else stands in its way on the screen', () => {
   const releases = { checkout: V.map((v, i) => release(v, i === 0 ? 'failed' : undefined)) };
   const s = shop({ releases, apps: { checkout: { test: place(V[0], { health: 'unknown' }), prod: place(V[2]) } } });
-  s.releases.checkout![0]!.tested = 'unknown';
+  s.releases.checkout![0]!.tested = { test: 'unknown' };
   assert.deepEqual([action(s, V[0]).why, checkSeen(request(V[0]), s)?.code], ['unconfirmed', 'unread'], 'its result can arrive before the click');
 });
 
@@ -128,7 +128,7 @@ test('unread: when nobody can put the versions in order, nothing new goes out, a
 test('unread: a result that GitHub did not give is not a missing one, on test and on production', () => {
   const lost = { health: 'unknown' as const, unread: 'failed' as const };
   const onTest = shop({ apps: { checkout: { test: place(V[0], lost), prod: place(V[2]) } } });
-  onTest.releases.checkout![0]!.tested = 'unknown';
+  onTest.releases.checkout![0]!.tested = { test: 'unknown' };
   assert.deepEqual([action(onTest, V[0]), status(onTest).kind, status(onTest).unread], [UNREAD, 'unread', 'failed']);
   assert.deepEqual(action(shop({ apps: { checkout: { test: place(V[0]), prod: place(V[2], lost) } } }), V[0]), UNREAD, 'what runs now belongs to it');
   const onProduction = shop({ apps: { checkout: { test: place(V[2]), prod: place(V[2], lost) } } });
@@ -136,7 +136,7 @@ test('unread: a result that GitHub did not give is not a missing one, on test an
 });
 
 test('unread: a version that never ran does not become one that nobody knows about, because the read after the click lost its result', () => {
-  const past = (status: 'failed' | 'unknown') => shop({ deployments: [{ id: 'x', app: 'checkout', from: V[2]!, to: V[3]!, by: 'Sam', at: '2026-12-20T10:00:00Z', mode: 'deploy', status, url: null, ...(status === 'unknown' ? { unread: 'failed' as const } : {}) }] });
+  const past = (status: 'failed' | 'unknown') => shop({ deployments: [{ id: 'x', app: 'checkout', env: 'prod', from: V[2]!, to: V[3]!, by: 'Sam', at: '2026-12-20T10:00:00Z', mode: 'deploy', status, url: null, ...(status === 'unknown' ? { unread: 'failed' as const } : {}) }] });
   const [seen, fresh] = [past('failed'), past('unknown')];
   assert.deepEqual([action(seen, V[3]).why, action(fresh, V[3])], ['never-ran', { action: 'rollback', unsure: true }]);
   assert.equal((checkFresh(request(V[3]), seen, { ...fresh, config: seen.config }) as { code: string }).code, 'never-ran');

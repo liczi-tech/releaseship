@@ -45,7 +45,7 @@ const at = (version: string, ago: number, health: Place['health'] = 'healthy'): 
 /** `ago` is when the release reached test (or was built, for an app without test). */
 const release = (version: string, sha: string, ago: number, by: string, title: string, more?: { migration: boolean }): DemoRelease => ({ version, sha, ago, by, title, ...more });
 const base = (version: string) => release(version, '9f31c2e', 2 * HOUR, 'Renovate', 'Update the base image (security fixes)');
-const deployed = (id: number, app: string, from: string, to: string, ago: number, by: string, status: Deployment['status'] = 'done'): DemoDeployment => ({ id, app, from, to, ago, by, status, mode: 'deploy' });
+const deployed = (id: number, app: string, from: string, to: string, ago: number, by: string, status: Deployment['status'] = 'done'): DemoDeployment => ({ id, app, env: 'prod', from, to, ago, by, status, mode: 'deploy' });
 const migration = { migration: true };
 
 export const state: DemoState = {

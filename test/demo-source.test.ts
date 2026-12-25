@@ -23,7 +23,7 @@ function demo(t: TestContext) {
 }
 const item = { catalog: { app: 'catalog', from: '1.13.0', to: '1.14.1' }, checkout: { app: 'checkout', from: '2.6.0', to: '2.8.1' }, storefront: { app: 'storefront', from: '6.2.0', to: '6.3.1' } };
 const back = { app: 'checkout', from: '2.6.0', to: '2.4.0' };
-const send = (source: Source, items: ReleaseRequest['items'], more?: Partial<ReleaseRequest>) => source.release({ items, inOrder: false, block: null, ...more }, source.getSnapshot()!);
+const send = (source: Source, items: ReleaseRequest['items'], more?: Partial<ReleaseRequest>) => source.release({ env: 'prod', items, inOrder: false, block: null, ...more }, source.getSnapshot()!);
 const refused = (code: string, app?: string) => (e: unknown) => {
   assert.ok(e instanceof Refused);
   assert.deepEqual([e.problem.code, e.problem.app], [code, app]);
@@ -40,7 +40,7 @@ test('the snapshot: dates instead of ages, a label for every release, and what t
   assert.equal(s.apps.inventory!.prod!.sync, 'out');
   assert.deepEqual(s.releases.checkout![2], { version: '2.7.0', label: '2.7.0', commit: 'd15b3c8', title: 'Refunds by order line', by: 'Tom', at: '2026-12-21T12:00:00.000Z', migration: true });
   assert.ok(Object.values(s.releases).flat().every((r) => r.label === r.version && typeof r.migration === 'boolean'));
-  assert.deepEqual(s.deployments[0], { id: '21', app: 'payments', from: '5.0.0', to: '5.0.1', by: 'Lena', at: '2026-12-21T12:00:00.000Z', mode: 'deploy', status: 'done', url: null });
+  assert.deepEqual(s.deployments[0], { id: '21', app: 'payments', env: 'prod', from: '5.0.0', to: '5.0.1', by: 'Lena', at: '2026-12-21T12:00:00.000Z', mode: 'deploy', status: 'done', url: null });
 });
 
 test('side by side: all start at once, and each takes three phases', async (t) => {
@@ -165,7 +165,7 @@ test('what the model does not allow is refused, with a sentence and the app', as
 
 // ---- how a deployment is written down
 const first = () => createDemoSource({ data }).getSnapshot()!;
-const finish = (s: Snapshot, app: string, to: string, ok: boolean) => finishDeployment(s, { app, to, by: 'You', at: new Date().toISOString() }, ok);
+const finish = (s: Snapshot, app: string, to: string, ok: boolean) => finishDeployment(s, { app, env: 'prod', to, by: 'You', at: new Date().toISOString() }, ok);
 const appOf = (s: Snapshot, id: string) => s.config.apps.find((a) => a.id === id)!;
 const act = (s: Snapshot, id: string, version: string) => releaseAction(s.config, appOf(s, id), s, version);
 

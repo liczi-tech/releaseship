@@ -410,8 +410,8 @@ test.describe('approving on a live source', () => {
     await page.evaluate(() => window.script.answer({ runId: 'run-2' }));
     await expect(approve(page)).toHaveCount(0);
     expect(await asked(page)).toEqual([
-      { items: [{ app: 'checkout', from: '0260'.repeat(10), to: '0281'.repeat(10) }, { app: 'catalog', from: 'catalog-2', to: 'catalog-3' }], inOrder: false, block: null },
-      { items: [{ app: 'search', from: 'search-2', to: 'search-3' }], inOrder: false, block: null }]);
+      { env: 'prod', items: [{ app: 'checkout', from: '0260'.repeat(10), to: '0281'.repeat(10) }, { app: 'catalog', from: 'catalog-2', to: 'catalog-3' }], inOrder: false, block: null },
+      { env: 'prod', items: [{ app: 'search', from: 'search-2', to: 'search-3' }], inOrder: false, block: null }]);
     // The runs are not visible yet, so nothing can be sent a second time.
     await expect(panel(page)).toContainText('Sent: Search. Waiting for GitHub to show the run.');
     await expect(page.getByRole('status')).toHaveText('Sent: Search');
@@ -867,7 +867,7 @@ test.describe('approving on a live source', () => {
     await expect(dialog.getByRole('button', { name: 'Roll back to 2.5.0' })).toBeDisabled();
     await page.evaluate(() => window.script.answer({ refuse: { code: 'moved', text: 'Git asks for another version now.', app: 'checkout' } }));
     await expect(dialog.getByText('Git asks for another version now.')).toBeFocused();
-    expect(await asked(page)).toEqual([{ items: [{ app: 'checkout', from: '0260'.repeat(10), to: '0250'.repeat(10) }], inOrder: false, block: 'Rolled back' }]);
+    expect(await asked(page)).toEqual([{ env: 'prod', items: [{ app: 'checkout', from: '0260'.repeat(10), to: '0250'.repeat(10) }], inOrder: false, block: 'Rolled back' }]);
     await dialog.getByRole('button', { name: 'Roll back to 2.5.0' }).click();
     await page.keyboard.press('Escape');
     await page.evaluate(() => window.script.answer({ refuse: { code: 'busy', text: 'Checkout is still deploying.', app: 'checkout' } }));
@@ -930,7 +930,7 @@ test.describe('approving on a live source', () => {
     await page.getByRole('textbox', { name: 'Reason for blocking' }).fill('Broken');
     await show(page, 'no-history');
     await page.getByRole('dialog').getByRole('button', { name: 'Roll back to 2.5.0' }).click();
-    await expect.poll(() => asked(page)).toEqual([{ items: [{ app: 'checkout', from: '0260'.repeat(10), to: '0250'.repeat(10) }], inOrder: false, block: 'Broken' }]);
+    await expect.poll(() => asked(page)).toEqual([{ env: 'prod', items: [{ app: 'checkout', from: '0260'.repeat(10), to: '0250'.repeat(10) }], inOrder: false, block: 'Broken' }]);
   });
 
   test('an app that was rolled back meanwhile does not come back into the list', async ({ page }) => {

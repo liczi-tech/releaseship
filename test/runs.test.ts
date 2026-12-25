@@ -13,7 +13,7 @@ const NOW = Date.parse('2026-12-23T23:07:00Z');
 const [ONE, TWO] = ['1'.repeat(40), '2'.repeat(40)];
 const config = board(['checkout', 'catalog', 'mailer'].map((id) => service(id)));
 const releases = Object.fromEntries(config.apps.map((a) => [a.id, [TWO, ONE].map((version) => ({ version }) as Release)]));
-const deployed = (app: string, status: Deployment['status'], more: Partial<Deployment> = {}): Deployment => ({ id: `${app}-${status}`, app, from: ONE, to: TWO, by: null, at: '2026-12-23T23:06:00Z', mode: 'deploy', status, url: null, ...more });
+const deployed = (app: string, status: Deployment['status'], more: Partial<Deployment> = {}): Deployment => ({ id: `${app}-${status}`, app, env: 'prod', from: ONE, to: TWO, by: null, at: '2026-12-23T23:06:00Z', mode: 'deploy', status, url: null, ...more });
 
 const step = (conclusion: string | null, status = 'completed') => ({ name: 'x', status, conclusion, number: 1 });
 const [planned, skipped] = recorded['dry run, accepted'].jobs;
@@ -61,8 +61,8 @@ test('runs, the recorded answers: a trial that was accepted, and one that was re
   }));
   const item = { app: 'checkout', from: null, to: TWO, mode: null, state: 'not-started', part: 2, url: null };
   assert.deepEqual(said, [
-    { id: '1001', target: 'cluster', startedBy: 'elsewhere', at: '2026-12-23T23:05:03Z', inOrder: false, dryRun: true, status: 'done', url: `https://github.com/${INFRA}/actions/runs/1001`, refusal: [], items: [item] },
-    { id: '1002', target: 'cluster', startedBy: 'elsewhere', at: '2026-12-23T23:05:48Z', inOrder: false, dryRun: true, status: 'refused', url: `https://github.com/${INFRA}/actions/runs/1002`, items: [{ ...item, part: 1 }],
+    { id: '1001', env: 'prod', target: 'cluster', startedBy: 'elsewhere', at: '2026-12-23T23:05:03Z', inOrder: false, dryRun: true, status: 'done', url: `https://github.com/${INFRA}/actions/runs/1001`, refusal: [], items: [item] },
+    { id: '1002', env: 'prod', target: 'cluster', startedBy: 'elsewhere', at: '2026-12-23T23:05:48Z', inOrder: false, dryRun: true, status: 'refused', url: `https://github.com/${INFRA}/actions/runs/1002`, items: [{ ...item, part: 1 }],
       refusal: [`Refused: checkout changed on prod since you looked: you saw ${TWO}, prod now runs sha-${ONE}. Look again`] },
   ]);
 });
@@ -374,7 +374,7 @@ async function releasing(t: TestContext) {
   const w = tabs(t, shop)();
   await w.signedIn();
   const { now, next } = shop.commits;
-  await w.release({ items: [{ app: 'checkout', from: now, to: next }], inOrder: false, block: null });
+  await w.release({ env: 'prod', items: [{ app: 'checkout', from: now, to: next }], inOrder: false, block: null });
   return w;
 }
 

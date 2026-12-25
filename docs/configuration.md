@@ -30,7 +30,7 @@ Add `"$schema"` and your editor checks it while you type:
 | --- | --- |
 | `version` | `1` |
 | `title` | shown in the header |
-| `environments` | in promotion order; the last one is production |
+| `environments` | in promotion order; the last one is production. The first one is deployed by the pipeline |
 | `targets` | how things get to production, by name; `{}` when no app needs one |
 | `apps` | one entry per row of the board |
 | `dryRun` | optional. `true` is a trial: every start sends `dry_run`, so the workflow only shows its plan, and every page says "Trial: nothing is deployed" |
@@ -45,6 +45,7 @@ Any other field here is an error. Otherwise a typing mistake such as `"dryrun"` 
 | `workflow` | file name of a workflow with `workflow_dispatch`; it writes the version into `versions.<production>.file` of the app and takes the inputs in [requirements.md](requirements.md#2-the-workflow) | |
 | `branch` | optional, `main` when missing: where the workflow runs and writes | |
 | `blocked` | optional: path of the file with blocked versions, in the same repository | |
+| `environments` | optional: the ids of the environments that the workflow releases to. Missing: only the last one | |
 | `prefix` | | tag prefix, for example `v` |
 
 `repo` is `owner/name`. The owner starts with a letter or a digit, and the name is not `.` or `..`. `workflow` is only the name of a file that ends with `.yml` or
@@ -56,6 +57,25 @@ Apps can share a target. Each deployment still changes one app. Apps released in
 
 A `pin` target and the production files it writes must name the same branch. Otherwise the board would read a file
 that no release changes, so this is an error.
+
+### More than one environment
+
+```json
+"cluster": { "type": "pin", "repo": "harbor-shop/infra", "workflow": "release.yml", "environments": ["test", "stage", "prod"] }
+```
+
+This field alone decides where a person can release to. More entries in the `environments` of the board only show more columns.
+
+- It names at least two environments of the board: the last one, and not the first, which the pipeline deploys. The first environment
+  *of an app* is the pipeline's too, whatever the target names.
+- Each id has only letters, digits, `.`, `_` and `-`, and starts with a letter or a digit.
+- The rule about the branch holds for each of them.
+- A version goes to an environment when it is healthy on the environment of the app before it. A blocked version is blocked for all of them.
+
+**The page of a real board refuses this field for now:** it can release only to the last environment, and a workflow that expects to be told
+the environment would get none. Only the demo plays it.
+
+### Blocked versions
 
 The file with blocked versions is YAML. `version` is 7 to 40 characters of the commit, with or without `sha-`:
 

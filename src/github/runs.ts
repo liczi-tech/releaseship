@@ -239,7 +239,7 @@ export function createRuns({ github, person, now }: { github: GitHub; /** Who is
     const noneRan = jobs.every((j) => !isApp(j.name) || neverRan(j));
     const all = (state: RunItem['state']) => told.length > 0 && told.every((i) => i.state === state);
     return {
-      id: run.id, target: run.target, startedBy: start ? 'board' : 'elsewhere', at: run.at, inOrder: start?.inOrder ?? false, dryRun,
+      id: run.id, env: config.environments.at(-1)!.id, target: run.target, startedBy: start ? 'board' : 'elsewhere', at: run.at, inOrder: start?.inOrder ?? false, dryRun,
       status: !ended ? 'running' : refused ? 'refused' : all('done') || (dryRun && plan?.conclusion === 'success' && noneRan && all('not-started')) ? 'done' : told.some((i) => i.state === 'failed') ? 'failed' : 'unknown',
       ...(run.attempt > 1 ? { attempt: run.attempt, since: run.began } : start?.at ? { since: new Date(start.at).toISOString() } : {}),
       ...(run.gone ? { missing: true as const } : {}),

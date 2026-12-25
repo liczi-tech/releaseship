@@ -59,7 +59,7 @@ export function AskDialog({ question: { app, from, to, pick }, changed, send, cl
     if (sending) return;
     setSending(true);
     setProblem(null);
-    const no = await send({ items: [{ app: app.id, from, to: version }], inOrder: false, block: mayBlock && block ? why.trim() || 'Rolled back' : null }, sure);
+    const no = await send({ env: last.id, items: [{ app: app.id, from, to: version }], inOrder: false, block: mayBlock && block ? why.trim() || 'Rolled back' : null }, sure);
     setSure(false); // a confirmation is for one start
     if (no && !dialog.current?.open) refuse(no);
     setSending(false);

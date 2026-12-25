@@ -92,7 +92,7 @@ test('result: one after the next change of this version is not a result of this 
   w.set('test', '1');
   w.result(w.set('test', '2'), 'test', 'SUCCESS');
   const s = await read(w);
-  assert.deepEqual(s.releases.checkout!.map((r) => [r.version, r.tested]), [['2', 'healthy'], ['1', 'unknown']]);
+  assert.deepEqual(s.releases.checkout!.map((r) => [r.version, r.tested?.test]), [['2', 'healthy'], ['1', 'unknown']]);
 });
 
 test('result: a change that cannot be read ends the time of the version before it', async () => {
@@ -206,7 +206,7 @@ test('releases: with a version that names no commit, the order is when each firs
   assert.deepEqual(list(s), [a, '0.4.0', b]);
   w.set('test', b); // back again: it is still the oldest
   assert.deepEqual(list(await read(w)), [a, '0.4.0', b]);
-  assert.deepEqual(s.releases.checkout![1], { version: '0.4.0', label: '0.4.0', commit: null, title: '', by: '', at: s.releases.checkout![1]!.at, migration: null, tested: 'unknown', changes: null });
+  assert.deepEqual(s.releases.checkout![1], { version: '0.4.0', label: '0.4.0', commit: null, title: '', by: '', at: s.releases.checkout![1]!.at, migration: null, tested: { test: 'unknown' }, changes: null });
 });
 
 test('releases: when test and production begin in one commit, the one on test counts as newer', async () => {
@@ -231,7 +231,7 @@ test('releases: tested is the last result on test, also from an earlier time the
   w.result(w.set('test', '2'), 'test', 'FAILURE');
   w.set('test', '1');
   w.result(w.set('test', '3'), 'test', 'PENDING');
-  const tested = async () => (await read(w)).releases.checkout!.map((r) => [r.version, r.tested]);
+  const tested = async () => (await read(w)).releases.checkout!.map((r) => [r.version, r.tested?.test]);
   assert.deepEqual(await tested(), [['3', 'unknown'], ['2', 'failed'], ['1', 'healthy']]);
   w.result(w.set('test', '1'), 'test', 'FAILURE');
   assert.deepEqual((await tested()).at(-1), ['1', 'failed']);
@@ -1207,8 +1207,8 @@ test('the whole snapshot of Harbor Shop', async () => {
   const s = await read(w);
   const at = (oid: string) => w.infra.commits.get(oid)!.at;
   const release = (oid: string, more: object) => ({ version: oid, label: oid.slice(0, 7), commit: oid, migration: null, changes: null, ...more });
-  const label = (version: string, more: object) => ({ version, label: version, commit: null, title: '', by: '', migration: null, tested: 'unknown', changes: null, ...more });
-  const deployed = (app: string, oid: string, more: object) => ({ id: `${app}@${oid}`, app, from: null, at: at(oid), by: 'ida', mode: null, status: 'done', url: `https://github.com/${INFRA}/commit/${oid}`, ...more });
+  const label = (version: string, more: object) => ({ version, label: version, commit: null, title: '', by: '', migration: null, tested: { test: 'unknown' }, changes: null, ...more });
+  const deployed = (app: string, oid: string, more: object) => ({ id: `${app}@${oid}`, app, env: 'prod', from: null, at: at(oid), by: 'ida', mode: null, status: 'done', url: `https://github.com/${INFRA}/commit/${oid}`, ...more });
   const reported = (oid: string) => ({ reportedAt: new Date(Date.parse(at(oid)) + 300_000).toISOString().replace('.000Z', 'Z') });
   const { gaps: found, ...rest } = s;
   assert.deepEqual(rest, {
@@ -1216,13 +1216,13 @@ test('the whole snapshot of Harbor Shop', async () => {
     can: { targets: [], unblock: false, orderAcrossTargets: false, rollbackWhileRunning: true }, runs: [],
     releases: {
       catalog: [
-        release(three, { title: 'Show delivery time', by: 'ida', at: at(catalogUp), tested: 'healthy', changes: [{ commit: three, title: 'Show delivery time', by: 'ida', migration: null }] }),
-        release(one, { title: 'Start the shop', by: 'lena', at: at(start), tested: 'healthy' })],
+        release(three, { title: 'Show delivery time', by: 'ida', at: at(catalogUp), tested: { test: 'healthy' }, changes: [{ commit: three, title: 'Show delivery time', by: 'ida', migration: null }] }),
+        release(one, { title: 'Start the shop', by: 'lena', at: at(start), tested: { test: 'healthy' } })],
       checkout: [
-        release(two, { title: 'Refunds by order line', by: 'tom', at: at(checkoutUp), tested: 'healthy', migration: true, changes: [{ commit: two, title: 'Refunds by order line', by: 'tom', migration: true }] }),
-        release(one, { title: 'Start the shop', by: 'lena', at: at(start), tested: 'healthy' })],
+        release(two, { title: 'Refunds by order line', by: 'tom', at: at(checkoutUp), tested: { test: 'healthy' }, migration: true, changes: [{ commit: two, title: 'Refunds by order line', by: 'tom', migration: true }] }),
+        release(one, { title: 'Start the shop', by: 'lena', at: at(start), tested: { test: 'healthy' } })],
       mailer: [label('0.4.0', { at: at(start) }), label('1.10', { at: null })],
-      reports: [release(gone, { commit: null, title: '', by: '', at: at(start), tested: 'unknown' })],
+      reports: [release(gone, { commit: null, title: '', by: '', at: at(start), tested: {} })],
       search: [], payments: [], website: [],
     },
     apps: {
@@ -1247,6 +1247,19 @@ test('the whole snapshot of Harbor Shop', async () => {
   const text = (app: string) => found.find((g) => g.app === app && g.what === 'version')!.text;
   assert.match(text('payments'), /no branch gone in harbor-shop\/infra/);
   assert.match(text('website'), /harbor-shop\/secret/);
+});
+
+test('more than two environments: results of the one before the last, deployments to the last, and a sentence about the others', async () => {
+  const w = checkoutOnly();
+  const sentences = async () => (await read(w)).gaps.filter((g) => g.app === null && g.what === 'newest').map((g) => g.text);
+  assert.deepEqual(await sentences(), [], 'two are all there is');
+  w.config.environments = [{ id: 'dev', name: 'Dev' }, { id: 'test', name: 'Stage' }, { id: 'prod', name: 'Production' }];
+  const a = w.build();
+  for (const env of ['test', 'prod']) w.result(w.set(env, a), env, 'SUCCESS');
+  const s = await read(w);
+  assert.deepEqual(await sentences(), ['New builds are not visible: this page lists only what reached Stage, and releases only to Production.']);
+  assert.deepEqual(s.releases.checkout!.map((r) => r.tested), [{ test: 'healthy' }]);
+  assert.deepEqual(s.deployments.map((d) => d.env), ['prod']);
 });
 
 test('the rules on this snapshot: without a result on test nothing is ready, and nothing can be started yet', async () => {

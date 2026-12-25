@@ -401,7 +401,7 @@ test('opening a board reads its file and the rights again, and a start never use
   for (const what of ['POST /graphql BoardFile', 'GET /user/installations']) assert.ok(seen.includes(what), what);
   assert.ok(!seen.includes('POST /graphql BoardFiles'), 'and the list is not read');
   w.shared.clear();
-  await w.release({ items: [{ app: 'catalog', from: w.commits.now, to: w.commits.next }], inOrder: false, block: null });
+  await w.release({ env: 'prod', items: [{ app: 'catalog', from: w.commits.now, to: w.commits.next }], inOrder: false, block: null });
   assert.equal(w.github.dispatched.length, 1);
 });
 
@@ -410,7 +410,7 @@ test('a board that the page has left starts nothing any more, also when the appr
   await w.signedIn();
   const { wait, go } = hold();
   w.github.instead = (what) => (what.endsWith('BoardFile') ? wait : undefined);
-  const request = { items: [{ app: 'catalog', from: w.commits.now, to: w.commits.next }], inOrder: false, block: null };
+  const request = { env: 'prod', items: [{ app: 'catalog', from: w.commits.now, to: w.commits.next }], inOrder: false, block: null };
   const first = assert.rejects(w.release(request), /Nothing was started/);
   await settled();
   const seen = w.source.getSnapshot()!;

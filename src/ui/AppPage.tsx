@@ -89,7 +89,7 @@ function TestCell({ app, r, i, env }: { app: App; r: Release; i: number; env: En
     const { kind, name, tone } = healthOf(now);
     if (kind !== 'ok' && kind !== 'drift') return <Cell tone={tone} mark={<Mark kind={kind} name={name} />} top={reached ?? name} sub={reached && name} />;
   } else {
-    const result = (gateEnv(config, app) === env.id ? r.tested : undefined) ?? (snapshot.kind === 'demo' ? 'healthy' : 'unknown');
+    const result = (gateEnv(config, app) === env.id ? r.tested?.[env.id] : undefined) ?? (snapshot.kind === 'demo' ? 'healthy' : 'unknown');
     if (result === 'failed') return <Cell tone="alarm" mark={<Mark kind="bad" name="Failed" />} top={reached ?? 'Failed'} sub={reached && 'Failed'} />;
     if (result === 'unknown' && snapshot.unread?.[app.id]) return <Cell mark={<Mark kind="none" name="Result could not be read" />} top={reached ?? 'Not known'} sub="Could not be read" />;
     if (result === 'unknown') return <Cell mark={<Mark kind="none" name="No result reported" />} top={reached ?? 'Not known'} sub="No result reported" />;

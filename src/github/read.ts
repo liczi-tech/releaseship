@@ -175,6 +175,8 @@ export async function openBoard({ config, github, now, dryRun, cache, early }: O
   const envName = (id: EnvId) => config.environments.find((e) => e.id === id)!.name;
   const gaps: Gap[] = [];
   const gap = (app: App | null, env: EnvId | null, what: keyof typeof FIRST_WORDS, why: string, about?: string, more: Partial<Gap> = {}) => gaps.push({ app: app?.id ?? null, env, what, text: `${FIRST_WORDS[what]}${about ? ` for ${about}` : ''}: ${why}`, ...more });
+  // Until the live page releases to more than the last one, it reads the history of the last two.
+  if (config.environments.length > 2) gap(null, null, 'newest', `this page lists only what reached ${config.environments.at(-2)!.name}, and releases only to ${envName(production)}.`);
   const inTurn = atMost(4);
   const inRepo = (repo: string) => { const [owner, name] = repo.split('/'); return { owner, name }; };
   const query = (text: string, variables: Record<string, unknown>) => inTurn(() => github.graphql(text, variables));
@@ -595,7 +597,7 @@ export async function openBoard({ config, github, now, dryRun, cache, early }: O
       const reached = began(first!.changes, version);
       const release: Release = {
         version, label: short(version), commit: commit?.oid ?? null, title: commit?.title ?? '', by: commit?.by ?? '', at: !reached || reached.edge ? null : reached.at,
-        migration: null, tested: lastResult(before, version), changes: null, ...(i >= read ? { unread: unread ?? 'loading' } : missing(version, i) ? { unread: 'failed' } : {}),
+        migration: null, tested: before ? { [before.env]: lastResult(before, version) } : {}, changes: null, ...(i >= read ? { unread: unread ?? 'loading' } : missing(version, i) ? { unread: 'failed' } : {}),
       };
       if (!range) return release;
       const refused = all.map((path) => historyOf(version, path)).find((h) => h instanceof Refused);
@@ -617,8 +619,8 @@ export async function openBoard({ config, github, now, dryRun, cache, early }: O
     return releases;
   }
   /** Of all the times this version was there. */
-  function lastResult(spot: Spot | undefined, version: string): Release['tested'] {
-    const last = (spot?.changes ?? []).flatMap((c) => (c.version === version ? spot!.results.get(c.oid) ?? [] : [])).sort(newestFirst)[0];
+  function lastResult(spot: Spot, version: string): 'healthy' | 'failed' | 'unknown' {
+    const last = spot.changes.flatMap((c) => (c.version === version ? spot.results.get(c.oid) ?? [] : [])).sort(newestFirst)[0];
     return last?.state === 'healthy' || last?.state === 'failed' ? last.state : 'unknown';
   }
   function placeOf({ changes: [now], results, confirmedAt, unread }: Spot): Place | null {
@@ -629,12 +631,12 @@ export async function openBoard({ config, github, now, dryRun, cache, early }: O
     // Which version runs after a failure is not in Git.
     return state === 'failed' ? { version: null, wanted: now.version, health: 'unknown', at } : { version: now.version, health: state, at, ...(confirmedAt ? { confirmedAt } : {}) };
   }
-  const deploymentsOf = ({ app, source, changes, results, read }: Spot, releases: Release[]): Deployment[] => changes.flatMap(({ version, from, oid, at, by, edge }, i) => {
+  const deploymentsOf = ({ app, env, source, changes, results, read }: Spot, releases: Release[]): Deployment[] => changes.flatMap(({ version, from, oid, at, by, edge }, i) => {
     if (version === null) return [];
     const { state, at: reportedAt } = results.get(oid) ?? {};
     const status = outcomeOf(state, i === 0);
     // The oldest commit that was read may not be the one that released it, so nobody is named for it.
-    return [{ id: `${app.id}@${oid}`, app: app.id, from, to: version, by: edge ? null : by, at, mode: deployMode(releases, from, version), status, ...(status === 'unknown' && (!read?.has(oid) || state === 'unknown') ? { unread: 'failed' } : {}), url: edge ? null : `https://github.com/${source.repo}/commit/${oid}`, ...(reportedAt ? { reportedAt } : {}) }];
+    return [{ id: `${app.id}@${oid}`, app: app.id, env, from, to: version, by: edge ? null : by, at, mode: deployMode(releases, from, version), status, ...(status === 'unknown' && (!read?.has(oid) || state === 'unknown') ? { unread: 'failed' } : {}), url: edge ? null : `https://github.com/${source.repo}/commit/${oid}`, ...(reportedAt ? { reportedAt } : {}) }];
   });
 
   function snapshot(): Snapshot {

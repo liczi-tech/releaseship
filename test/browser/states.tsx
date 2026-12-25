@@ -23,10 +23,10 @@ const config: BoardConfig = {
   apps: [app('checkout', 'Checkout'), app('catalog', 'Catalog'), app('search', 'Search', { target: 'other' })],
 };
 
-const release = (version: string, label: string, age: number, title: string): Release => ({ version, label, commit: version, title, by: 'Tom', at: before(age), migration: false, tested: 'healthy', changes: [{ commit: version, title, by: 'Tom', migration: false }] });
+const release = (version: string, label: string, age: number, title: string): Release => ({ version, label, commit: version, title, by: 'Tom', at: before(age), migration: false, tested: { test: 'healthy' }, changes: [{ commit: version, title, by: 'Tom', migration: false }] });
 const small = (app: string) => [release(`${app}-3`, '1.3.0', 60, 'Newest'), release(`${app}-2`, '1.2.0', 600, 'Second'), release(`${app}-1`, '1.1.0', 6000, 'First')];
 const item = (more: Partial<RunItem>): RunItem => ({ app: 'checkout', from: V['2.6.0'], to: V['2.8.1'], mode: 'deploy', state: 'running', part: 2, url: null, ...more });
-const run = (more: Partial<Run>): Run => ({ id: 'run-1', url: 'https://github.com/harbor-shop/infra/actions/runs/1', startedBy: 'board', at: before(1), inOrder: false, dryRun: false, status: 'running', refusal: [], items: [item({})], ...more });
+const run = (more: Partial<Run>): Run => ({ id: 'run-1', env: 'prod', url: 'https://github.com/harbor-shop/infra/actions/runs/1', startedBy: 'board', at: before(1), inOrder: false, dryRun: false, status: 'running', refusal: [], items: [item({})], ...more });
 
 /** Live, everything known: Checkout waits with two releases, Catalog and Search with one each. */
 const live = (): Snapshot => ({
@@ -42,9 +42,9 @@ const live = (): Snapshot => ({
     search: { test: { version: 'search-3', health: 'healthy', at: before(60) }, prod: { version: 'search-2', health: 'healthy', at: before(500) } },
   },
   deployments: [
-    { id: 'c', app: 'checkout', from: V['2.5.0'], to: V['2.6.0'], by: 'Tom', at: before(13_000), mode: 'deploy', status: 'done', url: null },
-    { id: 'b', app: 'checkout', from: V['2.4.0'], to: V['2.5.0'], by: 'Ida', at: before(14_000), mode: 'deploy', status: 'done', url: null },
-    { id: 'a', app: 'checkout', from: null, to: V['2.4.0'], by: 'Lena', at: before(20_000), mode: 'deploy', status: 'done', url: null },
+    { id: 'c', app: 'checkout', env: 'prod', from: V['2.5.0'], to: V['2.6.0'], by: 'Tom', at: before(13_000), mode: 'deploy', status: 'done', url: null },
+    { id: 'b', app: 'checkout', env: 'prod', from: V['2.4.0'], to: V['2.5.0'], by: 'Ida', at: before(14_000), mode: 'deploy', status: 'done', url: null },
+    { id: 'a', app: 'checkout', env: 'prod', from: null, to: V['2.4.0'], by: 'Lena', at: before(20_000), mode: 'deploy', status: 'done', url: null },
   ],
   blocked: {}, runs: [], gaps: [],
 });
@@ -121,12 +121,12 @@ const ROWS: Record<string, (s: Snapshot) => void> = {
   'run-missing-deployed': (s) => {
     s.runs = [run({ status: 'unknown', missing: true, items: [item({ state: 'unknown' })] })];
     s.apps.checkout!.prod = { version: V['2.8.1'], health: 'healthy', at: before(1) };
-    s.deployments.unshift({ id: 'd', app: 'checkout', from: V['2.6.0'], to: V['2.8.1'], by: 'Mona', at: before(1), mode: 'deploy', status: 'done', url: null });
+    s.deployments.unshift({ id: 'd', app: 'checkout', env: 'prod', from: V['2.6.0'], to: V['2.8.1'], by: 'Mona', at: before(1), mode: 'deploy', status: 'done', url: null });
     s.releases.checkout!.unshift(release(sha(290), '2.9.0', 1, 'Newer'));
     s.apps.checkout!.test = { version: sha(290), health: 'healthy', at: before(1) };
   },
   // Between two reads somebody released 2.8.1 and went back.
-  'there-and-back': (s) => { s.deployments.unshift({ id: 'e', app: 'checkout', from: V['2.8.1'], to: V['2.6.0'], by: 'Tom', at: before(1), mode: 'rollback', status: 'done', url: null }, { id: 'd', app: 'checkout', from: V['2.6.0'], to: V['2.8.1'], by: 'Tom', at: before(2), mode: 'deploy', status: 'done', url: null }); },
+  'there-and-back': (s) => { s.deployments.unshift({ id: 'e', app: 'checkout', env: 'prod', from: V['2.8.1'], to: V['2.6.0'], by: 'Tom', at: before(1), mode: 'rollback', status: 'done', url: null }, { id: 'd', app: 'checkout', env: 'prod', from: V['2.6.0'], to: V['2.8.1'], by: 'Tom', at: before(2), mode: 'deploy', status: 'done', url: null }); },
   old: (s) => { s.readAt = before(12); },
   trial: (s) => { s.dryRun = true; },
   'trial-done': (s) => { s.dryRun = true; s.runs = [run({ status: 'done', dryRun: true, items: [item({ state: 'not-started' })] })]; },
