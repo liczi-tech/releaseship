@@ -39,7 +39,7 @@ interface Spot { app: App; env: EnvId; source: VersionFile; /** The image that G
 /** The commits that touch a path, back from one commit. */
 interface Touches { oids: Set<Oid>; oldest: string; complete: boolean }
 /** One app, and what is found out about its releases on the way. */
-interface Draft { app: App; mine: Spot[]; prod: Spot | undefined; before: Spot | undefined; /** Versions, newest first. */ order: string[]; /** What each adds to the next one. */ ranges: (Range | Refused | null)[]; /** By version and path. */ touches: Map<string, Touches | Refused>; /** Of so many of the newest releases it is known what they bring. */ read: number; /** Of the app as a whole. */ unread?: Unread; /** See `Snapshot`. */ unordered: boolean }
+interface Draft { app: App; mine: Spot[]; prod: Spot | undefined; before: Spot | undefined; /** Versions, newest first. */ order: string[]; /** What each adds to the next one. */ ranges: (Range | Refused | null)[]; /** By version and path. */ touches: Map<string, Touches | Refused>; /** Of so many of the newest releases it is known what they bring. */ read: number; /** Of the app as a whole. */ unread?: Unread; /** See `Snapshot`. */ unordered: string[] }
 /** The history of a repository, as far as it was read in this tab. */
 interface Walk {
   graph: Graph; /** In a page of the default branch. */ seen: Set<Oid>; /** Asked for, and on no page. */ tried: Set<Oid>;
@@ -437,6 +437,7 @@ export async function openBoard({ config, github, now, dryRun, cache, early }: O
   const codeOf = (app: App, version: string) => { const commit = known.get(codeKey(app.repo, version)); return commit instanceof Refused ? undefined : commit; };
 
   // ---- the releases of each app, and what each adds to the one before it
+  const lostOf = (app: App, versions: string[]) => versions.filter((version) => isOutage(known.get(codeKey(app.repo, version))));
   function orderOf(app: App, before: Spot | undefined, prod: Spot | undefined): string[] {
     const seen = [before, prod].flatMap((s) => s?.changes ?? []);
     /** Production can have a version that left test before the oldest change that was read there. It is older than all of those. */
@@ -444,7 +445,10 @@ export async function openBoard({ config, github, now, dryRun, cache, early }: O
     const order = [...new Set(seen.flatMap((c) => c.version ?? []))].map((version) => ({ version, at: began(seen, version)!.at }))
       .sort((a, b) => Number(past(a.version) ?? 0) - Number(past(b.version) ?? 0) || newestFirst(a, b)) // on test first, when both began at once
       .map(({ version }) => version);
-    return order.every((version) => codeOf(app, version)) ? order.sort((a, b) => newestFirst(codeOf(app, a)!, codeOf(app, b)!)) : order;
+    // The others keep their order when a commit did not come.
+    const lost = lostOf(app, order);
+    const dated = order.filter((version) => codeOf(app, version));
+    return dated.length + lost.length === order.length ? [...lost, ...dated.sort((a, b) => newestFirst(codeOf(app, a)!, codeOf(app, b)!))] : order;
   }
   /** `whole`: the older changes and the code were read. Until then only the versions of now, and their order is a guess. */
   const draftsOf = (whole: boolean) => config.apps.map((app): Draft => {
@@ -452,7 +456,7 @@ export async function openBoard({ config, github, now, dryRun, cache, early }: O
     const prod = mine.find((s) => s.env === production);
     const before = mine.filter((s) => s !== prod).at(-1);
     const order = whole ? orderOf(app, before, prod) : [...new Set([before, prod].flatMap((s) => s?.changes[0]?.version ?? []))];
-    const unordered = whole && order.some((version) => isOutage(known.get(codeKey(app.repo, version))));
+    const unordered = whole ? lostOf(app, order) : [];
     return { app, mine, prod, before, order, ranges: [], touches: new Map(), read: 0, unordered, ...(!whole ? { unread: 'loading' } : mine.some((s) => s.cut) ? { unread: 'failed' } : {}) };
   });
   /** What the newer commit adds to the older one. */
@@ -636,7 +640,7 @@ export async function openBoard({ config, github, now, dryRun, cache, early }: O
       const releases = releasesOf(draft);
       const entries = blocks.find(([id]) => id === app.target)?.[1].filter((e) => e.app === app.id) ?? [];
       return {
-        id: app.id, releases, unread, deployments: prod ? deploymentsOf(prod, unread || draft.unordered ? [] : releases) : [],
+        id: app.id, releases, unread, deployments: prod ? deploymentsOf(prod, unread || draft.unordered.length ? [] : releases) : [],
         places: Object.fromEntries(mine.flatMap((s) => { const place = placeOf(s); return place ? [[s.env, place]] : []; })),
         blocked: releases.flatMap(({ version }) => {
           const entry = entries.find((e) => sameVersion(e.version, version));
@@ -647,7 +651,7 @@ export async function openBoard({ config, github, now, dryRun, cache, early }: O
     const all = [...gaps];
     gaps.length = own;
     const unread = apps.flatMap((a) => (a.unread ? [[a.id, a.unread] as const] : []));
-    const unordered = drafts.filter((d) => d.unordered).map((d) => d.app.id);
+    const unordered = drafts.flatMap((d) => (d.unordered.length ? [[d.app.id, d.unordered] as const] : []));
     return {
       kind: 'live', config, readAt: new Date(now).toISOString(), dryRun,
       can: { targets: [], unblock: false, orderAcrossTargets: false, rollbackWhileRunning: true },
@@ -657,7 +661,7 @@ export async function openBoard({ config, github, now, dryRun, cache, early }: O
       blocked: Object.fromEntries(apps.flatMap((a) => a.blocked)),
       runs: [],
       gaps: all.filter((g, i) => all.findIndex((o) => o.app === g.app && o.env === g.env && o.text === g.text) === i),
-      ...(unread.length ? { unread: Object.fromEntries(unread) } : {}), ...(unordered.length ? { unordered } : {}),
+      ...(unread.length ? { unread: Object.fromEntries(unread) } : {}), ...(unordered.length ? { unordered: Object.fromEntries(unordered) } : {}),
     };
   }
   // ---- the parts, one after the other

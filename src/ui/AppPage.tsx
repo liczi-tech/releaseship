@@ -58,7 +58,7 @@ function Stage({ app, env, arrived }: { app: App; env: Environment; arrived: boo
 function Flow({ app, st, arrived }: { app: App; st: Status; arrived: boolean }) {
   const { config, snapshot, last } = useBoard();
   const unseen = (st.guess ?? st.kind) === 'newest-unknown';
-  const unread = unseen ? undefined : snapshot.unread?.[app.id] ?? (snapshot.unordered?.includes(app.id) ? 'failed' : undefined);
+  const unread = unseen ? undefined : snapshot.unread?.[app.id] ?? (snapshot.unordered?.[app.id] ? 'failed' : undefined);
   const newest = unseen || unread ? undefined : snapshot.releases[app.id]?.[0];
   const envs = config.environments.filter((e) => e.id in app.versions);
   return (

@@ -187,7 +187,7 @@ export function unreadTo(config: BoardConfig, app: App, state: Facts, version: V
   const here = state.apps[app.id]?.[lastEnv(config)];
   const between = here && releasesBetween(state.releases[app.id] ?? [], wanted(here), version);
   const some = (unread: Unread) => between?.some((r) => r.unread === unread);
-  return state.unread?.[app.id] ?? (some('loading') ? 'loading' : some('failed') || (between?.length && state.unordered?.includes(app.id)) ? 'failed' : undefined);
+  return state.unread?.[app.id] ?? (some('loading') ? 'loading' : some('failed') || (between?.length && state.unordered?.[app.id]) ? 'failed' : undefined);
 }
 
 /** What can be done with one release on production, and if nothing, why. Nothing goes out while somebody could not see all that it brings. */
@@ -205,6 +205,8 @@ function verdict(config: BoardConfig, app: App, state: Facts, version: Version):
   const able = startable(config, app, state);
   if (!able && mode !== 'redeploy') return { action: null, why: 'by-hand' };
   if (here.wanted && version === here.version) return { action: mode }; // back to what still runs is always allowed
+  const lost = state.unordered?.[app.id];
+  if (lost && (mode === 'deploy' || lost.includes(version) || lost.includes(wanted(here)!))) return { action: null, why: 'unread' };
   if (mode !== 'redeploy' && state.blocked[`${app.id}@${version}`]) return { action: null, why: 'blocked' };
   if (mode === 'rollback') {
     const ran = ranThere(state, app.id, version);
@@ -213,7 +215,6 @@ function verdict(config: BoardConfig, app: App, state: Facts, version: Version):
   }
   if (state.blocked[`${app.id}@${version}`]) return { action: null, why: 'blocked' };
   if (mode === 'redeploy') return { action: able && (here.wanted || here.sync === 'out') ? mode : null, why: 'current' };
-  if (state.unordered?.includes(app.id)) return { action: null, why: 'unread' };
   const gate = gateEnv(config, app);
   const there = gate && state.apps[app.id]?.[gate];
   if (gate && app.gate !== 'none') {
@@ -358,7 +359,7 @@ export function appStatus(config: BoardConfig, app: App, { unread, ...state }: F
     return { kind: 'unread', guess: st.kind === 'unread' ? 'ready' : st.kind, unread: unread[app.id]! };
   }
   const { waiting, ...rest } = st;
-  if (st.kind === 'unread') return { ...(state.unordered?.includes(app.id) ? rest : st), guess: 'ready', unread: 'failed' };
+  if (st.kind === 'unread') return { ...(state.unordered?.[app.id] ? rest : st), guess: 'ready', unread: 'failed' };
   // It may have failed on production, or the one on test may be newer.
   if (['same', 'newest-unknown'].includes(st.kind) && (here?.unread || (there && unreadTo(config, app, state, wanted(there)!) === 'failed'))) return { kind: 'unread', guess: st.kind, unread: here?.unread ?? 'failed' };
   const missing = st.waiting ? unreadTo(config, app, state, st.to!) : undefined;
@@ -401,7 +402,7 @@ export function neededRows(config: BoardConfig, app: App, state: Facts): { waiti
 }
 /** Whether a later snapshot says the same about an app, and at most more of what was still loading. */
 export function sameFacts(a: Snapshot, b: Snapshot, app: AppId): boolean {
-  const facts = (s: Snapshot) => JSON.stringify([s.dryRun, s.can, s.unread?.[app], s.unordered?.includes(app), s.apps[app], s.releases[app]?.map((r) => [r.version, r.tested]), s.deployments.filter((d) => d.app === app).map((d) => [d.id, d.status]), Object.entries(s.blocked).filter(([key]) => key.startsWith(`${app}@`))]);
+  const facts = (s: Snapshot) => JSON.stringify([s.dryRun, s.can, s.unread?.[app], s.unordered?.[app], s.apps[app], s.releases[app]?.map((r) => [r.version, r.tested]), s.deployments.filter((d) => d.app === app).map((d) => [d.id, d.status]), Object.entries(s.blocked).filter(([key]) => key.startsWith(`${app}@`))]);
   /** What was there already stays as it is, so nothing that a person reads changes. */
   const kept = (a.releases[app] ?? []).every((r, i) => r.unread === 'loading' || JSON.stringify(r) === JSON.stringify(b.releases[app]?.[i]));
   return a.config === b.config && facts(a) === facts(b) && kept;

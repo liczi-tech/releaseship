@@ -350,6 +350,7 @@ test('an app that is opened after a read failed: it loads, and so does its dialo
   shop.github.instead = () => undefined;
   slow.held.hold(/never/);
   await slow.pass(MINUTE);
+  while (slow.held.waiting().length) slow.held.go(/./);
   await expect(page.getByRole('dialog')).toContainText(/Checkout has changed since you opened this\. Open it again for older versions\.|versions to choose from/);
 });
 

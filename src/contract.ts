@@ -129,8 +129,8 @@ export interface Snapshot {
   gaps: Gap[];
   /** Apps of which only `apps` counts by now. Their releases, deployments and blocks are not known, and the rules allow nothing. */
   unread?: Record<AppId, Unread>;
-  /** Apps of which GitHub did not give a commit, so nobody knows which version is newer. Nothing new goes out, and a rollback can. */
-  unordered?: AppId[];
+  /** Versions whose commit GitHub did not give, so nobody knows what is newer than they are. Nothing new of these apps goes out, and a rollback between two others can. */
+  unordered?: Record<AppId, Version[]>;
 }
 
 // ---- what the board asks for

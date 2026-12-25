@@ -874,7 +874,8 @@ test('asking: a failed answer is not kept', async () => {
     w.github.instead = (what) => (failing.test(what) || /History/.test(what) ? new Response('', { status: 500 }) : undefined);
     const s = await read(w, cache);
     assert.deepEqual([s.releases.checkout![0]!.changes, s.releases.checkout![0]!.migration, s.releases.checkout![0]!.unread], [null, null, 'failed'], String(failing));
-    assert.deepEqual([s.unread, s.unordered], [undefined, failing.test('Code') ? ['checkout'] : undefined], 'without their commits nobody knows the order of the versions');
+    assert.equal(s.unread, undefined);
+    assert.equal((s.unordered?.checkout?.length ?? 0) > 0, failing.test('Code'), 'without their commits nobody knows the order of the versions');
     assert.match(gaps(s, 'changes').join(), /GitHub did not answer/, String(failing));
   }
   w.github.instead = () => undefined;

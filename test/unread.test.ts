@@ -114,14 +114,14 @@ test('unread: what could not be read keeps a deploy back, whatever else stands i
 });
 
 test('unread: when nobody can put the versions in order, nothing new goes out, and a rollback does', () => {
-  const s = shop({ unordered: ['checkout'] });
+  const s = shop({ unordered: { checkout: [V[0]] } });
   assert.deepEqual([action(s, V[0]), plan(s), checkSeen(request(V[0]), s)?.code], [UNREAD, [], 'unread']);
   assert.deepEqual(status(s), { kind: 'unread', guess: 'ready', to: V[0], direct: false, unread: 'failed' }, 'and how many wait is not known either');
   assert.deepEqual([action(s, V[3]), checkSeen(request(V[3]), s)], [{ action: 'rollback' }, null]);
-  assert.equal((checkFresh(request(V[0]), shop(), { ...s, config: shop().config }) as { code: string }).code, 'moved');
+  for (const lost of [V[2], V[3]]) assert.deepEqual(action(shop({ unordered: { checkout: [lost] } }), V[3]), UNREAD, 'one of the two could be newer');
   const seen = shop();
   assert.equal((checkFresh(request(V[0]), seen, { ...s, config: seen.config }) as { code: string }).code, 'unread', 'also after the click');
-  const back = shop({ unordered: ['checkout'], apps: { checkout: { test: place(V[3]), prod: place(V[2]) } } });
+  const back = shop({ unordered: { checkout: [V[3]] }, apps: { checkout: { test: place(V[3]), prod: place(V[2]) } } });
   assert.equal(status(back).kind, 'unread', 'not up to date: the one on test may be newer');
 });
 
