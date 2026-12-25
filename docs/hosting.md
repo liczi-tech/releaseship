@@ -4,6 +4,9 @@ The board is a static page with one small function, on [Cloudflare Pages](https:
 Liczi Tech will run one for everybody at `https://releaseship.dev/`. You can run the same build with an App of your
 own, if you do not want to trust ours. The steps are the same.
 
+**If you change the code,** the [license](../LICENSE) (AGPL-3.0, section 13) asks you to offer everybody who uses
+your page the source of your version, for example with a link to your public fork.
+
 Cloudflare [recommends Workers](https://developers.cloudflare.com/pages/) for new projects. We stay with Pages by
 the owner's decision (28); the function uses nothing that exists only there.
 

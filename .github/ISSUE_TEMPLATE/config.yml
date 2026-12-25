@@ -1,0 +1,8 @@
+blank_issues_enabled: true
+contact_links:
+  - name: Report a vulnerability
+    url: https://github.com/liczi-tech/releaseship/security/advisories/new
+    about: Privately, never in a public issue.
+  - name: Ask a question
+    url: https://github.com/liczi-tech/releaseship/discussions
+    about: Help with setting up and using the board.

@@ -114,5 +114,20 @@ The tasks, and where each one stands: [docs/plan.md](docs/plan.md).
 
 ## License
 
-[Apache-2.0](LICENSE). Made by [Liczi Tech](https://liczi.tech). Not affiliated with GitHub or the
+[GNU Affero General Public License v3.0 only](LICENSE) (`AGPL-3.0-only`), © 2026 Liczi Tech sp. z o.o.
+
+- You may use, run and change ReleaseShip, also at work and for money.
+- If you pass a changed version on, or let people use it over a network, you must offer them its source under the
+  same license. Changes that only you use do not have to be published.
+- Versions published before this license were under Apache-2.0 and stay available under it.
+- The ReleaseShip and Liczi Tech names and logos are not covered by the license.
+
+This is a summary; [LICENSE](LICENSE) is what counts.
+
+## Contributing
+
+Issues and pull requests are welcome: [CONTRIBUTING.md](CONTRIBUTING.md), [code of conduct](CODE_OF_CONDUCT.md).
+Report a vulnerability [privately](SECURITY.md#reporting-a-vulnerability).
+
+Made by [Liczi Tech](https://liczi.tech). Not affiliated with GitHub or the
 Argo project. Argo is a registered trademark of The Linux Foundation.

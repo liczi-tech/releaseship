@@ -1,0 +1,23 @@
+name: Bug report
+description: Something does not work as it should
+labels: [bug]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        This is public. **Do not paste tokens or secrets,** or real names of clients, repositories, hosts or people.
+        A security problem goes to the [private form](https://github.com/liczi-tech/releaseship/security/advisories/new).
+  - type: textarea
+    attributes:
+      label: What happened
+      description: What you did, what you saw, and what you expected.
+    validations:
+      required: true
+  - type: textarea
+    attributes:
+      label: How to see it again
+      description: Steps, in the demo if it shows there too.
+  - type: input
+    attributes:
+      label: Where
+      description: Demo or live page, the commit, the browser.

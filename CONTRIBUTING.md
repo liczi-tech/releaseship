@@ -1,7 +1,12 @@
 # Contributing
 
 Bug reports, documentation fixes and pull requests are welcome. For anything bigger than a small
-fix, open an issue first.
+fix, open an issue first. Everyone here follows the [code of conduct](CODE_OF_CONDUCT.md).
+
+## How a change gets in
+
+Only the maintainers ([CODEOWNERS](.github/CODEOWNERS)) can push to this repository. Everybody else forks it and
+opens a pull request. It goes into `main` when the checks pass and a maintainer has approved it.
 
 ```bash
 npm ci
@@ -41,4 +46,5 @@ GITHUB_CLIENT_ID=<client id> GITHUB_APP_SLUG=<slug> npm start
 - **Look:** the Liczi Tech family (Deep Ocean, blue, DM Sans). Coral is only for the maker's mark.
 - Commit messages follow [Conventional Commits](https://www.conventionalcommits.org/).
 
-By contributing you agree that your contribution is licensed under the [Apache License 2.0](LICENSE).
+By contributing you agree that your contribution is licensed under the
+[GNU Affero General Public License v3.0 only](LICENSE), and that you have the right to give it under that license.
