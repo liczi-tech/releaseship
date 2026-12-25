@@ -1,14 +1,14 @@
 // The simulated source: invented data, and deployments that take three phases and can be made to fail.
 import { Refused, type AppId, type Part, type Place, type Problem, type ProblemCode, type ReleaseRequest, type Run, type RunItem, type Snapshot, type Source, type Version } from '../contract.ts';
 import { deployMode, releaseAction, WHY_NOT } from '../model.ts';
-import { config, state } from './data.ts';
+import * as shop from './data.ts';
 
-const LAST = config.environments.at(-1)!.id;
+type DemoData = Pick<typeof shop, 'config' | 'state'>;
 const PHASES = 3;
 const iso = (time: number) => new Date(time).toISOString();
 
 /** The invented state, with dates counted back from `time` instead of ages. */
-function firstSnapshot(time: number): Snapshot {
+function firstSnapshot({ config, state }: DemoData, time: number): Snapshot {
   const at = (ago: number) => iso(time - ago * 60_000);
   const each = <A, B>(of: Record<string, A>, change: (a: A) => B) => Object.fromEntries(Object.entries(of).map(([k, v]) => [k, change(v)]));
   return {
@@ -21,7 +21,8 @@ function firstSnapshot(time: number): Snapshot {
   };
 }
 
-const onProduction = (s: Snapshot, app: AppId) => s.apps[app]?.[LAST];
+const lastOf = (s: Snapshot) => s.config.environments.at(-1)!.id;
+const onProduction = (s: Snapshot, app: AppId) => s.apps[app]?.[lastOf(s)];
 
 /** Writes down how a deployment ended. A failed one leaves the old version running while Git asks for the new one. */
 export function finishDeployment(s: Snapshot, { app, to, by, at }: { app: AppId; to: Version; by: string; at: string }, ok: boolean): Snapshot {
@@ -31,7 +32,7 @@ export function finishDeployment(s: Snapshot, { app, to, by, at }: { app: AppId;
   const after: Place = !ok ? (to === here.version ? here : { ...here, wanted: to }) : to === here.version ? settled : { version: to, at, health: 'healthy' };
   return {
     ...s,
-    apps: { ...s.apps, [app]: { ...s.apps[app], [LAST]: after } },
+    apps: { ...s.apps, [app]: { ...s.apps[app], [lastOf(s)]: after } },
     deployments: [{ id: String(s.deployments.length + 1000), app, from, to, by, at, mode: deployMode(s.releases[app], from, to), status: ok ? 'done' : 'failed', url: null }, ...s.deployments],
   };
 }
@@ -52,8 +53,8 @@ function objection(s: Snapshot, item: Pick<RunItem, 'app' | 'from' | 'to'>, ownR
   return action ? null : no(WHY_NOT[why].code, `${app.name} ${item.to} ${WHY_NOT[why].text}`);
 }
 
-export function createDemoSource({ now = Date.now, phaseMs = 1300 }: { now?: () => number; phaseMs?: number } = {}): Source {
-  let snapshot = firstSnapshot(now());
+export function createDemoSource({ data = shop, now = Date.now, phaseMs = 1300 }: { data?: DemoData; now?: () => number; phaseMs?: number } = {}): Source {
+  let snapshot = firstSnapshot(data, now());
   let failing = false;
   let count = 0;
   const listeners = new Set<() => void>();

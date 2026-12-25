@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import type { App, BoardConfig, Target, VersionFile } from '../src/contract.ts';
-import { config } from '../src/demo/data.ts';
+import { config } from './fixtures/two-environments.ts';
 import { validateConfig, validateFoundConfig } from '../src/model.ts';
 
 type Pin = Extract<Target, { type: 'pin' }>;

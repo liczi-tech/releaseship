@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import { Refused, type ReleaseRequest, type Snapshot, type Source } from '../src/contract.ts';
 import { createDemoSource, finishDeployment } from '../src/demo/source.ts';
 import { appStatus, earlierVersions, planList, releaseAction, returnedItems } from '../src/model.ts';
+import * as data from './fixtures/two-environments.ts';
 
 const START = Date.parse('2026-12-23T12:00:00Z');
 const PHASE = 1300;
@@ -11,7 +12,7 @@ const PHASE = 1300;
 function demo(t: TestContext) {
   t.mock.timers.enable({ apis: ['setTimeout'] });
   let time = START;
-  const source = createDemoSource({ now: () => time });
+  const source = createDemoSource({ data, now: () => time });
   const now = () => source.getSnapshot()!;
   return {
     source, now,
@@ -163,7 +164,7 @@ test('what the model does not allow is refused, with a sentence and the app', as
 });
 
 // ---- how a deployment is written down
-const first = () => createDemoSource().getSnapshot()!;
+const first = () => createDemoSource({ data }).getSnapshot()!;
 const finish = (s: Snapshot, app: string, to: string, ok: boolean) => finishDeployment(s, { app, to, by: 'You', at: new Date().toISOString() }, ok);
 const appOf = (s: Snapshot, id: string) => s.config.apps.find((a) => a.id === id)!;
 const act = (s: Snapshot, id: string, version: string) => releaseAction(s.config, appOf(s, id), s, version);

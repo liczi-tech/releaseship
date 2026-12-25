@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import type { App, BoardConfig, Run, RunItem, Snapshot } from '../src/contract.ts';
-import { config, state } from '../src/demo/data.ts';
+import { config, state } from './fixtures/two-environments.ts';
 import { appStatus, earlierVersions, fateOf, githubSteps, planList, releaseAction, releasedSince, returnedItems, splitByTarget, versionLabel, type Facts, type LostStart } from '../src/model.ts';
 
 // Checkout: 2.8.1 on test, 2.6.0 on production, and 2.4.0 was there before it.
