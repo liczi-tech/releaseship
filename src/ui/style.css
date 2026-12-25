@@ -208,7 +208,7 @@ tbody tr { border-top: 1px solid var(--line); }
 .pick { width: 44px; padding: 0; }
 thead > tr > .pick { padding-block: 0; vertical-align: bottom; }
 .tick { display: grid; place-items: center; width: 44px; height: 44px; }
-.tick span { display: none; }
+.tick span, .no-tick { display: none; }
 .card:has(> .matrix), :has(> .flow.choice) { container-type: inline-size; }
 @media (min-width: 640px) {
   /* The environments share what is left, and it is most of it. What waits gets as much as two of them at most. */
@@ -457,7 +457,7 @@ dialog h2 { font-size: 21px; }
 @keyframes ring { from { box-shadow: 0 0 0 0 rgb(11 122 87 / .5); } to { box-shadow: 0 0 0 14px rgb(11 122 87 / 0); } }
 @keyframes pulse { 50% { opacity: .5; } }
 
-/* Narrower: the list becomes a bar at the bottom that opens for review. */
+/* Narrower: the list becomes a bar at the bottom that opens for review. Beside it, four environments need 1261 px. */
 @media (max-width: 1260px) {
   main { grid-template-columns: minmax(0, 1fr); }
   .list { top: auto; bottom: 12px; z-index: 3; max-height: 72vh; border-color: var(--edge); box-shadow: 0 8px 28px var(--shade); }
@@ -504,15 +504,15 @@ dialog h2 { font-size: 21px; }
   colgroup { display: none; }
   thead { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
   /* There are no columns here, so the heads that can be chosen stand above the cards as one bar, and below them the tick for everything. */
-  .choice thead, thead:has(.tick) { position: static; display: block; width: auto; height: auto; clip-path: none; }
+  .choice thead, thead:has(.tick, .no-tick) { position: static; display: block; width: auto; height: auto; clip-path: none; }
   thead tr { display: flex; flex-wrap: wrap; }
-  thead tr > :not(.free, .goal, :has(.tick)), thead .sub { position: absolute; width: 1px; height: 1px; padding: 0; overflow: hidden; clip-path: inset(50%); }
+  thead tr > :not(.free, .goal, :has(.tick, .no-tick)), thead .sub { position: absolute; width: 1px; height: 1px; padding: 0; overflow: hidden; clip-path: inset(50%); }
   .choice thead tr > :is(.free, .goal) { flex: 1; display: grid; justify-items: center; padding: 8px 0; }
   .choice thead label.goes { margin: 2px 0; }
   thead tr > .pick { order: 1; flex: 1 0 100%; }
   thead .tick { display: flex; gap: 10px; width: auto; padding-left: 14px; font-weight: 600; }
   thead .tick span { display: inline; }
-  thead .tick:has(:disabled) { color: var(--quiet); font-weight: 400; }
+  .no-tick { display: flex; align-items: center; height: 44px; padding-left: 14px; color: var(--quiet); }
   /* The same height whatever waits, so nothing moves here either. */
   .what { display: grid; align-items: center; height: 57px; }
   .many tbody .what { padding-inline: 22px; }

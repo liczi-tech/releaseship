@@ -167,8 +167,8 @@ export function Dashboard({ find, setFind, order, setOrder, open, toggle }: { fi
   /** Ticks what is ready in these rows. */
   const tickAll = (rows: Row[]) => {
     const free = rows.filter(({ app, st }) => st.kind === 'ready' && !busy(app));
-    // Its line on a narrow page stays when another environment is chosen.
-    if (free.length === 0 || loading) return goals.length > 1 && order === 'name' ? <Tick label="Nothing is ready to add" text="Nothing is ready" on={false} change={() => {}} off /> : null;
+    // On a narrow page it has a line of its own, which is there from the beginning, so nothing moves when it comes or goes.
+    if (free.length === 0 || loading) return order === 'name' ? <span className="no-tick">{loading ? 'Loading…' : 'Nothing can be added now'}</span> : null;
     const on = free.filter(({ app }) => list.has(app.id)).length;
     return <Tick label="Add everything that is ready to the list" text="Everything that is ready" on={on === free.length} some={on > 0} change={(yes) => setList((before) => {
       const next = new Map(before);
