@@ -68,6 +68,8 @@ export interface Release {
   changes?: Change[] | null;
   /** `changes` and `migration` were not read, which is not the same as "cannot be told". */
   unread?: Unread;
+  /** Its result in `tested` is not known because only so many commits were read. */
+  limit?: number;
 }
 export interface Deployment {
   id: string; app: AppId; env: EnvId; from: Version | null; to: Version; by: string | null; at: string;
@@ -78,6 +80,8 @@ export interface Deployment {
   reportedAt?: string;
   /** With the status "unknown": its result was not read, which is not the same as none. */
   unread?: Unread;
+  /** With `unread`: because only so many commits were read, and not because something failed. */
+  limit?: number;
 }
 export type Part = 0 | 1 | 2 | 3 | 4;
 export interface RunItem {
@@ -126,6 +130,8 @@ export interface Gap {
   /** GitHub did not answer, so nobody knows whether there is something. */
   unread?: true;
   guide?: Guide | undefined;
+  /** Only so many commits were read, because we chose so. Nothing is wrong, so the page says it at the end of a history and nowhere else. */
+  limit?: number;
 }
 export interface Abilities {
   /** Kinds of target this source can start. Everything else is shown with the manual step. */

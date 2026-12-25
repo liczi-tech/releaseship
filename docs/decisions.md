@@ -240,3 +240,5 @@ follows from them and stands unless the owner changes it.
     it was. **The price:** nobody can try something out while the tour is open. *Rejected:* a library, which would be a package more in the page that holds the token; pictures of the board, which grow old; a tour that opens by itself on a real board.
 60. **The source says which part of the setup is missing, and the page only links to it** (25). `guide` stands in the gap or in the problem, and only when it is known that nothing failed. The guide is `docs/setup.md` on GitHub, and a test holds its headings
     and the links together. *Rejected:* recognising the case by its sentence; going to the guide by itself, which would take the reason away; a copy of the documents on our own address.
+61. **How far back the board reads is told at the end of a history, and only when a line there is behind it** (24), decided by the owner on 25 December 2026. The source marks each such line and the gap with `limit`. When GitHub did not answer for the older
+    part, it is no limit, and the board says so at the top as before. *Rejected:* a sentence above every page, for something that is not wrong.

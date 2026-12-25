@@ -7,7 +7,7 @@ import type { Snapshot } from '../src/contract.ts';
 import { createGitHub } from '../src/github/client.ts';
 import { readBoard } from '../src/github/read.ts';
 import type { FakeGitHub } from './fake-github.ts';
-import { readBoard as readAsBefore } from './old-read.ts';
+import { asBefore, readBoard as readAsBefore } from './old-read.ts';
 import { world } from './random-shop.ts';
 
 const HISTORIES = 600;
@@ -18,8 +18,7 @@ async function read(reader: typeof readBoard, { github, config }: World): Promis
   const s = await reader({ config, github: createGitHub({ token: 't', fetch: github.fetch }), now: 0, dryRun: false, cache: new Map() });
   // Before, reasons and versions stood in a gap in the order in which GitHub answered. Now it is the one of the releases.
   const calm = (text: string) => text.replace(/ for ([^:]+):/, (_, names: string) => ` for ${names.split(', ').sort().join(', ')}:`);
-  // The reader of before knew no way to the setup guide.
-  return { ...s, gaps: s.gaps.map(({ guide: _, ...g }) => ({ ...g, text: calm(g.text) })).sort((a, b) => (JSON.stringify(a) < JSON.stringify(b) ? -1 : 1)) };
+  return { ...asBefore(s), gaps: asBefore(s).gaps.map((g) => ({ ...g, text: calm(g.text) })).sort((a, b) => (JSON.stringify(a) < JSON.stringify(b) ? -1 : 1)) };
 }
 const asked = (github: FakeGitHub, what: RegExp) => github.seen.filter((x) => what.test(x)).length;
 

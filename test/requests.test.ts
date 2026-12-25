@@ -7,7 +7,7 @@ import { neededRows } from '../src/model.ts';
 import type { Snapshot } from '../src/contract.ts';
 import { FakeGitHub } from './fake-github.ts';
 import { board, file, INFRA, kustomization, service, SHOP } from './fixtures/harbor-shop.ts';
-import { readBoard as readAsBefore } from './old-read.ts';
+import { asBefore, readBoard as readAsBefore } from './old-read.ts';
 
 const NOW = Date.parse('2026-12-23T10:00:00Z');
 
@@ -56,8 +56,7 @@ for (const [merges, most] of [[false, 40], [true, 250]] as const) {
     assert.deepEqual(await read(readBoard, cache), now);
     const next = count(github);
     t.diagnostic(`before ${sum(old)} ${JSON.stringify(old)}, now ${sum(first)} ${JSON.stringify(first)} in ${Math.round(took)} ms, the next one ${sum(next)} ${JSON.stringify(next)}`);
-    // The reader of before knew no way to the setup guide.
-    assert.deepEqual({ ...now, gaps: now.gaps.map(({ guide: _, ...g }) => g) }, before);
+    assert.deepEqual(asBefore(now), before);
     assert.ok(now.releases.app0!.length === 30 && now.releases.app0!.slice(0, -1).every((r) => r.changes!.length > 0));
     assert.equal(first.REST, undefined);
     assert.ok(sum(first) <= most, `${sum(first)}`);

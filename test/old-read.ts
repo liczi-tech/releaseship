@@ -1,5 +1,5 @@
 // How the board was read before task 09, kept only to compare with: one comparison per release at GitHub, and the history of
-// every path from every release. Copied from src/github/read.ts at the merge of 06 and not changed since, apart from the imports and one type.
+// every path from every release. Copied from src/github/read.ts at the merge of 06 and not changed since, apart from the imports, one type and `asBefore`.
 import { parse } from 'yaml';
 import { Refused, type App, type BoardConfig, type Change, type Deployment, type EnvId, type Gap, type Place, type Release, type Snapshot, type VersionFile } from '../src/contract.ts';
 import { deployMode, isObject } from '../src/model.ts';
@@ -396,3 +396,12 @@ export async function readBoard({ config, github, now, dryRun, cache }: { config
     gaps: gaps.filter((g, i) => gaps.findIndex((o) => o.app === g.app && o.env === g.env && o.text === g.text) === i),
   };
 }
+
+/** A board of now without what this reader did not know: the way to the setup guide, and which limit a line is behind. */
+export const asBefore = (s: Snapshot): Snapshot => {
+  const without = <T extends { limit?: number }>({ limit: _, ...rest }: T) => rest;
+  return {
+    ...s, gaps: s.gaps.map(({ guide: _, ...g }) => without(g)), deployments: s.deployments.map(without),
+    releases: Object.fromEntries(Object.entries(s.releases).map(([app, all]) => [app, all.map(without)])),
+  };
+};

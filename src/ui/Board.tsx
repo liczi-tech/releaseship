@@ -474,7 +474,7 @@ function BoardOf({ source, viewer, home, tour: how }: { source: Source; viewer: 
   const pickGoal = (env: EnvId) => { location.hash = address(app ? `/apps/${encodeURIComponent(app.id)}` : page === 'deployments' ? '/deployments' : '/', env === goals.at(-1)!.id ? null : env); };
   const view = at(chosen!.id);
   // What comes out only while a read goes on is told below, where it moves nothing.
-  const all = snapshot.gaps.filter((g) => g.app === null);
+  const all = snapshot.gaps.filter((g) => g.app === null && !g.limit);
   const { readAt, texts } = told.current;
   if (readAt === snapshot.readAt) for (const g of all) if (!texts.has(g.text)) texts.set(g.text, 'below');
   if (readAt !== snapshot.readAt) told.current = { readAt: snapshot.readAt, texts: new Map(all.map((g) => [g.text, texts.get(g.text) ?? 'above'])) };
