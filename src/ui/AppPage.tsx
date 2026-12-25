@@ -1,11 +1,11 @@
 // One app: the way of a version from the build to the last environment, then a row per release for the chosen one.
 import { Fragment, useEffect, useRef, useState, type ReactNode } from 'react';
 import type { App, BoardConfig, Deployment, EnvId, Release, Run, RunItem, Version } from '../contract.ts';
-import { appStatus, earlierVersions, gateEnv, goesTo, neededRows, releaseAction, wayBack, type Status } from '../model.ts';
+import { appStatus, earlierVersions, gateEnv, goesTo, neededRows, needsRelease, releaseAction, toRelease, wayBack, type Status } from '../model.ts';
 import { useBoard, type Environment, type Page } from './context.ts';
 import { NOT_VISIBLE, Reason } from './Dashboard.tsx';
 import { Mark, Waiting } from './marks.tsx';
-import { ago, AfterFailure, BackButton, Cell, CountsFromBefore, GapText, healthOf, ManualSteps, Nothing, Older, Outside, PickButton, plural, Progress, ReadSoFar, ReleaseHere, RunMark, sentence, SetupGuide, Unready, useShown, Ver, What, WithAction } from './parts.tsx';
+import { ago, AfterFailure, BackButton, Cell, Commit, CountsFromBefore, GapText, healthOf, ManualSteps, Nothing, Older, Outside, PickButton, plural, Progress, ReadSoFar, ReleaseHere, RunMark, sentence, SetupGuide, Unready, useShown, Ver, What, WithAction } from './parts.tsx';
 
 const noRecord = (d: Deployment | undefined) => (d?.unread ? 'The result of this version was not read' : 'No result was recorded for this version');
 
@@ -38,7 +38,7 @@ function Stage({ app, env, manual, arrived }: { app: App; env: Environment; /** 
   return (
     <li className={`stage card${arrived ? ' arrived' : ''}${chosen && goals.length > 1 ? ' goal' : ''}${roomy.current ? ' roomy' : ''}`}>
       {mark}
-      <div className="grow"><h2>{env.name}</h2><p className="version">{version}</p>
+      <div className="grow"><h2>{env.name}</h2><p className="version">{version}</p>{toRelease(config, app, snapshot) ? <div className="commit">{here?.version && !runs ? <Commit app={app.id} v={here.version} /> : null}</div> : null}
         <div className={`sub ${tone}`}>{runs ? null : !here ? <>{gap(app, env.id)?.text ?? name} <SetupGuide to={gap(app, env.id)?.guide} /></>
           : here.wanted ? <><Ver app={app.id} v={here.wanted} /> failed</>
             : now || kind === 'run' ? name // the bar needs the room
@@ -51,6 +51,22 @@ function Stage({ app, env, manual, arrived }: { app: App; env: Environment; /** 
   );
 }
 
+/** Small, between two environments: the release workflow of the app gives the version its number, and deploys nothing. */
+function ReleaseTile({ app, next: { version, may } }: { app: App; next: NonNullable<ReturnType<typeof toRelease>> }) {
+  const { snapshot, label, makeRelease } = useBoard();
+  const numbers = snapshot.releases[app.id]?.find((r) => r.version === version)?.numbers;
+  const run = snapshot.releasing?.find((r) => r.app === app.id && r.version === version);
+  const text = numbers?.length ? 'Released' : run?.state === 'running' ? 'Running…' : run ? 'Failed' : numbers ? 'No number yet' : 'Not known';
+  return (
+    <li className="stage card tile">
+      <Mark kind={numbers?.length ? 'ok' : run?.state === 'running' ? 'run' : run ? 'bad' : 'none'} name={text} />
+      <div className="grow"><h2>Release</h2><p className="version">{version === null ? 'Not known' : <Ver app={app.id} v={version} />}</p>
+        <div className={`sub ${run?.state === 'failed' ? 'alarm' : ''}`}>{text}</div></div>
+      {version !== null && may && makeRelease && run?.state !== 'running' ? <button className="btn quiet" aria-label={`Release ${app.name} ${label(app.id, version)}`} onClick={() => makeRelease(app, version)}>Release</button> : null}
+    </li>
+  );
+}
+
 function Flow({ app, st, arrived }: { app: App; st: Status; arrived: EnvId | null }) {
   const { config, snapshot, goals } = useBoard();
   const last = goals.at(-1)!;
@@ -58,19 +74,39 @@ function Flow({ app, st, arrived }: { app: App; st: Status; arrived: EnvId | nul
   const unread = unseen ? undefined : snapshot.unread?.[app.id] ?? (snapshot.unordered?.[app.id] ? 'failed' : undefined);
   const newest = unseen || unread ? undefined : snapshot.releases[app.id]?.[0];
   const envs = config.environments.filter((e) => e.id in app.versions);
+  const next = toRelease(config, app, snapshot);
   return (
-    <ul className={`flow stages-${envs.length + 1}${envs.length > 2 ? ' many' : ''}${goals.length > 1 ? ' choice' : ''}`} aria-label={`The way to ${last.name}`}>
+    <ul className={`flow stages-${envs.length + 1}${envs.length > 2 || next ? ' many' : ''}${goals.length > 1 ? ' choice' : ''}`} aria-label={`The way to ${last.name}`}>
       <li className="stage card"><Mark kind="build" /><div className="grow"><h2>Build</h2><p className="version">{newest ? <Ver app={app.id} v={newest.version} /> : unread === 'loading' ? <span aria-hidden="true">…</span> : 'Not known'}</p>
-        <p className="sub">{newest ? newest.commit ? <code title={newest.commit}>{newest.commit.slice(0, 7)}</code> : 'No commit' : unseen ? NOT_VISIBLE : unread ? unread === 'loading' ? 'Loading…' : 'Could not be read' : 'No version found'}</p></div></li>
+        <p className="sub">{newest ? newest.numbers?.length === 0 ? 'No number yet' : newest.commit ? <code title={newest.commit}>{newest.commit.slice(0, 7)}</code> : 'No commit' : unseen ? NOT_VISIBLE : unread ? unread === 'loading' ? 'Loading…' : 'Could not be read' : 'No version found'}</p></div></li>
       {envs.map((env, i) => {
         const manual = env.id === last.id || Boolean(i > 0 && app.target && goesTo(config, config.targets[app.target], env.id));
         return <Fragment key={env.id}>
+          {next?.env === env.id ? <><li className="wire ok" aria-hidden="true"><span className="line" /></li><ReleaseTile app={app} next={next} /></> : null}
           {manual ? <WireTo app={app} env={env} st={appStatus(config, app, snapshot, env.id)} />
             : <Wire kind={newest && snapshot.apps[app.id]?.[env.id]?.version === newest.version ? 'ok' : 'wait'}>{i === 0 ? 'Automatic' : 'Another way'}</Wire>}
           <Stage app={app} env={env} manual={manual} arrived={arrived === env.id} />
         </Fragment>;
       })}
     </ul>
+  );
+}
+
+/** Its number, or its commit until it has one. A number can be there before the version is anywhere. */
+function Named({ app, r }: { app: App; r: Release }) {
+  const { config, snapshot } = useBoard();
+  if (!r.numbers) return <><span className="top"><Ver app={app.id} v={r.version} /></span><span className="change"><What r={r} /></span><span className="sub">{r.commit ? <code title={r.commit}>{r.commit.slice(0, 7)}</code> : null} {r.by}</span></>;
+  const envs = config.environments.filter((e) => e.id in app.versions && needsRelease(config, app, e.id));
+  const arrived = snapshot.deployments.some((d) => d.app === app.id && d.to === r.version && envs.some((e) => e.id === d.env)) || envs.some((e) => { const here = snapshot.apps[app.id]?.[e.id]; return here && (here.wanted ?? here.version) === r.version; });
+  const [first, ...others] = r.numbers;
+  return (
+    <>
+      <span className="top">{first ? <span className="as">Released as </span> : null}<Ver app={app.id} v={r.version} /></span>
+      <span className="change"><What r={r} /></span>
+      <span className="sub"><Commit app={app.id} v={r.version} /> {r.by}</span>
+      {others.length ? <span className="sub">Also {others.map((n) => `v${n}`).join(', ')}</span> : null}
+      {first && !arrived && envs[0] ? <span className="sub">Released, not on {envs[0].name} yet</span> : null}
+    </>
   );
 }
 
@@ -239,14 +275,13 @@ export function AppPage({ app, from, arrived }: { app: App; from: Page; arrived:
             : goals.length > 1 ? <button className="btn primary phone" disabled>{st.kind === 'same' && !busy(app) ? 'Nothing waits' : 'Not ready'}</button> : null}
       </div>
       {late ? null : notices}
-      {goals.length > 1 ? <div role="group" aria-label={`Release to, now ${goal.name}`}>{flow}</div> : flow}
+      {goals.length > 1 ? <div role="group" aria-label={`Deploy to, now ${goal.name}`}>{flow}</div> : flow}
       {loading ? <div className="card"><Waiting small text="Loading the releases…" /></div> : releases.length ? <div className="card">
         <table className="versions">
           <thead><tr><th scope="col"><span className="top">Release</span></th>{before ? <th scope="col"><span className="top">{before.name}</span></th> : null}<th scope="col"><span className="top">{goal.name}</span></th></tr></thead>
           <tbody>{releases.slice(0, rows).map((r, i) => (
             <tr key={r.version} className={list.get(app.id) === r.version ? 'picked' : running === r.version ? 'now' : ''}>
-              <th scope="row"><span className="top"><Ver app={app.id} v={r.version} /></span><span className="change"><What r={r} /></span>
-                <span className="sub">{r.commit ? <code title={r.commit}>{r.commit.slice(0, 7)}</code> : null} {r.by}</span></th>
+              <th scope="row"><Named app={app} r={r} /></th>
               {before ? <td data-label={before.name}><TestCell app={app} r={r} i={i} env={before} /></td> : null}
               <td data-label={goal.name}>{st.kind === 'pipeline' ? <TestCell app={app} r={r} i={i} env={goal} /> : ships ? <GoalCell app={app} r={r} earlier={earlier} /> : <Nothing>Not shipped here</Nothing>}</td>
             </tr>))}

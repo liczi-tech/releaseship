@@ -16,7 +16,7 @@ const step = (page: Page) => page.getByRole('dialog');
 const button = (page: Page, name: string) => step(page).getByRole('button', { name, exact: true });
 const invitation = (page: Page) => page.getByRole('button', { name: 'Not now' });
 const appRow = (page: Page, name: string) => page.locator('tr', { has: page.locator('.app-link', { hasText: name }) });
-const STEPS = ['What runs where', 'Choose where to release', 'What waits', 'Pick and approve', 'Follow a release', 'The page of an app'];
+const STEPS = ['What runs where', 'Choose where to deploy', 'What waits', 'Pick and approve', 'Follow a release', 'The page of an app'];
 
 /** What the step points at has the frame around it, and is on the screen. */
 async function pointsAt(page: Page, target: Locator) {
@@ -136,7 +136,7 @@ test('a real board: only the button opens it, what is not there is left out, and
   await expect(invitation(page)).toHaveCount(0);
   await start(page).click();
   const before = (await shop.sent()).length;
-  const titles = STEPS.filter((title) => title !== 'Choose where to release'); // two environments, so nothing to choose
+  const titles = STEPS.filter((title) => title !== 'Choose where to deploy'); // two environments, so nothing to choose
   for (const [i, title] of titles.entries()) {
     await expect(step(page).getByRole('heading')).toHaveText(title);
     await expect(step(page)).toContainText(`${i + 1} of 5`);

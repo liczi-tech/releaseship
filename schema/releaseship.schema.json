@@ -62,6 +62,27 @@
       "items": {
         "$ref": "#/$defs/app"
       }
+    },
+    "release": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "workflow",
+        "before"
+      ],
+      "properties": {
+        "workflow": {
+          "type": "string",
+          "pattern": "^[A-Za-z0-9._-]+\\.ya?ml$",
+          "description": "File name of the workflow in the repository of each app that gives a version its number."
+        },
+        "before": {
+          "type": "string",
+          "minLength": 1,
+          "description": "Id of the first environment that takes only versions with a number. It has to be one that the board releases to."
+        }
+      },
+      "description": "The release workflow of the apps, and where it stands on the way. Missing: no numbers. The live page refuses it for now."
     }
   },
   "$defs": {
@@ -234,6 +255,16 @@
           ],
           "default": "healthy",
           "description": "healthy: only a version healthy on the previous environment can ship"
+        },
+        "tagPrefix": {
+          "type": "string",
+          "pattern": "^(?!.*(\\.\\.|//|/\\.|\\.lock/))[A-Za-z0-9_][A-Za-z0-9._/-]{0,59}(?<![0-9])$",
+          "default": "v",
+          "description": "What stands before the number in the name of the Git tag, for example checkout-v. Only apps with the same code can share one"
+        },
+        "release": {
+          "type": "null",
+          "description": "null: this app has no release workflow, so it goes on without a number."
         },
         "versions": {
           "type": "object",

@@ -1,7 +1,7 @@
 // The list to approve, its order, and what became of the approved runs.
 import { useEffect, useLayoutEffect, useRef, useState, type PointerEvent as Pressed } from 'react';
 import type { App, AppId, EnvId, Problem, Release, Run, RunItem, Version } from '../contract.ts';
-import { moveBefore, releaseAction, splitByTarget, type PlanItem } from '../model.ts';
+import { moveBefore, releaseAction, releaseFirst, splitByTarget, type PlanItem } from '../model.ts';
 import { useBoard } from './context.ts';
 import { Cross, Dots, Mark, Up, type MarkKind } from './marks.tsx';
 import { AppLink, Bar, Count, CountsFromBefore, lasting, LookInGitHub, ManualSteps, Migration, Move, NO_ANSWER, Outside, plural, Progress, RunMark, SetupGuide, uncheckedMigrations, Unready, Ver, Way } from './parts.tsx';
@@ -248,6 +248,7 @@ export function ReleaseList({ inOrder, setInOrder, open, setOpen, sending, appro
                   <div className="sub">{plural(releases.length, 'release')} {releases.some((r) => r.migration) ? <Migration /> : null}</div>
                   <div className="sub">{uncheckedMigrations(releases)}</div>
                   <CountsFromBefore app={app} v={to} />
+                  {releaseFirst(config, app, snapshot, to, goal.id) ? <div className="sub">Its release runs first and gives it a number</div> : null}
                   {askedFor(app)}
                   {refusals.filter((p) => inRow(p) && p.app === app.id).map((p, n) => <Refused key={n} problem={p} />)}
                 </div>

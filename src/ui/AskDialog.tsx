@@ -1,10 +1,10 @@
 // The question before a rollback or another sync.
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
-import type { Problem, ReleaseRequest } from '../contract.ts';
-import { deployMode, earlierVersions, releaseAction, releasesBetween } from '../model.ts';
+import type { AppId, Problem, ReleaseRequest } from '../contract.ts';
+import { deployMode, earlierVersions, releaseAction, releasesBetween, sameCode } from '../model.ts';
 import { useBoard, type Question } from './context.ts';
 import { Arrow } from './marks.tsx';
-import { LookInGitHub, plural, Progress, Select, SetupGuide, uncheckedMigrations, Ver, What } from './parts.tsx';
+import { Commit, LookInGitHub, plural, Progress, Select, SetupGuide, uncheckedMigrations, Ver, What } from './parts.tsx';
 
 interface Props {
   question: Question;
@@ -22,6 +22,8 @@ export function AskDialog({ question: { app, from, to, pick }, changed, send, cl
   const [version, setVersion] = useState(to);
   const [block, setBlock] = useState(true);
   const [why, setWhy] = useState('');
+  /** Other places of the same code where the version is blocked too. */
+  const [also, setAlso] = useState<AppId[]>([]);
   /** For an app whose last start got no answer. */
   const [sure, setSure] = useState(false);
   const [sending, setSending] = useState(false);
@@ -46,6 +48,7 @@ export function AskDialog({ question: { app, from, to, pick }, changed, send, cl
   const [choice] = useState(all.length > 1);
   const [old, next] = [label(app.id, from), label(app.id, version)];
   const target = app.target ? config.targets[app.target] : undefined;
+  const places = config.apps.filter((a) => a !== app && sameCode(config, a, app));
   // Without a file for blocked versions the workflow has nowhere to write a block.
   const mayBlock = back && (snapshot.kind === 'demo' || (target?.type === 'pin' && Boolean(target.blocked)));
 
@@ -59,7 +62,7 @@ export function AskDialog({ question: { app, from, to, pick }, changed, send, cl
     if (sending) return;
     setSending(true);
     setProblem(null);
-    const no = await send({ env: goal.id, items: [{ app: app.id, from, to: version }], inOrder: false, block: mayBlock && block ? why.trim() || 'Rolled back' : null }, sure);
+    const no = await send({ env: goal.id, items: [{ app: app.id, from, to: version }], inOrder: false, block: mayBlock && block ? why.trim() || 'Rolled back' : null, ...(mayBlock && block && also.length ? { blockAlso: also } : {}) }, sure);
     setSure(false); // a confirmation is for one start
     if (no && !dialog.current?.open) refuse(no);
     setSending(false);
@@ -76,10 +79,10 @@ export function AskDialog({ question: { app, from, to, pick }, changed, send, cl
       <form noValidate onSubmit={(e) => e.preventDefault()}>
         <h2 id="ask-title">{back ? `Roll back ${app.name}` : `${sync ? 'Sync' : 'Deploy'} ${app.name} again`}{named(goal.id)}</h2>
         <div className="change-box">
-          <div><span className="sub">{failed ? 'Git asks for' : `${goal.name} now`}</span><strong><Ver app={app.id} v={from} /></strong></div><Arrow />
+          <div><span className="sub">{failed ? 'Git asks for' : `${goal.name} now`}</span><strong><Ver app={app.id} v={from} /></strong> <Commit app={app.id} v={from} /></div><Arrow />
           <div><span className="sub">{back ? 'Back to' : 'After'}</span>{choice
             ? <Select aria-label="Version to go back to" value={version} onChange={(e) => setVersion(e.target.value)}>{options.map((v) => <option key={v} value={v}>{label(app.id, v)}</option>)}</Select>
-            : <strong><Ver app={app.id} v={version} /></strong>}</div>
+            : <strong><Ver app={app.id} v={version} /></strong>} <Commit app={app.id} v={version} /></div>
         </div>
         {choice ? <p className="sub">{more ? changed ? `${app.name} has changed since you opened this. Open it again for older versions.` : 'Loading older versions…' : `${plural(options.length, 'version')} to choose from`}</p> : null}
         {releaseAction(config, app, snapshot, version, goal.id).unsure ? <p className="advice warn">{snapshot.deployments.some((d) => d.app === app.id && d.env === goal.id && d.to === version && d.status === 'failed') ? 'A deployment of this version failed, and no other result shows that it ran well.' : snapshot.deployments.some((d) => d.app === app.id && d.env === goal.id && d.to === version && d.unread) ? 'The result of this version was not read, so nobody knows whether it ran.' : 'No result was recorded for this version, so nobody knows whether it ran.'}</p> : null}
@@ -94,6 +97,7 @@ export function AskDialog({ question: { app, from, to, pick }, changed, send, cl
         ) : null}
         {mayBlock ? (
           <div className="block"><label><input type="checkbox" checked={block} onChange={(e) => setBlock(e.target.checked)} />Block {old}{goals.length > 1 ? ' for every environment' : ''}, so nobody deploys it again by accident</label>
+            {block ? places.map((p) => <label key={p.id}><input type="checkbox" checked={also.includes(p.id)} onChange={(e) => setAlso((now) => (e.target.checked ? [...now, p.id] : now.filter((id) => id !== p.id)))} />Block it for {p.name} too, which is the same code</label>) : null}
             <input type="text" placeholder="Reason (optional)" aria-label="Reason for blocking" maxLength={80} value={why} onChange={(e) => setWhy(e.target.value)} /></div>
         ) : null}
         {sync ? <p className="advice warn">Changes made by hand in the cluster will be lost.</p> : null}

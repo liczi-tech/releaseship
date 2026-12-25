@@ -68,9 +68,9 @@ Everything under "How it should behave" in the [requirements](../requirements.md
 - **The gate** is the environment of this app before it, with "which result lets a version out" of the requirements. A rollback asks for a version that ran there.
 - **Tag and digest move together:** the image entry is copied from the commit in which the environment before asked for this version, or, going back, this
   environment itself. An entry in another form than the example is refused and never guessed.
-- **Numbers**, as part 2 of [22](22-released-versions.md#part-2-the-live-board) says: checked in `plan`, made right before the version is written, never moved. The script uses the cases in `test/fixtures/numbers.json`.
-  Without `numbersFrom` in the file it makes no tag, and the workflow has no input `numbers`.
-- **The code is in another repository than this folder,** so a tag there needs an App with "Contents: write". The README says how to make it. With code and folders in one repository `GITHUB_TOKEN` is enough.
+- **The number**, as part 2 of [22](22-released-versions.md#part-2-the-live-board) says: before it writes, the job of an app waits for the Git tag of its release. It makes no tag and starts no release. Without `release` in the file it waits for nothing.
+- **The code is in another repository than this folder,** so reading its tags needs an App with "Contents: read" there, when it is private. The README says how to make it.
+- **An example of a release workflow** stands beside it, for the repository of the code: it counts, adds the number to the image, and makes the Git tag last.
 - **Only the file of this app** in this environment, and the blocked versions, are written.
 - `plan` hands the list to the jobs as a matrix with `name: ${{ matrix.app }}`, `max-parallel: 1` and `fail-fast` only with an order.
 - Every message has the form that the board reads: `Refused: …`, `checkout FAILED: …`, `checkout is UNKNOWN: …`, `BROKEN: …`.
@@ -100,7 +100,7 @@ No name, host or number of it may come along.
 - `npm run check` passes with the network switched off.
 - Tests of the script by name: each environment; the wrong one and none; a version that is not healthy before; blocked; `seen` is old; a typo in the third app writes nothing;
   an order that stops; `main` moves during the push; two starts at once; the same version after a failure; the previous version after A, B, A, C; no answer from Argo CD;
-  a dry run writes nothing and makes no tag; every line of the table in 22 about numbers; hostile text in every input; a board with two environments and without the inputs `environment` and `numbers`.
+  a dry run writes nothing; the tag comes while it waits, never comes, and stands on another commit; hostile text in every input; a board with two environments and without the input `environment`.
 - Tests of the own check by name: lets out, refuses with two reasons, ends with another code, never answers, is named and not there, lets out in `plan` and refuses before the write, and finds no token.
 - Break each check of the script once: a test notices it. The list is in the pull request.
 - `grep -rni liczi examples/` finds only links to this project. The staged diff was read with the list "Never commit" of `AGENTS.md` in mind, and the owner compares it with

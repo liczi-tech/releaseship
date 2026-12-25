@@ -34,6 +34,7 @@ Add `"$schema"` and your editor checks it while you type:
 | `targets` | how things get to production, by name; `{}` when no app needs one |
 | `apps` | one entry per row of the board |
 | `dryRun` | optional. `true` is a trial: every start sends `dry_run`, so the workflow only shows its plan, and every page says "Trial: nothing is deployed" |
+| `release` | optional: the workflow that gives a version its number, and where it stands. See [versions with a number](#versions-with-a-number) |
 
 Any other field here is an error. Otherwise a typing mistake such as `"dryrun"` would turn a trial into a release.
 
@@ -75,6 +76,37 @@ This field alone decides where a person can release to. More entries in the `env
 **The page of a real board refuses this field for now:** it can release only to the last environment, and a workflow that expects to be told
 the environment would get none. Only the demo plays it.
 
+### The way of a version
+
+The file says it, and each project can choose another one:
+
+| The way | In the file |
+| --- | --- |
+| the commit goes to production, without a release and without a number | no `release` |
+| a release before Stage | `"release": { "workflow": "release.yml", "before": "stage" }` |
+| the commit on Stage, a release before production | the same with `"before": "prod"` |
+| all apps with a release, and one without | the same, and `"release": null` in that app |
+| which environments there are, and in which order | `environments` of the board |
+| on which of them a person deploys | `environments` of the target |
+
+### Versions with a number
+
+```json
+"release": { "workflow": "release.yml", "before": "stage" },
+"apps": [ { "id": "checkout", "repo": "harbor-shop/shop", "tagPrefix": "checkout-v", "target": "cluster" } ]
+```
+
+A version is its commit until the release workflow of its app gives it a number. A small tile "Release" stands before the environment `before`, and from there on only versions with a number go out. A deployment of a version without one starts its release too, and waits for it.
+
+- `workflow` is a file in the `repo` of each app. It takes the inputs `sha` and `app`. What it does and how it counts is up to you.
+- **It ends with a Git tag on exactly this commit:** `tagPrefix`, then three whole numbers, such as `checkout-v1.5.0`. Other tags, such as `v2` or `v2.0.0-rc1`, are ignored. It can put the same number as a second tag at the image.
+- Argo CD still gets the commit and the digest, and nothing is built again.
+- `before` is an environment that the board releases to.
+- Apps that share a `repo` need different prefixes. Only the same code in several places can share one: the same `repo`, `paths` and images. Then one release counts for all of them.
+- A version that fails keeps its number. Going back starts no release.
+
+**The page of a real board refuses `release` for now,** because it cannot start it or read the tags yet. Only the demo plays it.
+
 ### Blocked versions
 
 The file with blocked versions is YAML. `version` is 7 to 40 characters of the commit, with or without `sha-`:
@@ -98,6 +130,8 @@ entry does not stop a release on the board.** The workflow reads the file itself
 | --- | --- |
 | `id`, `name` | the key, which is also the name the workflow knows, and the label. It may only have letters, digits, `.`, `_` and `-`, and starts with a letter or a digit |
 | `group` | heading on the dashboard |
+| `tagPrefix` | optional, `v` when missing: what stands before the number in the name of the Git tag. Letters, digits, `.`, `_`, `-` and `/`, at most 60, and no digit at the end. Only with `release` |
+| `release` | optional, only `null`: this app has no release workflow and goes on without a number |
 | `repo` | where the code lives, for the list of changes. For an app without code of its own, name the repository with its version files |
 | `paths` | folders or files of this app; in a monorepo, only commits that touch them are in its changelog. Include shared code |
 | `migrations` | optional: folders with database migrations; a commit that touches one has a migration. Without it the board says that migrations are not checked |

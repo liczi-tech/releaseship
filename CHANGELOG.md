@@ -76,7 +76,7 @@ Format: [Keep a Changelog](https://keepachangelog.com/).
 - While the workflow prepares a version, the page says "The workflow is working on it. Nothing new in Git yet" and not "Writing to Git".
   After two minutes it adds that tests and builds can take a while.
 - While an app deploys, the matrix shows only its bar. The words, the time and the link are in the list and on the page of the app.
-- Release to more than one environment, in the demo: a choice "Release to" above the matrix, with a list and an order of its own for each
+- Release to more than one environment, in the demo: a choice "Deploy to" above the matrix, with a list and an order of its own for each
   environment. Button, dialog, runs and results name the environment. A target says in `environments` where its workflow releases to. A real
   board refuses that field for now, and works as before.
 - Why a version cannot go out is said with the names from your file, such as "is not healthy on Stage".
@@ -90,9 +90,14 @@ Format: [Keep a Changelog](https://keepachangelog.com/).
 - The arrow of a list no longer stands at its border.
 - The list to approve moves to the lower edge below 1260 px, and not only below 1180, so that the environments have room.
 - A sign-in that ended by itself is still explained on the next page of the tab, also when it ended while you were leaving the page before.
-- With a scrollbar that takes room, as on Windows and Linux, "Release here" stays inside its column, and the cards of an app keep their height.
+- With a scrollbar that takes room, as on Windows and Linux, "Deploy here" stays inside its column, and the cards of an app keep their height.
   The check mark has room on both sides, and "No test environment" is whole.
 - A tour of the board behind the button "App tour". The demo offers it once. It only shows, and never picks or starts anything.
 - A button to ReleaseShip on GitHub, beside the tour and on the sign-in page.
 - When something is not set up, the page leads to the part of the new setup guide about exactly that (`docs/setup.md`), and has "Check again".
 - How far back the board reads is no longer said above it, but at the end of "Deployments" and of the releases of an app, and only when it matters there.
+- Releases, in the demo: a small tile between Test and Stage starts the release workflow of an app, which gives the version a number such as v1.5.0. The board shows the number beside the commit. A deployment to Stage starts the release on the way and
+  waits for it, and when it fails, nothing is deployed. The file says in `release` which workflow it is and where it stands. Without it, or with `"release": null` for one app, the commit goes to production
+  without a number. A real board refuses that field for now, and works as before.
+- The button that chooses an environment says "Deploy here" now, because "Release" is the step that gives a number.
+- In the demo one app runs in two places. One release counts for both, each place is released apart, and a rollback can block the version for the other one too.

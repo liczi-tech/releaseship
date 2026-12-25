@@ -10,7 +10,7 @@ import { Dashboard } from './Dashboard.tsx';
 import { Deployments } from './Deployments.tsx';
 import { Mark, Waiting } from './marks.tsx';
 import { keepOrder, readOrder } from './order.ts';
-import { ago, GapText, Maker, partNow, SetupGuide } from './parts.tsx';
+import { ago, GapText, Maker, isReleasing, partNow, SetupGuide } from './parts.tsx';
 import { ReleaseList, TRIAL, type Refusal } from './ReleaseList.tsx';
 import { SideBar } from './SideBar.tsx';
 import { Corner, keepOffered, Tour, TOUR_START, wasOffered, type TourAt } from './Tour.tsx';
@@ -247,6 +247,8 @@ function BoardOf({ source, viewer, home, tour: how }: { source: Source; viewer: 
     }
     if (!old || old === snapshot) return;
     const news: string[] = [];
+    for (const { app, version, state } of snapshot.releasing ?? []) if (!old.releasing?.some((r) => r.app === app && r.version === version && r.state === state)) news.push(`The release of ${snapshot.config.apps.find((a) => a.id === app)?.name} ${versionLabel(snapshot, app, version)} ${state === 'failed' ? 'failed' : 'is running'}`);
+    for (const { app, version } of old.releasing ?? []) if (snapshot.releases[app]?.find((r) => r.version === version)?.numbers?.length) news.push(`${snapshot.config.apps.find((a) => a.id === app)?.name} ${versionLabel(old, app, version)} is now ${versionLabel(snapshot, app, version)}`);
     for (const run of [...ours].reverse()) {
       const was = old.runs.find((r) => r.id === run.id);
       if (run.status === 'refused' && was?.status !== 'refused') {
@@ -266,7 +268,7 @@ function BoardOf({ source, viewer, home, tour: how }: { source: Source; viewer: 
         // Each new part once, and never the time.
         if (['waiting', 'running'].includes(item.state)) {
           const begins = item.state === 'running' && state !== 'running';
-          news.push(`${begins ? item.mode === 'rollback' ? 'Rolling back ' : 'Deploying ' : ''}${what}: ${partNow(run, item, (id) => nameOf(id) ?? id).text}${run.attempt && was?.attempt !== run.attempt ? `. Try ${run.attempt}` : ''}`);
+          news.push(`${begins ? item.mode === 'rollback' ? 'Rolling back ' : 'Deploying ' : ''}${what}: ${partNow(run, item, (id) => nameOf(id) ?? id, isReleasing(snapshot, item)).text}${run.attempt && was?.attempt !== run.attempt ? `. Try ${run.attempt}` : ''}`);
           if (begins) setFailing(false); // the switch counts for one deployment
         }
         if (state === item.state) continue;
@@ -466,6 +468,13 @@ function BoardOf({ source, viewer, home, tour: how }: { source: Source; viewer: 
       unreadTo: (a, version) => unreadTo(config, a, snapshot, version, env),
       open: (id, rows) => source.open?.(id, rows),
       again: () => source.refresh(),
+      makeRelease: source.makeRelease && ((a, version) => {
+        const call = callOf('release', a.id);
+        if (calling.current.has(call)) return; // a second click while the first has no answer
+        calling.current.add(call);
+        setRefusals((all) => all.filter((p) => p.app !== a.id || p.env !== env));
+        source.makeRelease!(a.id, version).then(() => setFailing(false), (e: unknown) => refuse([e instanceof Refused ? e.problem : { code: 'maybe-started', text: `No answer came back, so the release of ${a.name} may have started. Look in GitHub before you try again.`, app: a.id }], env)).finally(() => calling.current.delete(call));
+      }),
       unblock: (a, version) => { source.unblock?.(a.id, version); say(`${a.name} ${versionLabel(snapshot, a.id, version)} is no longer blocked`); },
     };
   };

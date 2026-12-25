@@ -261,17 +261,22 @@ test('by hand in GitHub: a workflow that knows several environments is told whic
 
 // ---- the demo, which plays all of them
 const START = Date.parse('2026-12-23T12:00:00Z');
+/** The demo knows a version by its commit. Here it has the name from the fixture, which is the same release, or the one that it would get. */
+const newest: Record<string, { version: string; sha: string }> = { catalog: { version: '1.15.0', sha: '4c1e8b7' }, checkout: { version: '2.9.0', sha: 'e61a0c4' }, storefront: { version: '6.4.0', sha: 'e61a0c4' } };
+const named = (id: string) => (shop.config.apps.find((a) => a.id === id)?.target === 'cluster' ? [...(newest[id] ? [newest[id]] : []), ...(two.state.releases[id] ?? [])] : []);
+const key = (id: string, name: string) => named(id).find((r) => r.version === name)?.sha ?? name;
+const nameOf = (id: string, version: string | null | undefined) => named(id).find((r) => r.sha === version)?.version ?? version;
 function demo(t: TestContext) {
   t.mock.timers.enable({ apis: ['setTimeout'] });
   let time = START;
   const source = createDemoSource({ now: () => time });
   const now = () => source.getSnapshot()!;
-  const versionOf = (id: string) => Object.fromEntries(Object.entries(now().apps[id]!).map(([env, p]) => [env, p.wanted ? `${p.version}, not ${p.wanted}` : p.version]));
+  const versionOf = (id: string) => Object.fromEntries(Object.entries(now().apps[id]!).map(([env, p]) => [env, p.wanted ? `${nameOf(id, p.version)}, not ${nameOf(id, p.wanted)}` : nameOf(id, p.version)]));
   return {
     source, now, versionOf,
-    wait: (phases = 3) => { for (let i = 0; i < phases; i += 1) { time += 1300; t.mock.timers.tick(1300); } },
-    send: (env: EnvId, items: ReleaseRequest['items'], more: Partial<ReleaseRequest> = {}) => source.release({ env, items, inOrder: false, block: null, ...more }, now()),
-    can: (id: string, version: string, env: EnvId) => releaseAction(now().config, now().config.apps.find((a) => a.id === id)!, now(), version, env),
+    wait: (phases = 4) => { for (let i = 0; i < phases; i += 1) { time += 1300; t.mock.timers.tick(1300); } },
+    send: (env: EnvId, items: ReleaseRequest['items'], more: Partial<ReleaseRequest> = {}) => source.release({ env, items: items.map((i) => ({ ...i, from: key(i.app, i.from!), to: key(i.app, i.to) })), inOrder: false, block: null, ...more }, now()),
+    can: (id: string, version: string, env: EnvId) => releaseAction(now().config, now().config.apps.find((a) => a.id === id)!, now(), key(id, version), env),
   };
 }
 const says = (text: string) => (e: unknown) => { assert.ok(e instanceof Refused); assert.equal(e.message, text); return true; };
@@ -282,10 +287,11 @@ test('the demo: a valid file, something waits for each environment, and Producti
   const [s, before] = [createDemoSource().getSnapshot()!, createDemoSource({ data: two }).getSnapshot()!];
   const kinds = (env: EnvId) => Object.fromEntries(shop.config.apps.map((a) => [a.id, appStatus(shop.config, a, s, env)]));
   for (const env of ['test', 'stage', 'prod']) assert.ok(Object.values(kinds(env)).filter((st) => st.kind === 'ready').length >= 2, env);
-  for (const [i, old] of two.config.apps.entries()) {
-    const here = s.config.apps[i]!;
-    assert.deepEqual(appStatus(s.config, here, s), appStatus(before.config, old, before), old.id);
-    for (const { version } of before.releases[old.id]!) assert.deepEqual(releaseAction(s.config, here, s, version), releaseAction(before.config, old, before, version), `${old.id} ${version}`);
+  for (const old of two.config.apps) {
+    const here = s.config.apps.find((a) => a.id === old.id)!;
+    const status = appStatus(s.config, here, s);
+    assert.deepEqual('to' in status ? { ...status, to: nameOf(old.id, status.to) } : status, appStatus(before.config, old, before), old.id);
+    for (const { version } of before.releases[old.id]!) assert.deepEqual(releaseAction(s.config, here, s, key(old.id, version)), releaseAction(before.config, old, before, version), `${old.id} ${version}`);
   }
 });
 
@@ -315,7 +321,7 @@ test('the demo: one app goes to Test, Stage and Production, and each time only t
   await send('prod', [{ app: 'catalog', from: '1.13.0', to: '1.15.0' }]);
   wait();
   assert.deepEqual(versionOf('catalog'), { dev: '1.15.0', test: '1.15.0', stage: '1.15.0', prod: '1.15.0' });
-  assert.deepEqual(now().deployments.slice(0, 3).map((d) => [d.env, d.from, d.to]), [['prod', '1.13.0', '1.15.0'], ['stage', '1.14.1', '1.15.0'], ['test', '1.14.1', '1.15.0']]);
+  assert.deepEqual(now().deployments.slice(0, 3).map((d) => [d.env, nameOf(d.app, d.from), nameOf(d.app, d.to)]), [['prod', '1.13.0', '1.15.0'], ['stage', '1.14.1', '1.15.0'], ['test', '1.14.1', '1.15.0']]);
 });
 
 test('the demo: one app in two runs to two environments, and a second one to the same is refused', async (t) => {
@@ -331,31 +337,31 @@ test('the demo: a rollback on Stage with a block stops Production, and a failure
   const { send, wait, versionOf, source, now, can } = demo(t);
   await send('stage', [{ app: 'checkout', from: '2.8.1', to: '2.8.0' }], { block: 'Refunds fail' });
   wait();
-  assert.deepEqual(now().blocked, { 'checkout@2.8.1': 'Refunds fail' });
-  await assert.rejects(send('prod', [{ app: 'checkout', from: '2.6.0', to: '2.8.1' }]), says('Checkout 2.8.1 is blocked. Unblock it first, or pick another version.'));
+  assert.deepEqual(now().blocked, { [`checkout@${key('checkout', '2.8.1')}`]: 'Refunds fail' });
+  await assert.rejects(send('prod', [{ app: 'checkout', from: '2.6.0', to: '2.8.1' }]), says('Checkout v2.8.1 is blocked. Unblock it first, or pick another version.'));
   source.failNext!(true);
   await send('stage', [{ app: 'storefront', from: '6.3.1', to: '6.4.0' }]);
   wait();
   assert.equal(versionOf('storefront').stage, '6.3.1, not 6.4.0');
   await send('stage', [{ app: 'storefront', from: '6.4.0', to: '6.3.1' }]);
   wait();
-  source.unblock!('storefront', '6.4.0');
+  source.unblock!('storefront', key('storefront', '6.4.0'));
   assert.deepEqual([can('storefront', '6.4.0', 'prod').action, can('storefront', '6.3.1', 'prod').action], [null, 'deploy']);
 });
 
 test('the demo: a version that skipped Stage does not go to Production, although Stage has a newer one', () => {
   const s = createDemoSource().getSnapshot()!;
-  const skipped = { ...s, deployments: s.deployments.filter((d) => !(d.app === 'checkout' && d.env === 'stage' && d.to === '2.8.0')) };
-  const after = finishDeployment(skipped, { app: 'checkout', env: 'stage', to: '2.9.0', by: 'You', at: s.readAt }, true);
-  assert.equal(releaseAction(after.config, after.config.apps.find((a) => a.id === 'checkout')!, after, '2.8.0').why, 'unconfirmed');
+  const skipped = { ...s, deployments: s.deployments.filter((d) => !(d.app === 'checkout' && d.env === 'stage' && d.to === key('checkout', '2.8.0'))) };
+  const after = finishDeployment(skipped, { app: 'checkout', env: 'stage', to: key('checkout', '2.9.0'), by: 'You', at: s.readAt }, true);
+  assert.equal(releaseAction(after.config, after.config.apps.find((a) => a.id === 'checkout')!, after, key('checkout', '2.8.0')).why, 'unconfirmed');
 });
 
 test('the demo refuses what is not released from the board', async (t) => {
   const { send, now } = demo(t);
   const before = now();
-  await assert.rejects(send('dev', [{ app: 'checkout', from: '2.9.0', to: '2.8.1' }]), says('Checkout 2.8.1 is deployed to Dev by the pipeline.'));
+  await assert.rejects(send('dev', [{ app: 'checkout', from: '2.9.0', to: '2.8.1' }]), says('Checkout v2.8.1 is deployed to Dev by the pipeline.'));
   await assert.rejects(send('stage', [{ app: 'website', from: '2.8.0', to: '2.7.0' }]), says('Website 2.7.0 is deployed to Stage by the pipeline.'));
   await assert.rejects(send('stage', [{ app: 'reports', from: '0.7.0', to: '0.8.1' }]), says('Reports does not go to Stage.'));
-  await assert.rejects(send('stage', [{ app: 'checkout', from: '2.6.0', to: '2.9.0' }]), says('Git now asks for Checkout 2.8.1. Look at the board again before you release.'));
+  await assert.rejects(send('stage', [{ app: 'checkout', from: '2.6.0', to: '2.9.0' }]), says('Git now asks for Checkout v2.8.1. Look at the board again before you release.'));
   assert.equal(now(), before);
 });

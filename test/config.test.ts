@@ -23,11 +23,11 @@ test('the schema and the contract name the same fields, and the same ones are re
     assert.deepEqual(list.filter(([, need]) => need === 'required').map(([f]) => f).sort(), [...part.required].sort(), `${name}, required`);
   };
   const [pin, tag] = ['pin', 'tag'].map((type) => schema.$defs.target.oneOf.find((t: any) => t.properties.type.const === type));
-  same('board', fields<BoardConfig>({ version: 'required', title: 'required', environments: 'required', targets: 'required', apps: 'required', dryRun: 'optional' }), schema);
+  same('board', fields<BoardConfig>({ version: 'required', title: 'required', environments: 'required', targets: 'required', apps: 'required', dryRun: 'optional', release: 'optional' }), schema);
   same('pin', fields<Pin>({ type: 'required', repo: 'required', workflow: 'required', branch: 'optional', blocked: 'optional', environments: 'optional' }), pin);
   same('tag', fields<Tag>({ type: 'required', repo: 'required', prefix: 'required' }), tag);
   same('version file', fields<VersionFile>({ repo: 'required', file: 'required', image: 'required', branch: 'optional' }), schema.$defs.source);
-  same('app', fields<App>({ id: 'required', name: 'required', group: 'optional', repo: 'required', paths: 'optional', migrations: 'optional', target: 'optional', gate: 'optional', versions: 'required' }), schema.$defs.app);
+  same('app', fields<App>({ id: 'required', name: 'required', group: 'optional', repo: 'required', paths: 'optional', migrations: 'optional', target: 'optional', gate: 'optional', tagPrefix: 'optional', release: 'optional', versions: 'required' }), schema.$defs.app);
   assert.deepEqual(schema.$defs.app.properties.target.type, ['string', 'null']);
   assert.equal(schema.properties.targets.minProperties, undefined);
 });

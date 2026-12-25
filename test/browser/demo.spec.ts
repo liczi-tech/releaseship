@@ -16,9 +16,9 @@ const test = base.extend<{ quiet: void }>({
 const appLink = (within: Page | Locator, name: string) => within.getByRole('link', { name, exact: true });
 /** A row of the table that is about one app, or about one release. */
 const appRow = (page: Page, name: string) => page.getByRole('row').filter({ has: page.getByRole('link', { name, exact: true }) });
-const releaseRow = (page: Page, version: string) => page.getByRole('row').filter({ has: page.getByRole('rowheader', { name: new RegExp(`^${version.replaceAll('.', '\\.')} `) }) });
+const releaseRow = (page: Page, version: string) => page.getByRole('row').filter({ has: page.getByRole('rowheader', { name: new RegExp(`^(Released as v)?${version.replaceAll('.', '\\.')} `) }) });
 const panel = (page: Page) => page.getByRole('complementary', { name: /^To deploy/ });
-const pick = (page: Page, name: string) => page.getByRole('checkbox', { name: new RegExp(`^Add ${name} [\\d.]+ to the list$`) });
+const pick = (page: Page, name: string) => page.getByRole('checkbox', { name: new RegExp(`^Add ${name} [\\w.]+ to the list$`) });
 const approve = (page: Page) => panel(page).getByRole('button', { name: /^Approve and deploy/ });
 const grip = (page: Page, name: string) => panel(page).getByRole('button', { name: new RegExp(`^Move ${name}, \\d of \\d`) });
 const inOrder = (page: Page) => panel(page).getByRole('button', { name: 'In this order' });
@@ -48,11 +48,11 @@ test.describe('dashboard', () => {
     await page.goto('#/');
     await expect(page.getByRole('heading', { level: 1 })).toHaveText('Harbor Shop');
     const names = async () => (await page.getByRole('row').getByRole('rowheader').allInnerTexts()).map((n) => n.split('\n')[0]?.replace(/\s+/g, ' ').trim());
-    expect(await names()).toEqual(['Catalog', 'Checkout', 'Event bus', 'Inventory', 'Payments', 'Playground', 'Reports', 'Search', 'Storefront', 'Website']);
+    expect(await names()).toEqual(['Catalog', 'Checkout', 'Event bus', 'Inventory', 'Outlet', 'Payments', 'Playground', 'Reports', 'Search', 'Storefront', 'Website']);
     const sort = page.getByRole('combobox', { name: 'Order of the apps' });
     await pick(page, 'Checkout').check();
     await appRow(page, 'Checkout').getByRole('button', { name: /^4 releases/ }).click();
-    const groups = ['Ready for Production6', 'Catalog', 'Checkout', 'Event bus', 'Reports', 'Storefront', 'Website',
+    const groups = ['Ready for Production7', 'Catalog', 'Checkout', 'Event bus', 'Outlet', 'Reports', 'Storefront', 'Website',
       'Needs attention2', 'Inventory', 'Payments', 'Up to date1', 'Search', 'Not shipped to Production1', 'Playground'];
     await sort.focus();
     await sort.selectOption('status');
@@ -66,9 +66,9 @@ test.describe('dashboard', () => {
     await page.evaluate(() => localStorage.setItem('order', 'broken'));
     await page.reload();
     await expect(sort).toHaveValue('name');
-    await expect(appRow(page, 'Checkout')).toContainText('2.8.1');
-    await expect(appRow(page, 'Checkout')).toContainText('2.6.0');
-    await expect(appRow(page, 'Payments')).toContainText('5.1.1 is not healthy on Stage');
+    await expect(appRow(page, 'Checkout')).toContainText('v2.8.1');
+    await expect(appRow(page, 'Checkout')).toContainText('v2.6.0');
+    await expect(appRow(page, 'Payments')).toContainText('v5.1.1 is not healthy on Stage');
     await expect(appRow(page, 'Inventory')).toContainText('The cluster differs from Git');
     await expect(appRow(page, 'Reports')).toContainText('No test environment');
     await expect(pick(page, 'Payments')).toHaveCount(0);
@@ -97,7 +97,7 @@ test.describe('dashboard', () => {
     await expect(news).toHaveAttribute('aria-expanded', 'true');
     await expect(news).toBeFocused();
     const line = page.getByRole('table').getByRole('listitem').filter({ hasText: 'Refunds by order line' });
-    await expect(line).toContainText('2.7.0');
+    await expect(line).toContainText('v2.7.0');
     await expect(line).toContainText('Database migration');
     await news.click();
     await expect(line).toHaveCount(0);
@@ -113,20 +113,20 @@ test.describe('the list', () => {
     const all = page.getByRole('checkbox', { name: 'Add everything that is ready to the list' });
     await expect(all).toHaveJSProperty('indeterminate', true);
     await all.check();
-    await expect(approve(page)).toHaveText('Approve and deploy 6 apps to Production');
+    await expect(approve(page)).toHaveText('Approve and deploy 7 apps to Production');
     await panel(page).getByRole('button', { name: 'Remove Catalog' }).click();
-    await expect(approve(page)).toHaveText('Approve and deploy 5 apps to Production');
+    await expect(approve(page)).toHaveText('Approve and deploy 6 apps to Production');
     await expect(pick(page, 'Catalog')).not.toBeChecked();
     await pick(page, 'Website').uncheck();
-    await expect(approve(page)).toHaveText('Approve and deploy 4 apps to Production');
-    expect(await order(page)).toEqual(['checkout', 'event-bus', 'reports', 'storefront']);
+    await expect(approve(page)).toHaveText('Approve and deploy 5 apps to Production');
+    expect(await order(page)).toEqual(['checkout', 'event-bus', 'outlet', 'reports', 'storefront']);
   });
 
   test('a release can be added and removed on the page of its app', async ({ page }) => {
     await page.goto('#/apps/checkout');
-    await releaseRow(page, '2.8.0').getByRole('button', { name: 'Add to the list: Checkout 2.8.0' }).click();
-    await expect(panel(page)).toContainText('2.8.0');
-    await releaseRow(page, '2.8.0').getByRole('button', { name: 'Remove from the list: Checkout 2.8.0' }).click();
+    await releaseRow(page, '2.8.0').getByRole('button', { name: 'Add to the list: Checkout v2.8.0' }).click();
+    await expect(panel(page)).toContainText('v2.8.0');
+    await releaseRow(page, '2.8.0').getByRole('button', { name: 'Remove from the list: Checkout v2.8.0' }).click();
     await expect(approve(page)).toHaveCount(0);
   });
 
@@ -178,9 +178,9 @@ test.describe('the list', () => {
     await page.goto('#/');
     await pick(page, 'Checkout').check();
     await pick(page, 'Website').check();
-    await expect(panel(page).getByText('checkout@2.8.1', { exact: true })).toBeHidden();
+    await expect(panel(page).getByText('checkout@9f31c2e', { exact: true })).toBeHidden();
     await panel(page).getByText('Do it in GitHub instead').click();
-    await expect(panel(page).getByText('checkout@2.8.1', { exact: true })).toBeVisible();
+    await expect(panel(page).getByText('checkout@9f31c2e', { exact: true })).toBeVisible();
     await expect(panel(page).getByText('harbor-shop/infra, Actions, promote.yml, Run workflow')).toBeVisible();
     await expect(panel(page).getByText('Push this tag to harbor-shop/website')).toBeVisible();
     await expect(panel(page).getByText('v2.8.0', { exact: true })).toBeVisible();
@@ -204,7 +204,7 @@ test.describe('approving', () => {
     await panel(page).getByRole('button', { name: 'Clear' }).click();
     await expect(panel(page)).toContainText('Nothing chosen yet');
     await page.getByRole('link', { name: 'Deployments' }).click();
-    await expect(page.getByRole('main').getByRole('listitem').filter({ hasText: 'Deployed, was 2.6.0. You, just now' })).toContainText('Running now');
+    await expect(page.getByRole('main').getByRole('listitem').filter({ hasText: 'Deployed, was v2.6.0. You, just now' })).toContainText('Running now');
   });
 
   test('in an order: after a failure the rest does not start and is back in the list', async ({ page }) => {
@@ -217,11 +217,11 @@ test.describe('approving', () => {
     await expect(approved(page, 'Checkout')).toContainText('The workflow is working on it. Nothing new in Git yet');
     await expect(approved(page, 'Catalog')).toContainText('Runs on Production');
     await expect(approved(page, 'Storefront')).toContainText('Waits for Checkout');
-    await expect(approved(page, 'Checkout')).toContainText('Failed. 2.6.0 still runs.');
+    await expect(approved(page, 'Checkout')).toContainText('Failed. v2.6.0 still runs.');
     await expect(panel(page)).toContainText('1 app after it did not start and is back in the list for Production.');
     expect(await order(page)).toEqual(['storefront']);
     await expect(approve(page)).toHaveText('Approve and deploy 1 app to Production');
-    await expect(appRow(page, 'Storefront')).toContainText('6.2.0'); // nothing started
+    await expect(appRow(page, 'Storefront')).toContainText('v6.2.0'); // nothing started
     await expect(pick(page, 'Storefront')).toBeChecked();
   });
 
@@ -231,14 +231,14 @@ test.describe('approving', () => {
     await pick(page, 'Checkout').check();
     await approve(page).click();
     await expect(page.getByRole('checkbox', { name: 'Make the next deployment fail' })).not.toBeChecked();
-    await expect(appRow(page, 'Checkout')).toContainText('2.8.1 failed');
+    await expect(appRow(page, 'Checkout')).toContainText('v2.8.1 failed');
     await appLink(appRow(page, 'Checkout'), 'Checkout').click();
-    await expect(page.getByRole('main')).toContainText('2.6.0 still runs, but Git asks for 2.8.1.');
-    await expect(page.getByRole('button', { name: 'Back to 2.6.0…' })).toBeVisible();
+    await expect(page.getByRole('main')).toContainText('v2.6.0 still runs, but Git asks for v2.8.1.');
+    await expect(page.getByRole('button', { name: 'Back to v2.6.0…' })).toBeVisible();
     await panel(page).getByRole('button', { name: 'Put back…' }).click();
     const dialog = page.getByRole('dialog', { name: 'Roll back Checkout' });
-    await expect(dialog).toContainText('Git asks for2.8.1');
-    await dialog.getByRole('button', { name: 'Roll back to 2.6.0' }).click();
+    await expect(dialog).toContainText('Git asks forv2.8.1');
+    await dialog.getByRole('button', { name: 'Roll back to v2.6.0' }).click();
     await expect(releaseRow(page, '2.6.0')).toContainText('Running now');
     await expect(page.getByRole('main')).not.toContainText('still runs, but Git asks for');
     await expect(releaseRow(page, '2.8.1')).toContainText('Blocked');
@@ -250,7 +250,7 @@ test.describe('approving', () => {
     await page.getByRole('button', { name: 'Sync again…' }).click();
     const dialog = page.getByRole('dialog', { name: 'Sync Inventory again' });
     await expect(dialog).toContainText('Changes made by hand in the cluster will be lost.');
-    await dialog.getByRole('button', { name: 'Sync 3.3.0 again' }).click();
+    await dialog.getByRole('button', { name: 'Sync v3.3.0 again' }).click();
     await expect(page.getByRole('main')).toContainText('Argo CD deploys');
     await expect(releaseRow(page, '3.3.0')).toContainText('Running now');
     await expect(releaseRow(page, '3.3.0')).not.toContainText('Out of sync');
@@ -261,22 +261,22 @@ test.describe('approving', () => {
 test.describe('rollback', () => {
   test('with a block and a reason, then "Unblock"', { tag: '@main' }, async ({ page }) => {
     await page.goto('#/apps/checkout');
-    await page.getByRole('button', { name: 'Roll back Checkout to 2.4.0' }).click();
+    await page.getByRole('button', { name: 'Roll back Checkout to v2.4.0' }).click();
     const dialog = page.getByRole('dialog', { name: 'Roll back Checkout' });
     await expect(dialog).toContainText('Takes back 2 releases');
-    await expect(dialog).toContainText('The migration from 2.5.0 is not undone');
-    await expect(dialog.getByRole('checkbox', { name: /^Block 2\.6\.0/ })).toBeChecked();
+    await expect(dialog).toContainText('The migration from v2.5.0 is not undone');
+    await expect(dialog.getByRole('checkbox', { name: /^Block v2\.6\.0/ })).toBeChecked();
     await dialog.getByRole('textbox', { name: 'Reason for blocking' }).fill('Stock is wrong');
-    await dialog.getByRole('button', { name: 'Roll back to 2.4.0' }).click();
+    await dialog.getByRole('button', { name: 'Roll back to v2.4.0' }).click();
     await expect(dialog).toBeHidden();
     await expect(approved(page, 'Checkout')).toContainText('The workflow is working on it. Nothing new in Git yet');
     await expect(releaseRow(page, '2.4.0').getByRole('img', { name: 'Part 3 of 5: Written to Git' })).toBeVisible(); // the words are in the list
     await expect(releaseRow(page, '2.4.0')).toContainText('Running now');
     await expect(releaseRow(page, '2.6.0')).toContainText('Blocked');
     await expect(releaseRow(page, '2.6.0')).toContainText('Stock is wrong');
-    await page.getByRole('button', { name: 'Unblock 2.6.0' }).click();
+    await page.getByRole('button', { name: 'Unblock v2.6.0' }).click();
     await expect(releaseRow(page, '2.6.0')).not.toContainText('Blocked');
-    await expect(page.getByRole('button', { name: 'Add to the list: Checkout 2.6.0' })).toBeEnabled();
+    await expect(page.getByRole('button', { name: 'Add to the list: Checkout v2.6.0' })).toBeEnabled();
   });
 
   test('without a block, to another version picked in the dialog', async ({ page }) => {
@@ -284,22 +284,22 @@ test.describe('rollback', () => {
     await page.getByRole('button', { name: 'Roll back Catalog', exact: true }).click();
     const dialog = page.getByRole('dialog', { name: 'Roll back Catalog' });
     const version = dialog.getByRole('combobox', { name: 'Version to go back to' });
-    await expect(version).toHaveValue('1.12.0');
+    await expect(version).toHaveValue('c08e5f7');
     await expect(version).toBeFocused();
     await expect(dialog).toContainText('No database migration in between.');
-    await version.selectOption('1.11.0');
+    await version.selectOption({ label: 'v1.11.0' });
     await expect(dialog).toContainText('Takes back 2 releases');
-    await expect(dialog).toContainText('The migration from 1.12.0 is not undone');
-    await dialog.getByRole('checkbox', { name: /^Block 1\.13\.0/ }).uncheck();
-    await dialog.getByRole('button', { name: 'Roll back to 1.11.0' }).click();
+    await expect(dialog).toContainText('The migration from v1.12.0 is not undone');
+    await dialog.getByRole('checkbox', { name: /^Block v1\.13\.0/ }).uncheck();
+    await dialog.getByRole('button', { name: 'Roll back to v1.11.0' }).click();
     await expect(releaseRow(page, '1.11.0')).toContainText('Running now');
     await expect(page.getByRole('main')).not.toContainText('Blocked');
-    await expect(page.getByRole('button', { name: 'Add to the list: Catalog 1.13.0' })).toBeEnabled();
+    await expect(page.getByRole('button', { name: 'Add to the list: Catalog v1.13.0' })).toBeEnabled();
   });
 
   test('Escape closes the dialog, changes nothing and gives the focus back', async ({ page }) => {
     await page.goto('#/apps/checkout');
-    const back = page.getByRole('button', { name: 'Roll back Checkout to 2.4.0' });
+    const back = page.getByRole('button', { name: 'Roll back Checkout to v2.4.0' });
     await back.click();
     await expect(page.getByRole('dialog')).toBeVisible();
     await page.keyboard.press('Escape');
