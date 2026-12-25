@@ -87,3 +87,6 @@ Format: [Keep a Changelog](https://keepachangelog.com/).
 - "Open demo" on the sign-in page, and a way back from the demo.
 - The arrow of a list no longer stands at its border.
 - The list to approve moves to the lower edge below 1260 px, and not only below 1180, so that the environments have room.
+- A sign-in that ended by itself is still explained on the next page of the tab, also when it ended while you were leaving the page before.
+- With a scrollbar that takes room, as on Windows and Linux, "Release here" stays inside its column, and the cards of an app keep their height.
+  The check mark has room on both sides, and "No test environment" is whole.

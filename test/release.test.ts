@@ -70,7 +70,7 @@ test('check 1, signed-out: a token that GitHub does not take any more, and a sig
   const w = await ready(t);
   w.github.tokens.clear();
   await refused(w, w.deploy(), 'signed-out');
-  assert.deepEqual([w.source.getProblem()?.code, [...w.tab.stored]], ['signed-out', []]);
+  assert.deepEqual([w.source.getProblem()?.code, [...w.tab.stored]], ['signed-out', [['ended', 'true']]]);
   await t.test('sign-out', async (t) => {
     const w = await ready(t);
     let go = () => {};
@@ -582,7 +582,7 @@ test('a sign-in that ends right at the start', async (t) => {
   const w = await ready(t);
   w.github.instead = (what) => { if (what.endsWith('/dispatches')) w.github.tokens.clear(); return undefined; };
   assert.equal((await problemOf(w.release(w.deploy()))).code, 'signed-out');
-  assert.deepEqual([w.source.getProblem()?.code, [...w.tab.stored], w.github.runs.length], ['signed-out', [], 0]);
+  assert.deepEqual([w.source.getProblem()?.code, [...w.tab.stored], w.github.runs.length], ['signed-out', [['ended', 'true']], 0]);
 });
 
 test('an answer without a run: a 204, a body that makes no sense', async (t) => {
