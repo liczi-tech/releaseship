@@ -242,7 +242,7 @@ test('a start without an answer: a run or a deployment of another environment se
   const mine = (env: EnvId | null, status: Run['status'] = 'running') => ({ runs: [run(env, { startedBy: 'board', status })] });
   assert.deepEqual([fate(soon, mine('stage')), fate(soon, mine('prod')), fate(soon, mine(null))], ['ran', 'held', 'held']);
   assert.deepEqual([fate(late, mine('prod')), fate(late, mine(null))], ['none', 'held'], 'the unknown one can still be it');
-  assert.equal(fate(late, mine(null, 'done')), 'none', 'it is over, and Stage did not get the version');
+  for (const over of ['done', 'failed', 'refused'] as const) assert.deepEqual([fate(late, mine(null, over)), fate(late, mine('prod', over))], ['held', 'none'], 'nobody can tell that it was not this one, so a person decides');
   assert.equal(fate(late, { runs: [run(null, { id: '7', startedBy: 'board', status: 'done' })] }, { ...start, run: '7' }), 'ran', 'GitHub named this one');
   const deployed = (env: EnvId) => ({ deployments: [{ id: 'x', app: 'checkout', env, from: null, to: V.new, by: null, at: '', mode: null, status: 'unknown', url: null } as const] });
   assert.deepEqual([fate(soon, deployed('stage')), fate(late, deployed('prod'))], ['ran', 'none']);

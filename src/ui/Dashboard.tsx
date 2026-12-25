@@ -142,9 +142,9 @@ export function Dashboard({ find, setFind, open, toggle }: { find: string; setFi
   const groupOf = (st: Status) => groups.find(({ has }) => has(st.guess ? { ...st, kind: st.guess } : st))!.id;
   /** What nobody can tell from the versions of now stands with what is checked. */
   const placeOf = ({ app, st }: Row) => (st.kind === 'unread' && anyLoading(snapshot, app) ? 'ready' : groupOf(st));
-  /** An app stays in its group while one read goes on. The next read sorts again. */
-  const places = useRef({ readAt: '', of: new Map<AppId, string>() });
-  if (places.current.readAt !== snapshot.readAt) places.current = { readAt: snapshot.readAt, of: new Map() };
+  /** An app stays in its group while one read goes on. The next read sorts again, and so does another environment. */
+  const places = useRef({ readAt: '', goal: '', of: new Map<AppId, string>() });
+  if (places.current.readAt !== snapshot.readAt || places.current.goal !== goal.id) places.current = { readAt: snapshot.readAt, goal: goal.id, of: new Map() };
   const { of } = places.current;
   /** Apps whose result came late. They keep the room for it as long as this page is open. */
   const { current: roomy } = useRef(new Set<AppId>());

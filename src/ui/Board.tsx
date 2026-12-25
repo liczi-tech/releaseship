@@ -33,7 +33,7 @@ function useRoute(onLeave: () => void): Route {
     const onChange = () => {
       const next = readRoute(last.current.page);
       if (!last.current.app && next.app) opener.current = document.activeElement?.getAttribute('data-key') ?? null;
-      if (next.app !== last.current.app || next.page !== last.current.page) onLeave(); // another environment is still the same page
+      if (next.app !== last.current.app || next.page !== last.current.page || next.to === last.current.to) onLeave(); // only another environment is still the same page
       setRoute(next);
     };
     addEventListener('hashchange', onChange);
@@ -151,7 +151,7 @@ function BoardOf({ source, viewer }: { source: Source; viewer: Viewer | null }) 
   const page = route.app && !app ? 'dashboard' : route.page;
   const goals = snapshot ? releaseEnvs(snapshot.config) : [];
   const chosen = goals.find((e) => e.id === route.to) ?? goals.at(-1);
-  const named: BoardView['named'] = (env, word = 'on') => (env === null ? ', environment not known' : goals.length > 1 ? ` ${word} ${envName(snapshot!.config, env)}` : '');
+  const named: BoardView['named'] = (env, word = 'on') => (env === null ? ', environment not known' : snapshot && (goals.length > 1 || env !== goals.at(-1)!.id) ? ` ${word} ${envName(snapshot.config, env)}` : '');
   const link = (path: string) => address(path, chosen && chosen !== goals.at(-1) ? chosen.id : null);
 
   // "5 min ago" gets older even when nothing arrives.
@@ -389,7 +389,7 @@ function BoardOf({ source, viewer }: { source: Source; viewer: Viewer | null }) 
   }
   function refuse(problems: Problem[], env: EnvId) {
     if (problems.length === 0) return;
-    setRefusals((now) => [...now.filter((p) => p === TRIAL_OVER), ...problems.map((p) => ({ ...p, env }))]); // the read before this start can have ended the trial
+    setRefusals((now) => [...now.filter((p) => p.env !== env), ...problems.map((p) => ({ ...p, env }))]); // the read before this start can have ended the trial
     setSheet(true); // on a narrow page the text would stay hidden
   }
   async function approve() {
@@ -397,7 +397,7 @@ function BoardOf({ source, viewer }: { source: Source; viewer: Viewer | null }) 
     const { goal: { id: env }, plan } = view; // somebody can choose another one while this goes on
     const inOrder = ordered.has(env);
     setSending(true);
-    setRefusals([]);
+    setRefusals((now) => now.filter((p) => p.env !== undefined && p.env !== env));
     const items = plan.map(({ app: { id }, from, to }) => ({ app: id, from, to }));
     const groups = snapshot!.can.orderAcrossTargets ? [items] : splitByTarget(config, items);
     const no: Problem[] = [];

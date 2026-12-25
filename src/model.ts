@@ -506,7 +506,8 @@ export function fateOf({ config, readAt, runs, deployments, gaps }: Pick<Snapsho
   const seen = Math.max(runs.filter((r) => isRunFor(start, r)).length, deployments.filter((d) => d.app === start.app && d.env === start.env && d.to === start.to && !start.known.has(d.id)).length);
   if (seen >= start.starts) return 'ran';
   if (!(Date.parse(readAt) >= start.at + SHOWS_UP_MS) || runsUnread({ config, gaps }, config.apps.find((a) => a.id === start.app)?.target)) return 'held';
-  const mayStillBeIt = (r: Run) => (r.env === start.env || r.env === null) && !start.known.has(r.id) && (r.status === 'running' || r.status === 'unknown') && (r.items.length === 0 || r.items.some((i) => start.call.includes(i.app)));
+  // Of a run without an environment nobody can tell that it was another start, also when it is over.
+  const mayStillBeIt = (r: Run) => !start.known.has(r.id) && (r.env === null || (r.env === start.env && (r.status === 'running' || r.status === 'unknown'))) && (r.items.length === 0 || r.items.some((i) => start.call.includes(i.app)));
   return runs.some(mayStillBeIt) ? 'held' : seen ? 'ran' : 'none';
 }
 

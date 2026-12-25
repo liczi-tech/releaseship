@@ -69,6 +69,11 @@ const ROWS: Record<string, (s: Snapshot) => void> = {
   // More environments, and nobody said that the workflow releases to them.
   'four-last': (s) => { four(s); delete (s.config.targets.cluster as { environments?: string[] }).environments; s.deployments.shift(); for (const r of s.releases.checkout!) r.tested = { stage: r.label === '2.8.0' ? 'healthy' : 'unknown' }; },
   'four-trial': (s) => { four(s); s.dryRun = true; },
+  // Checkout waits for Production, and nobody could read its result on Test.
+  'four-gap': (s) => { four(s); Object.assign(s.apps.checkout!.test!, { health: 'unknown', unread: 'failed' }); s.apps.checkout!.dev = { version: V['2.8.1'], health: 'healthy', at: before(120) }; },
+  'four-stage-running': (s) => { four(s); s.runs = [run({ env: 'stage', items: [item({ from: V['2.8.0'] })] })]; },
+  // The same run failed, and meanwhile the file stopped naming more than one environment.
+  'four-stage-failed-last': (s) => { four(s); delete (s.config.targets.cluster as { environments?: string[] }).environments; s.runs = [run({ env: 'stage', status: 'failed', items: [item({ from: V['2.8.0'], state: 'failed' })] })]; },
   // Somebody else started a run whose name does not say where it goes.
   'four-unplaced': (s) => { four(s); s.runs = [run({ env: null, startedBy: 'elsewhere', items: [item({ from: null, mode: null })] })]; },
   'no-place': (s) => { delete s.apps.checkout!.prod; s.gaps.push({ app: 'checkout', env: 'prod', what: 'version', text: 'Version not readable: GitHub has no file k8s/prod/checkout/kustomization.yaml.' }); },

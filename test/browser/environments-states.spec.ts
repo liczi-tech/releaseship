@@ -126,3 +126,56 @@ test('the end of a trial empties the list of every environment', async ({ page }
   await expect(list(page)).toContainText('The trial is over');
   for (const env of ['Stage', 'Production']) { await choose(page, env); await expect(approve(page)).toHaveCount(0); }
 });
+
+test('an app stands in the group of the chosen environment, whichever was chosen before', async ({ page }) => {
+  await open(page, 'four-gap', '#/?to=test');
+  await expect(row(page, 'Checkout')).toBeVisible();
+  await choose(page, 'Production');
+  const ready = page.locator('tbody').filter({ has: page.getByRole('rowheader', { name: /^Ready for Production/ }) });
+  await expect(ready.getByRole('link', { name: 'Checkout', exact: true })).toBeVisible();
+});
+
+test('two starts without an answer: the focus goes to the one that was just approved', async ({ page }) => {
+  await open(page, 'four', '#/?to=stage');
+  await page.evaluate(() => { window.script.answers = [{ break: 'gone' }, { break: 'gone' }]; });
+  for (const env of ['Stage', 'Production']) {
+    await choose(page, env);
+    await pick(page, 'Checkout').check();
+    await approve(page).click();
+    await expect(page.locator('[data-refusal]:focus')).toContainText(`on ${env}`);
+  }
+});
+
+test('approving for Production keeps the reason why Stage was refused, also when Production is refused too', async ({ page }) => {
+  const refuse = (text: string) => ({ refuse: { code: 'moved' as const, app: 'checkout', text } });
+  await open(page, 'four', '#/?to=stage');
+  await page.evaluate((answers) => { window.script.answers = answers; }, [refuse('Stage moved.'), refuse('Production moved.')]);
+  await pick(page, 'Checkout').check();
+  await approve(page).click();
+  await expect(list(page)).toContainText('Stage moved.');
+  await choose(page, 'Production');
+  await pick(page, 'Checkout').check();
+  await approve(page).click();
+  await expect(list(page)).toContainText('Production moved.');
+  await choose(page, 'Stage');
+  await expect(list(page).locator('[data-app="checkout"]')).toContainText('Stage moved.');
+});
+
+test('a run to Stage is still named after the file stopped naming Stage', async ({ page }) => {
+  await open(page, 'four-stage-running');
+  await expect(list(page)).toContainText('on Stage');
+  await page.evaluate(() => window.script.show('four-stage-failed-last'));
+  await expect(page.getByRole('group', { name: 'Release to' })).toHaveCount(0);
+  await expect(page.locator('#live')).toContainText('Checkout 2.8.1 failed on Stage');
+  await expect(list(page).getByRole('listitem').filter({ hasText: 'Checkout' })).toContainText('on Stage');
+});
+
+test('a board of today: every click on a link closes the list and the dialog, also when only the empty address got its #/', async ({ page }) => {
+  await page.setViewportSize({ width: 360, height: 740 });
+  await page.goto('?row=live');
+  await pick(page, 'Checkout').check();
+  await page.getByRole('button', { name: 'Review', exact: true }).click();
+  await expect(page.locator('.list.open')).toHaveCount(1);
+  await page.locator('a.home').click();
+  await expect(page.locator('.list.open')).toHaveCount(0);
+});
