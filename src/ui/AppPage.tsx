@@ -4,7 +4,7 @@ import type { App, BoardConfig, Deployment, Release, Version } from '../contract
 import { appStatus, earlierVersions, gateEnv, neededRows, releaseAction, wayBack, type Status } from '../model.ts';
 import { useBoard, type Environment, type Page } from './context.ts';
 import { NOT_VISIBLE, Reason } from './Dashboard.tsx';
-import { Mark } from './marks.tsx';
+import { Mark, Waiting } from './marks.tsx';
 import { AfterFailure, ago, BackButton, Cell, CountsFromBefore, healthOf, ManualSteps, Nothing, Older, Outside, PickButton, plural, Progress, RunCell, RunMark, sentence, Unready, Ver, What, WithAction } from './parts.tsx';
 
 const noRecord = (d: Deployment | undefined) => (d?.unread ? 'The result of this version was not read' : 'No result was recorded for this version');
@@ -224,7 +224,7 @@ export function AppPage({ app, from, arrived }: { app: App; from: Page; arrived:
       </div>
       {late ? null : notices}
       <Flow app={app} st={st} arrived={arrived} />
-      {loading ? <p className="card pad sub">Loading the releases…</p> : releases.length ? <div className="card">
+      {loading ? <div className="card"><Waiting small text="Loading the releases…" /></div> : releases.length ? <div className="card">
         <table className="versions">
           <thead><tr><th scope="col"><span className="top">Release</span></th>{tested ? <th scope="col"><span className="top">{first.name}</span></th> : null}<th scope="col"><span className="top">{last.name}</span></th></tr></thead>
           <tbody>{releases.slice(0, rows).map((r, i) => (

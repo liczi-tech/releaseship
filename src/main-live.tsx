@@ -5,6 +5,7 @@ import { createKept } from './live/kept.ts';
 import { createSignIn, type Trouble } from './live/sign-in.ts';
 import { createLiveSource } from './live/source.ts';
 import { Board } from './ui/Board.tsx';
+import { Waiting } from './ui/marks.tsx';
 
 /** A browser that keeps nothing for this page throws already when it is asked for the storage. Then nobody can sign in, and the page says so. */
 function storage(name: 'sessionStorage' | 'localStorage') {
@@ -17,8 +18,10 @@ addEventListener('storage', (e) => kept.heard(e));
 const login = createSignIn({ storage: storage('sessionStorage'), location, history, fetch, now, kept });
 const root = createRoot(document.getElementById('root')!);
 
+const returning = new URLSearchParams(location.search).has('state'); // from GitHub
 // Before anything is drawn: this takes the code of a sign-in out of the address.
 const finishing = login.finish();
+if (returning) root.render(<main className="alone"><Waiting text="Finishing the sign-in…" /></main>);
 
 // Back can bring this page out of the browser's memory, for the next person at this computer. So it is empty when it goes
 // there, and when it returns nobody stays signed in, not even by a sign-in that was still finishing.

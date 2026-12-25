@@ -1,4 +1,6 @@
-// The small drawn parts: status marks and icons.
+// The small drawn parts: status marks, icons, and the logo, which moves while there is nothing to show.
+import { useEffect, useState } from 'react';
+
 export type MarkKind = 'ok' | 'bad' | 'run' | 'back' | 'none' | 'drift' | 'build' | 'load';
 
 const GLYPH: Record<MarkKind, string> = {
@@ -32,3 +34,30 @@ export const Dots = () => (
 );
 
 export const Logo = () => <svg className="logo" viewBox="30 64 188 128" aria-hidden="true"><path className="one" d="M45 72h30.4a8 8 0 0 1 6.9 4l27.7 48a8 8 0 0 1 0 8l-27.7 48a8 8 0 0 1-6.9 4H45a8 8 0 0 1-6.9-12l23.1-40a8 8 0 0 0 0-8L38.1 84A8 8 0 0 1 45 72Z" /><path className="two" d="M103 72h70.4a8 8 0 0 1 6.9 4l27.7 48a8 8 0 0 1 0 8l-27.7 48a8 8 0 0 1-6.9 4H103a8 8 0 0 1-6.9-12l23.1-40a8 8 0 0 0 0-8L96.1 84a8 8 0 0 1 6.9-12Z" /></svg>;
+
+/** Milliseconds until it is there. The stylesheet has the same for the eye, so that it also counts before this code runs. */
+const SOON = 200;
+const LONG = 10_000;
+/** Only where nothing else is on the screen. `text` says what the page waits for. index.html has the same one for the first paint. */
+export function Waiting({ text, small = false }: { text: string; small?: boolean }) {
+  const [after, setAfter] = useState(0);
+  /** When the wait before this one still shows its logo, this one goes on without a gap. */
+  const [on] = useState(() => [...document.querySelectorAll('.waiting')].some((el) => getComputedStyle(el).visibility === 'visible'));
+  useEffect(() => {
+    let timers: ReturnType<typeof setTimeout>[] = [];
+    // The page does not ask GitHub while nobody looks at it, so that time does not count.
+    const count = () => { timers.forEach(clearTimeout); timers = document.hidden ? [] : [SOON, LONG].map((ms) => setTimeout(setAfter, ms, ms)); };
+    count();
+    document.addEventListener('visibilitychange', count);
+    return () => { timers.forEach(clearTimeout); document.removeEventListener('visibilitychange', count); };
+  }, []);
+  const now = after === LONG ? 'GitHub is slow to answer. Still reading…' : text;
+  return (
+    <div className={`waiting${small ? ' small' : ''}${on ? ' on' : ''}`}>
+      <Logo />
+      <p aria-hidden="true">{now}</p>
+      {/* It is empty first, because a screen reader reads out what changes in it. */}
+      <p className="sr" role="status">{after ? now : ''}</p>
+    </div>
+  );
+}

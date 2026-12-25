@@ -8,7 +8,7 @@ import { Boards } from './Boards.tsx';
 import { BoardContext, type BoardView, type Page, type Question } from './context.ts';
 import { Dashboard } from './Dashboard.tsx';
 import { Deployments } from './Deployments.tsx';
-import { Mark } from './marks.tsx';
+import { Mark, Waiting } from './marks.tsx';
 import { ago, Maker } from './parts.tsx';
 import { ReleaseList, TRIAL } from './ReleaseList.tsx';
 import { SideBar } from './SideBar.tsx';
@@ -291,7 +291,7 @@ function BoardOf({ source, viewer }: { source: Source; viewer: Viewer | null }) 
   );
   if (boards) return main(<Boards boards={boards} problem={problem} look={source.refresh} say={say} />);
   if (!snapshot) {
-    if (!problem) return main(<div className="content">{where}<p>Reading what runs now…</p></div>);
+    if (!problem) return main(<div className="content wide">{where}<Waiting text="Reading what runs now…" /></div>);
     return main(<div className="content">{where}<h1 id="page-title" tabIndex={-1}>ReleaseShip</h1><p className="lines">{problem.text}</p>
       {problem.code !== 'no-board' || source.board ? <p><button className="btn quiet" onClick={() => source.refresh()}>Read again</button></p> : null}
       {problem.code === 'no-board' ? <OpenBoard /> : null}</div>);

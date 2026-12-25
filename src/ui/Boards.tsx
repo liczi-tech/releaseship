@@ -1,6 +1,7 @@
 // The boards a person can open. Each is a link and nothing more, and its address is made only from the names that stand on it.
 import { useEffect, useRef, useState } from 'react';
 import type { Account, BoardList, FoundRepo, Problem, RecentBoard } from '../contract.ts';
+import { Waiting } from './marks.tsx';
 import { ago, Outside, plural } from './parts.tsx';
 import { addressOf, OpenBoard } from './Welcome.tsx';
 
@@ -56,15 +57,17 @@ export function Boards({ boards: { accounts, readAt, reading, recent, install },
   const needle = many ? find.trim().toLowerCase() : '';
   const shown = (accounts ?? []).map((account) => ({ account, repos: account.repos.filter((r) => `${r.repo}\n${r.title ?? ''}`.toLowerCase().includes(needle)) })).filter(({ repos }) => !needle || repos.length);
   const text = accounts && summary(accounts);
+  const empty = reading && !accounts && !recent.length && !problem;
   return (
     <div className="content boards">
       <div className="title">
         <div><h1 id="page-title" tabIndex={-1}>Your boards</h1>
-          <p className="sub">{readAt ? `Read ${ago(readAt)}. ` : ''}{!reading ? '' : accounts ? 'Asking GitHub again…' : 'Looking for your boards…'}</p></div>
+          <p className="sub">{readAt ? `Read ${ago(readAt)}. ` : ''}{empty ? '\u00a0' : !reading ? '' : accounts ? 'Asking GitHub again…' : 'Looking for your boards…'}</p></div>
         <button className="btn quiet" aria-disabled={reading} onClick={look}>Look again</button>
       </div>
       {problem ? <div className="alert"><div className="grow"><p className="top">{problem.text}</p>{readAt ? <p>What you see was read {ago(readAt)}.</p> : null}</div></div> : null}
       <p>Only accounts where the App is installed, and there only the repositories you have access to.</p>
+      {empty ? <Waiting text="Looking for your boards…" /> : null}
       {recent.length ? <section className="card pad" aria-label="Recent"><h2>Recent</h2><ul className="links">{recent.map((r) => <BoardLink key={recentName(r)} repo={r.repo} branch={r.branch} title={r.title} sub={recentName(r)} />)}</ul></section> : null}
       {text ? <p className="alert plain">{text}</p> : null}
       {many ? <input type="search" aria-label="Find a repository or a board" placeholder="Find a repository or a board" value={find} onChange={(e) => setFind(e.target.value)} /> : null}

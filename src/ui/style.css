@@ -99,6 +99,17 @@ footer { display: none; } /* only on a narrow page */
 .welcome .logo { height: 30px; }
 .welcome .btn { min-height: 44px; padding: 0 20px; }
 .welcome .maker { margin-top: 20px; padding: 0; }
+/* The logo while there is nothing to show. It comes after 200 ms, so a fast answer does not flash. */
+.waiting { display: grid; justify-items: center; align-content: center; gap: 16px; min-height: 50vh; padding: 16px; color: var(--quiet); text-align: center; animation: appear .15s .2s backwards; }
+.waiting.on { animation: none; }
+.waiting .logo { height: 44px; overflow: visible; }
+.waiting.small { gap: 10px; min-height: 120px; font-size: 13px; }
+.waiting.small .logo { height: 22px; }
+.boards .waiting { min-height: 180px; }
+.waiting.first { position: relative; }
+.waiting .late { position: absolute; inset: 100% 16px auto; animation: appear .15s 10s backwards; } /* below, so that the logo stands where the next one does */
+.alone { grid-column: 1 / -1; grid-template-columns: minmax(0, 1fr); align-content: center; max-width: none; min-height: 100vh; }
+.wide { grid-column: 1 / -1; }
 .open-board { display: grid; grid-template-columns: minmax(0, 320px) auto; justify-content: start; gap: 8px; }
 .open-board label { grid-column: 1 / -1; font-weight: 500; }
 .boards { max-width: 760px; overflow-wrap: anywhere; }
@@ -306,9 +317,14 @@ dialog h2 { font-size: 21px; }
   .wire.back i { animation-direction: reverse; }
   .progress .now::after { animation: fill 1.3s linear infinite; }
   .arrived { animation: ring .9s ease-out; }
+  .waiting .logo path { animation: sail 1.4s ease-in-out infinite; }
+  .waiting .logo .two { animation-delay: -1.05s; } /* a quarter of a round behind the first */
+  .waiting.first .logo path { animation-iteration-count: 7; }
 }
 @media (prefers-reduced-motion: reduce) { .wire i:first-child { left: calc(50% - 17px); opacity: 1; } }
 @keyframes fly { 0% { left: 0; opacity: 0; } 15%, 85% { opacity: 1; } 100% { left: calc(100% - 34px); opacity: 0; } }
+@keyframes sail { 0%, 100% { opacity: .2; transform: translateX(-7px); } 45%, 60% { opacity: 1; transform: none; } }
+@keyframes appear { from { opacity: 0; visibility: hidden; } }
 @keyframes fall { 0% { top: 0; opacity: 0; } 20%, 80% { opacity: 1; } 100% { top: 16px; opacity: 0; } }
 @keyframes fill { from { transform: translateX(-100%); } to { transform: none; } }
 @keyframes ring { from { box-shadow: 0 0 0 0 rgb(11 122 87 / .5); } to { box-shadow: 0 0 0 14px rgb(11 122 87 / 0); } }

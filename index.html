@@ -10,6 +10,15 @@
     <script type="module" src="/src/main-live.tsx"></script>
   </head>
   <body>
-    <div id="root"></div>
+    <div id="root">
+      <!-- Until the code of the page runs, as `Waiting` in src/ui/marks.tsx. If that never comes, it stops by itself. -->
+      <main class="alone">
+        <div class="waiting first">
+          <svg class="logo" viewBox="30 64 188 128" aria-hidden="true"><path class="one" d="M45 72h30.4a8 8 0 0 1 6.9 4l27.7 48a8 8 0 0 1 0 8l-27.7 48a8 8 0 0 1-6.9 4H45a8 8 0 0 1-6.9-12l23.1-40a8 8 0 0 0 0-8L38.1 84A8 8 0 0 1 45 72Z"/><path class="two" d="M103 72h70.4a8 8 0 0 1 6.9 4l27.7 48a8 8 0 0 1 0 8l-27.7 48a8 8 0 0 1-6.9 4H103a8 8 0 0 1-6.9-12l23.1-40a8 8 0 0 0 0-8L96.1 84a8 8 0 0 1 6.9-12Z"/></svg>
+          <p role="status">Opening ReleaseShip…</p>
+          <p class="late">This takes longer than it should. Check your connection, then load the page again.</p>
+        </div>
+      </main>
+    </div>
   </body>
 </html>
