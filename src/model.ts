@@ -361,7 +361,7 @@ export function appStatus(config: BoardConfig, app: App, { unread, ...state }: F
   const { waiting, ...rest } = st;
   if (st.kind === 'unread') return { ...(state.unordered?.[app.id] ? rest : st), guess: 'ready', unread: 'failed' };
   // It may have failed on production, or the one on test may be newer.
-  if (['same', 'newest-unknown'].includes(st.kind) && (here?.unread || (there && unreadTo(config, app, state, wanted(there)!) === 'failed'))) return { kind: 'unread', guess: st.kind, unread: here?.unread ?? 'failed' };
+  if (['same', 'newest-unknown'].includes(st.kind) && (here?.unread || (state.unordered?.[app.id] && (!there || wanted(there) !== here!.version)))) return { kind: 'unread', guess: st.kind, unread: here?.unread ?? 'failed' };
   const missing = st.waiting ? unreadTo(config, app, state, st.to!) : undefined;
   return !missing ? st : { ...st, ...(st.kind === 'ready' ? { kind: 'unread', guess: 'ready' } : {}), unread: missing };
 }

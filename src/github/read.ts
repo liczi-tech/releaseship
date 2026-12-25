@@ -35,7 +35,7 @@ type Result = 'healthy' | 'failed' | 'syncing' | 'unknown';
 /** A commit that gave an app another version in one environment. */
 interface VersionChange { /** null: the file cannot be read there. */ version: string | null; from: string | null; oid: Oid; at: string; by: string | null; /** The oldest commit read, so it may have been so before. */ edge: boolean }
 /** One app in one environment, and what is known about it. */
-interface Spot { app: App; env: EnvId; source: VersionFile; /** The image that Git asks for now. */ pin?: string; /** Newest first. */ changes: VersionChange[]; results: Map<Oid, { state: Result; at: string; /** The commit it was reported for. */ on: Oid }>; /** As in `Place`. */ confirmedAt?: string; unread?: Unread; /** GitHub did not give its older changes. */ cut?: true; /** The commits whose results were read. */ read?: Set<Oid> }
+interface Spot { app: App; env: EnvId; source: VersionFile; /** The image that Git asks for now. */ pin?: string; /** Newest first. */ changes: VersionChange[]; results: Map<Oid, { state: Result; at: string; /** The commit it was reported for. */ on: Oid }>; /** As in `Place`. */ confirmedAt?: string; unread?: Unread; /** GitHub did not give its changes, or not the older ones. */ cut?: true; /** The commits whose results were read. */ read?: Set<Oid> }
 /** The commits that touch a path, back from one commit. */
 interface Touches { oids: Set<Oid>; oldest: string; complete: boolean }
 /** One app, and what is found out about its releases on the way. */
@@ -206,7 +206,7 @@ export async function openBoard({ config, github, now, dryRun, cache, early }: O
   /** Reads what is newest on a branch. What it returns reads the rest, at the same commit. */
   async function readBranch(repo: string, branch: string, mine: Spot[]): Promise<() => Promise<void>> {
     const files = [...Map.groupBy(mine, (s) => s.source.file)].map(([file, users]): VersionHistory => ({ file, users, nodes: [], next: null }));
-    const lost = (some: Spot[], text: string, outage: boolean) => { for (const s of some) gap(s.app, s.env, 'version', text, undefined, outage ? { unread: true } : {}); };
+    const lost = (some: Spot[], text: string, outage: boolean) => { for (const s of some) { if (outage) s.cut = true; gap(s.app, s.env, 'version', text, undefined, outage ? { unread: true } : {}); } };
     /** The version of now is known, and nothing older. */
     const cut = (some: Spot[], text: string) => { for (const s of some) { s.cut = true; gap(s.app, s.env, 'history', text, undefined, { unread: true }); } };
 
