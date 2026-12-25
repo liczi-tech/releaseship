@@ -219,3 +219,12 @@ follows from them and stands unless the owner changes it.
 51. **The tag is made last, right before the version is written** (22), after all checks and tests. An order that stops uses up no numbers. **The price:** a tag can exist without a deployment when the job ends right between the two. The
     board says so, and the next click goes on with that number.
 52. **A version without a number gets one at whichever environment asks for it first** (22). *Rejected:* only at the first of them, which would leave what is already on Stage without a way to Production.
+
+## Following configuration
+
+**Proposed, not confirmed by the owner:**
+
+53. **What Argo CD deploys by itself is followed in a list of its own, `follow`,** and is not an app with a special version (23). It has no release, gate, block or environment, and every rule of the board begins with those. *Rejected:* a commit as the version of an app, which would send each of those rules
+    through a case where nothing can be released; one environment for a normal board.
+54. **`success` on a commit means that it and all before it are there, and no news is amber, not "not deployed"** (23). Argo CD has to report every commit, also one that changes nothing. **The price:** as many statuses for each merge as there are apps. *Rejected:* guessing from the last commit that was synced.
+55. **What nobody reports stands in the table too, without a state, and the page never says that all is deployed** (23). One merge can change something that Argo CD deploys and something that it does not. *Rejected:* only naming commits that belong to no app, which would not show such a merge.

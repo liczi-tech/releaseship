@@ -58,6 +58,7 @@ Status is one of: ready, waiting, in progress, in review, done.
 | 21 | [A skill that sets a project up](tasks/21-setup-skill.md), the check of a board file, and the prompt in the README | 08 | waiting | agent |
 | 22a | [Released versions, part 1](tasks/22-released-versions.md): the rules, the screen, the demo. The image from the environment before gets a number, and only versions with one go further | 18 | waiting | agent |
 | 22b | [Released versions, part 2](tasks/22-released-versions.md#part-2-the-live-board): the live board reads the tags and sends the number. Enough for a board with two environments | 22a | waiting | agent |
+| 23 | [Follow configuration](tasks/23-follow-configuration.md): whether what was merged has reached the cluster, for what Argo CD deploys by itself. View only | 18 | waiting | agent |
 | A | Write the real configuration, outside this repository. Opening the board and comparing five apps with GitHub is done together with E, because the local server is gone | 02, 03 | done | owner |
 | E | [Put the page on Cloudflare Pages](hosting.md). Rename the App to `releaseship`, replace the callback for 127.0.0.1 by `https://releaseship.dev/`, and make a new client secret that goes straight into Cloudflare; delete the old one ([how](github-app.md#the-app-people-sign-in-with)). An owner of the organization installs it and puts the configuration, with `"dryRun": true` once 04 is there, into the repository with the workflow, on the default branch or on a trial branch that the address names. Sign in and compare the same five apps | 06, A | done | owner |
 | B | [Trial run](trial.md#1-the-dry-run-nothing-is-deployed) with `"dryRun": true`: approve two apps in an order, read the run in GitHub | 05, E | done | owner |
@@ -74,6 +75,7 @@ token that stays. 09 and 04 can run at the same time. Numbers follow the order o
 18 comes first and alone, then 22a, because everything else uses their contract. 22a stands before 19, so that the shop, its stories and their tests are made once. Then 19 (`src/demo/` and a card) can run beside
 22b and then 20 (both `src/github/` and `src/live/`, so one after the other). 22b comes before 20, because a real board with two environments is waiting for it. All of them add to `src/contract.ts`, so
 the later one to be merged takes over the earlier. 08 can be written beside 20 and is merged after it. 21 can be drafted beside 08, and its test needs the finished 08.
+23 needs only 18 and has files of its own, so it can run beside 22b or 20. It is merged after 19, because the demo to show comes first, and nothing waits for it.
 
 ```mermaid
 flowchart LR
@@ -93,6 +95,7 @@ flowchart LR
   T05 --> B[B Trial run]
   E --> B --> C[C Real clusters] --> D[D Production]
   T17[17 Quiet matrix] --> T18[18 Several environments] --> T22a[22a Numbers: rules, demo] --> T19[19 Demo to play with] --> T08
+  T18 --> T23[23 Follow configuration]
   T22a --> T22b[22b Numbers: live] --> T20[20 Live board] --> T08
   C --> T08[08 Template] --> G
   T08 --> T21[21 Setup skill]
