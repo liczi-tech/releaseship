@@ -335,8 +335,10 @@ test('an app that is opened after a read failed: it loads, and so does its dialo
   const { shop } = slow;
   shop.expected.push(/status of 502/);
   await everything(slow);
-  shop.github.instead = (what) => (/BoardFile/.test(what) ? new Response('', { status: 502 }) : undefined);
+  slow.held.hold(/BoardFile/);
   await slow.pass(MINUTE);
+  await expect.poll(() => slow.held.waiting().length).toBe(1);
+  slow.held.fail(/BoardFile/);
   await expect(main(page)).toContainText('What you see was read');
   await open(page, '#/apps/delivery');
   await expect(main(page)).not.toContainText('Loading');
@@ -347,11 +349,10 @@ test('an app that is opened after a read failed: it loads, and so does its dialo
   await page.getByRole('button', { name: 'Roll back Checkout', exact: true }).click();
   await expect(page.getByRole('dialog')).toContainText('Loading older versions…');
   shop.set('test', shop.build('Newer'), ['checkout']);
-  shop.github.instead = () => undefined;
   slow.held.hold(/never/);
   await slow.pass(MINUTE);
-  while (slow.held.waiting().length) slow.held.go(/./);
-  await expect(page.getByRole('dialog')).toContainText(/Checkout has changed since you opened this\. Open it again for older versions\.|versions to choose from/);
+  await expect(page.getByRole('dialog')).toContainText('Checkout has changed since you opened this. Open it again for older versions.');
+  await expect(page.getByRole('dialog')).not.toContainText('Loading');
 });
 
 test('results that GitHub did not give are not called missing, and can be asked for again', async ({ page, slow }) => {
