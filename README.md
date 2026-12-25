@@ -6,10 +6,10 @@
 production, pick what should go out, approve the list, and take any app back with one click.
 
 > [!IMPORTANT]
-> **Early work.** There is a demo on invented data, and a live page that signs you in with GitHub, shows your own
-> applications and starts your release workflow. Its code has read a real board. Signing in and releasing have only
-> run against a GitHub that our tests play, and the page at `releaseship.dev` takes no sign-in yet. Next is the
-> [first trial](docs/trial.md).
+> **Early work.** There is a [demo](https://releaseship.dev/demo) on invented data, with a short tour, and a live page
+> that signs you in with GitHub, shows your own applications and starts your release workflow. It has released and
+> rolled back on real clusters. The page at `releaseship.dev` is in a trial until its
+> [security test](docs/tasks/07-hosted.md#the-security-test): read [SECURITY.md](SECURITY.md) before you use it.
 
 ![The dashboard: a row per app with its version on test and on production, and the list of apps to approve beside it](docs/board.png)
 
@@ -56,13 +56,16 @@ Tick **Make the next deployment fail** and approve a list, to see how an app get
 
 ## Use it on your repositories
 
+**Follow [docs/setup.md](docs/setup.md):** from nothing to the first release, step by step, and what to do when the page says
+that something is missing. In short:
+
 1. **Your pipeline.** The board starts a workflow that you own, and shows the results that Argo CD reports to GitHub.
    What both have to do: [docs/requirements.md](docs/requirements.md). This is most of the work, and it is useful
    without the board.
 2. **One file.** `.github/releaseship.json` in the repository with that workflow lists environments, targets and apps.
    Start from [examples/monorepo.json](examples/monorepo.json) or [examples/tag-per-app.json](examples/tag-per-app.json).
    Every field: [docs/configuration.md](docs/configuration.md).
-3. **The page and its GitHub App.** Liczi Tech will run one for everybody at `https://releaseship.dev/`. You can also run
+3. **The page and its GitHub App.** Liczi Tech runs one at `https://releaseship.dev/`, still in a trial. You can also run
    the same page [yourself](docs/hosting.md), with [an App of your own](docs/github-app.md#the-app-people-sign-in-with).
    Either App is installed only on the repositories you choose.
 4. **A trial.** With `"dryRun": true` in the file the workflow only shows its plan. The way from there to the first real
@@ -106,7 +109,7 @@ the [comparison](docs/comparison.md).
 
 - **Built:** the demo, the board on real repositories with the results from Argo CD, and releases and rollbacks by
   version file.
-- **Next:** the first sign-in and the [first trial](docs/trial.md) at the real GitHub.
+- **Next:** a number for every released version, and releases to more than one environment on the live board.
 - **Then:** the release workflow and the Argo CD settings as a template, and the public page for everybody.
 - **Later:** releases by tag, and drift between the cluster and Git.
 
