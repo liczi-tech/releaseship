@@ -17,7 +17,7 @@ sees their own projects, or runs the same page with an App of their own.
   boards a person can open, reads GitHub by itself, starts releases and shows how far they are. Two real boards with two environments use it.
 - **Proven on real clusters** (C, December 2026): a release, a repeated click, a refusal, a rollback with a block, and a broken version.
 - **Only the last environment can be released to.** A board can show up to 5.
-- **Next:** 18, then part 1 of 22 (versions get a number when they are released), then 19, the demo to show. Beside 19 the live board gets the numbers (part 2 of 22), then several environments (20), the template (08) and
+- **Next:** several environments on the live board (20) and the demo to show (19), then the template (08) and
   the skill (21). Until 20 is done the live board releases only to the last environment, and says so when a file has more than two.
 
 ## Milestones
@@ -56,8 +56,8 @@ Status is one of: ready, waiting, in progress, in review, done.
 | 19 | [A demo that people can play with](tasks/19-demo.md): commits, stories, a configuration change. Also the link in the README | 22a | waiting | agent |
 | 20 | [The live board releases to more than one environment](tasks/20-live-environments.md) | 22b | waiting | agent |
 | 21 | [A skill that sets a project up](tasks/21-setup-skill.md) and fits it to what the project needs, the check of a board file, and the prompt in the README | 08 | waiting | agent |
-| 22a | [Released versions, part 1](tasks/22-released-versions.md): the rules, the screen, the demo. The release workflow of the app gives a version its number, and only versions with one go further | 18 | in review | agent |
-| 22b | [Released versions, part 2](tasks/22-released-versions.md#part-2-the-live-board): the live board starts the release workflow and reads the tags. Enough for a board with two environments | 22a | waiting | agent |
+| 22a | [Released versions, part 1](tasks/22-released-versions.md): the rules, the screen, the demo. The release workflow of the app gives a version its number, and only versions with one go further | 18 | done | agent |
+| 22b | [Released versions, part 2](tasks/22-released-versions.md#part-2-the-live-board): the live board starts the release workflow and reads the tags. Enough for a board with two environments | 22a | in review | agent |
 | 23a | [Follow configuration, part 1](tasks/23-follow-configuration.md): is a sync missing, and which version is it? For the platform, such as Grafana or the database, on one or more clusters. View only | 18 | ready | agent |
 | 23b | [Follow configuration, part 2](tasks/23-follow-configuration.md): Argo CD confirms the version that runs, and says what is out of sync | 23a | waiting | agent |
 | 24 | [The reading limit is told where somebody meets it](tasks/24-quiet-limits.md): at the end of the history, not above the board | 18 | done | agent |

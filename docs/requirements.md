@@ -77,6 +77,38 @@ How it should behave:
 - **Poll with one GraphQL query** for the last commits and their statuses. `GITHUB_TOKEN` has 1,000 requests an
   hour for the whole repository.
 
+### When versions get a number
+
+Only for a board with [`release`](configuration.md#versions-with-a-number). Two workflows share the work: the release workflow of the app makes the number, and the workflow above lets only versions with one through.
+
+**The release workflow** is a file in the repository of the app, on its default branch. The board starts it with two inputs, `app` and `sha`, the whole commit. What else it does is up to you.
+
+```yaml
+name: Release
+run-name: "Release ${{ inputs.app }}@${{ inputs.sha }}"
+on:
+  workflow_dispatch:
+    inputs:
+      app: { type: choice, options: [checkout, catalog], required: true }
+      sha: { type: string, required: true }
+```
+
+- **The name of the run is part of the contract.** From it the board knows that somebody else is releasing this version, and does not start a second release.
+- **The tag goes on exactly `sha`,** with the `tagPrefix` of the app: `checkout-v1.5.0`. A release that first makes a commit of its own, for example with a changelog, and tags that one, gives no number to the version that ran on test.
+- **The tag in Git comes last,** after the number was added to the image. The deployment waits for it.
+- **Build nothing.** The image of this commit gets the number as a second tag, so its digest stays the same.
+- **Started twice for one commit, it makes one number:** look for a tag on `sha` first, and end well when there is one.
+- **One run must not cancel another one.** A `concurrency` group needs the app and the commit in its name.
+- `sha` is text from outside: pass it through `env:`, and check that it has 40 characters, 0 to 9 and a to f, and is on the default branch.
+
+**The workflow that deploys** gets one more check, in the job of the app and before it writes. The board starts both workflows at the same moment.
+
+- Read `release` and `tagPrefix` from the file of the board. An environment before `release.before`, an app with `"release": null` and a version that ran in this environment before need no number.
+- Wait until a tag of the right form is on this commit, only as long as your release takes.
+- When the time is up, or the release run of this commit ended without a tag: `::error::Refused: …`, and write nothing.
+- It needs to read the repository of the app. It does not start the release, and it makes no tag.
+- It writes the commit **and the digest** into Git, never the number.
+
 **An order needs one target.** Apps released by different workflows cannot wait for each other.
 
 ## 3. Argo CD
@@ -148,7 +180,7 @@ other version comes in between, and for a version that test has left it compares
 | The workflow | an identity that may push to `main` past the branch rules, in an environment only `main` can use |
 | Argo CD | read access to the repository, and the App for statuses |
 | A person | write access to the repository, which is also what "Run workflow" asks for |
-| The board | the person's own token: read contents, statuses, checks and Actions, start workflows |
+| The board | the person's own token: read contents, statuses, checks and Actions, start workflows. With `release` also in the repositories of the apps, so the App has to be installed there |
 
 GitHub creates an environment that a workflow names, without any protection, if it does not exist. Create it
 first. Required reviewers on private repositories depend on your GitHub plan.

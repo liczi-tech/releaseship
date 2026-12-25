@@ -102,7 +102,7 @@ The file is there, and something in it is not allowed. The page lists each mista
 
 - **It is not valid JSON:** usually a comma too many or too few. Add `"$schema"` as in the examples, and your editor marks such places while you type.
 - **A field that does not exist** is a mistake too, because `"dryrun"` instead of `"dryRun"` would turn a trial into a release.
-- **Another repository or owner:** the file starts only the workflow of its own repository, and reads only repositories of the same owner.
+- **Another repository or owner:** the file starts only the workflow of its own repository and the `release` workflow in the repositories of its apps, and reads only repositories of the same owner.
   [Why](configuration.md#configuration).
 
 Commit the correction and press **Check again**.
@@ -162,6 +162,7 @@ The board starts it with `workflow_dispatch`, with your rights. What it has to d
 - **The name:** `workflow` in the board file is only the name of the file, such as `release.yml`, in `.github/workflows/` of the same repository.
 - **The branch:** GitHub knows a workflow once its file is on the **default branch**.
 - **The access:** the App has to be installed on this repository, and you need access to it.
+- **With `release` in the board file** there is a second workflow, which gives versions their number. It is in the repository of each app: the same three things hold there. An app without one needs `"release": null`.
 
 ### You may not start the workflow
 
@@ -179,6 +180,7 @@ GitHub refuses a start with an input that the workflow does not declare, or on a
 - Compare the inputs of the workflow with [the list](requirements.md#2-the-workflow): `several`, `in_order`, `seen`, `block`, `app` and `dry_run`.
 - `app` is a choice in most workflows, and each app of the board has to be one of its options.
 - `branch` of the target is the branch it runs on, `main` when missing.
+- The `release` workflow of an app takes `app` and `sha`, and runs on the default branch ([what it has to do](requirements.md#when-versions-get-a-number)).
 
 ## The first release
 

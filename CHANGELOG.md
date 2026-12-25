@@ -98,6 +98,8 @@ Format: [Keep a Changelog](https://keepachangelog.com/).
 - How far back the board reads is no longer said above it, but at the end of "Deployments" and of the releases of an app, and only when it matters there.
 - Releases, in the demo: a small tile between Test and Stage starts the release workflow of an app, which gives the version a number such as v1.5.0. The board shows the number beside the commit. A deployment to Stage starts the release on the way and
   waits for it, and when it fails, nothing is deployed. The file says in `release` which workflow it is and where it stands. Without it, or with `"release": null` for one app, the commit goes to production
-  without a number. A real board refuses that field for now, and works as before.
+  without a number.
+- The same on a real board: it reads the numbers from the Git tags of each app, and starts the release workflow in the repository of the app, alone or on the way to a deployment. It sees a release that somebody else started and does not start a second one.
+  Tags or runs that cannot be read are "not known", and then only a rollback can start. What the workflows have to do: `docs/requirements.md`.
 - The button that chooses an environment says "Deploy here" now, because "Release" is the step that gives a number.
 - In the demo one app runs in two places. One release counts for both, each place is released apart, and a rollback can block the version for the other one too.

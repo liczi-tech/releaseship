@@ -94,8 +94,8 @@ refs(refPrefix: "refs/tags/", query: "checkout-v", first: 100, orderBy: { field:
 
 - Tried on two real repositories: it costs 1 point with 100 tags. A prefix cannot stand in `refPrefix`, which has to end with `/`. `query` finds it anywhere in the name, so the page filters again.
   Tags with a message (`Tag`) point to the commit one step further.
-- **Price: one request more per read,** and one more for each further 100 tags of an app, until every version on the screen has its answer. After 10 pages it is "not known".
-- The runs of the release workflow are read while one is on its way. Its name has to say what it releases: `run-name: "Release ${{ inputs.app }}@${{ inputs.sha }}"`.
+- **Price: one request more per read for the tags,** and one more for each further 100 tags of an app, until every version on the screen has its answer. After 10 pages it is "not known".
+- **And one for each repository with a release workflow, for its last runs** (changed while building): only so the board sees the release that somebody else started, or this person before a reload, and does not start a second one. The name of the run has to say what it releases: `run-name: "Release ${{ inputs.app }}@${{ inputs.sha }}"`.
 
 **The start.** The release first, then the deployment:
 
