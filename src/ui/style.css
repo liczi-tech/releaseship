@@ -212,10 +212,25 @@ button.news:hover { background: var(--hover); }
 .changes summary { cursor: pointer; }
 .changes li, .releases .changes li { display: block; padding: 4px 0; border: 0; }
 .releases li { display: grid; grid-template-columns: 58px minmax(0, 1fr) auto; gap: 12px; align-items: baseline; padding: 8px 0; border-top: 1px solid var(--line); }
-.progress { display: flex; gap: 4px; width: 120px; max-width: 100%; margin-top: 6px; }
-.progress span { position: relative; flex: 1; height: 4px; border-radius: 2px; background: var(--line); overflow: hidden; }
+.way { display: flex; flex-wrap: wrap; align-items: center; gap: 0 12px; }
+.way a { line-height: 26px; color: var(--link); white-space: nowrap; }
+.time { font-variant-numeric: tabular-nums; white-space: nowrap; }
+.hint, .coming { display: block; }
+.coming { margin-top: 6px; }
+.both { display: grid; justify-items: start; gap: 10px; }
+.both > :first-child { justify-self: stretch; }
+.cell.going { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 4px 11px; } /* a narrow column has no room for all of it beside the mark */
+.cell.going .grow { display: contents; }
+.cell.going .sub { grid-column: 1 / -1; }
+/* Each part has a shape of its own: full, half full, dotted (it waits), hollow (nobody knows) or thick (it failed). */
+.progress { display: inline-flex; align-items: center; gap: 4px; width: 140px; max-width: 100%; height: 12px; vertical-align: middle; }
+.progress span { position: relative; flex: 1; height: 6px; border-radius: 3px; background: var(--line); overflow: hidden; }
 .progress .done { background: var(--link); }
-.progress .now::after { content: ""; position: absolute; inset: 0; background: var(--link); opacity: .6; }
+.progress .now { background: color-mix(in srgb, var(--link) 30%, var(--line)); }
+.progress .now::after { content: ""; position: absolute; inset: 0 50% 0 0; border-radius: 3px; background: var(--link); }
+.progress .still { background: repeating-linear-gradient(90deg, var(--link) 0 3px, transparent 3px 6px); }
+.progress .lost { background: none; box-shadow: inset 0 0 0 1px var(--quiet); }
+.progress .bad { height: 12px; background: var(--bad-text); }
 
 /* ---- the list to approve */
 .list { position: sticky; top: 26px; display: flex; flex-direction: column; max-height: calc(100vh - 52px); }
@@ -327,7 +342,7 @@ dialog h2 { font-size: 21px; }
 @keyframes sail { 0%, 100% { opacity: .2; transform: translateX(-7px); } 45%, 60% { opacity: 1; transform: none; } }
 @keyframes appear { from { opacity: 0; visibility: hidden; } }
 @keyframes fall { 0% { top: 0; opacity: 0; } 20%, 80% { opacity: 1; } 100% { top: 16px; opacity: 0; } }
-@keyframes fill { from { transform: translateX(-100%); } to { transform: none; } }
+@keyframes fill { from { transform: translateX(-100%); } to { transform: translateX(200%); } }
 @keyframes ring { from { box-shadow: 0 0 0 0 rgb(11 122 87 / .5); } to { box-shadow: 0 0 0 14px rgb(11 122 87 / 0); } }
 @keyframes pulse { 50% { opacity: .5; } }
 

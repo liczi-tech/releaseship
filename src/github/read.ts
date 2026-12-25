@@ -30,7 +30,7 @@ interface FileCommit { oid: Oid; committedDate: string; author: Author | null; m
 interface FileHistory { nodes: FileCommit[]; pageInfo: { hasNextPage: boolean; endCursor: string } }
 /** One version file, the apps in it, and what was read of its history. */
 interface VersionHistory { file: string; users: Spot[]; nodes: FileCommit[]; /** Where it goes on. */ next: string | null }
-interface BranchCommit { oid: Oid; committedDate: string; parents: { nodes: { oid: Oid }[] }; status: { contexts: { context: string; state: string; createdAt: string }[] } | null }
+export interface BranchCommit { oid: Oid; committedDate: string; parents: { nodes: { oid: Oid }[] }; status: { contexts: { context: string; state: string; createdAt: string }[] } | null }
 type Result = 'healthy' | 'failed' | 'syncing' | 'unknown';
 /** A commit that gave an app another version in one environment. */
 interface VersionChange { /** null: the file cannot be read there. */ version: string | null; from: string | null; oid: Oid; at: string; by: string | null; /** The oldest commit read, so it may have been so before. */ edge: boolean }
@@ -80,7 +80,7 @@ const isOutage = (e: unknown) => e instanceof Refused && (e.problem.code === 'gi
 const textAt = (commit: Pick<FileCommit, 'file'> | null | undefined) => (commit?.file?.object?.isTruncated ? null : commit?.file?.object?.text);
 
 /** The commits that changed the version of an image. One that only touches other lines is left out. */
-function versionChanges({ nodes, next }: Pick<VersionHistory, 'nodes' | 'next'>, image: string): VersionChange[] {
+export function versionChanges({ nodes, next }: Pick<VersionHistory, 'nodes' | 'next'>, image: string): VersionChange[] {
   const changes: VersionChange[] = [];
   let before: string | null | undefined;
   for (const [i, node] of [...nodes].reverse().entries()) {
@@ -96,7 +96,7 @@ function versionChanges({ nodes, next }: Pick<VersionHistory, 'nodes' | 'next'>,
 const RESULTS: Record<string, Result> = { SUCCESS: 'healthy', FAILURE: 'failed', ERROR: 'failed', PENDING: 'syncing', EXPECTED: 'syncing' };
 
 /** The last result of each change: on its commit or one built on it, but not on one that has the next change too. */
-function resultsOf(changes: VersionChange[], context: string, commits: BranchCommit[], after: (oid: Oid) => Set<Oid>): Spot['results'] {
+export function resultsOf(changes: VersionChange[], context: string, commits: BranchCommit[], after: (oid: Oid) => Set<Oid>): Spot['results'] {
   const results: Spot['results'] = new Map();
   for (const { oid, status } of commits) {
     const found = status?.contexts.find((c) => c.context === context);
@@ -107,8 +107,11 @@ function resultsOf(changes: VersionChange[], context: string, commits: BranchCom
   return results;
 }
 
+/** How a deployment went. One that was replaced while it was running does not run any more. */
+export const outcomeOf = (state: Result | undefined, newest: boolean): Deployment['status'] => (state === 'healthy' ? 'done' : state === 'failed' ? 'failed' : state === 'syncing' && newest ? 'running' : 'unknown');
+
 /** For each commit: itself and every commit that was read and is built on it. */
-function descendants(commits: BranchCommit[]): (oid: Oid) => Set<Oid> {
+export function descendants(commits: BranchCommit[]): (oid: Oid) => Set<Oid> {
   const children = new Map<Oid, Oid[]>();
   for (const { oid, parents } of commits) for (const parent of parents.nodes) children.set(parent.oid, [...children.get(parent.oid) ?? [], oid]);
   const known = new Map<Oid, Set<Oid>>();
@@ -628,11 +631,10 @@ export async function openBoard({ config, github, now, dryRun, cache, early }: O
   }
   const deploymentsOf = ({ app, source, changes, results, read }: Spot, releases: Release[]): Deployment[] => changes.flatMap(({ version, from, oid, at, by, edge }, i) => {
     if (version === null) return [];
-    const state = results.get(oid)?.state;
+    const { state, at: reportedAt } = results.get(oid) ?? {};
+    const status = outcomeOf(state, i === 0);
     // The oldest commit that was read may not be the one that released it, so nobody is named for it.
-    // One that was replaced while it was running does not run any more.
-    const status = state === 'healthy' ? 'done' : state === 'failed' ? 'failed' : state === 'syncing' && i === 0 ? 'running' : 'unknown';
-    return [{ id: `${app.id}@${oid}`, app: app.id, from, to: version, by: edge ? null : by, at, mode: deployMode(releases, from, version), status, ...(status === 'unknown' && (!read?.has(oid) || state === 'unknown') ? { unread: 'failed' } : {}), url: edge ? null : `https://github.com/${source.repo}/commit/${oid}` }];
+    return [{ id: `${app.id}@${oid}`, app: app.id, from, to: version, by: edge ? null : by, at, mode: deployMode(releases, from, version), status, ...(status === 'unknown' && (!read?.has(oid) || state === 'unknown') ? { unread: 'failed' } : {}), url: edge ? null : `https://github.com/${source.repo}/commit/${oid}`, ...(reportedAt ? { reportedAt } : {}) }];
   });
 
   function snapshot(): Snapshot {

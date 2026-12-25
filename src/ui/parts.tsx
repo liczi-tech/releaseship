@@ -1,12 +1,11 @@
 // Parts that several pages share.
-import { useEffect, useRef, type ReactNode } from 'react';
-import type { App, AppId, Place, Release, Run, RunItem, Unread, Version } from '../contract.ts';
+import { useEffect, useReducer, useRef, type ReactNode } from 'react';
+import type { App, AppId, Part, Place, Release, Run, RunItem, Unread, Version } from '../contract.ts';
 import { gateEnv, githubSteps, type PlanItem } from '../model.ts';
 import { useBoard } from './context.ts';
 import liczi from './liczi.svg';
 import { Arrow, Mark, type MarkKind } from './marks.tsx';
 
-const PHASES = ['Writing the version', 'Argo CD is syncing', 'Checking health'];
 export const NO_ANSWER = 'Not known how it went. Look in GitHub before you start it again.';
 
 export const plural = (n: number, word: string) => `${n} ${word}${n === 1 ? '' : 's'}`;
@@ -79,17 +78,77 @@ export const AfterFailure = ({ app, here }: { app: AppId; here: Place }) => (
   <><Ver app={app} v={here.wanted!} /> failed. {here.version === null ? 'What runs now is not known.' : <><Ver app={app} v={here.version} /> still runs.</>}</>
 );
 
-/** Three segments, one per phase. A source that does not know the phase gets a link instead. */
-export const Progress = ({ run, item }: { run: Run; item: RunItem }) => (item.state === 'unknown'
-  ? <Outside href={item.url ?? run.url}>{NO_ANSWER}</Outside>
-  : item.phase === null ? <Outside href={item.url ?? run.url}>Running in GitHub</Outside>
-    : <>{PHASES[item.phase]}<span className={`progress${item.mode === 'rollback' ? ' back' : ''}`} aria-hidden="true">
-      {PHASES.map((p, i) => <span key={p} className={i < item.phase! ? 'done' : i === item.phase ? 'now' : ''} />)}
-    </span></>);
+const PARTS = ['Requested', 'Pipeline checks', 'Written to Git', 'Argo CD deploys', 'Healthy'];
+const TRIAL_PARTS = ['Requested', 'Pipeline checks', 'Nothing was deployed'];
+/** "3 min 10 s". Null for a time below zero, which only a wrong clock gives. */
+export function lasting(ms: number): string | null {
+  if (!(ms >= 0)) return null;
+  const [s, min] = [Math.floor(ms / 1000), Math.floor(ms / 60_000)];
+  return min >= 60 ? `${Math.floor(min / 60)} h ${min % 60} min` : min ? `${min} min ${s % 60} s` : `${s} s`;
+}
+/** Runs in the page, and nothing is asked for it. */
+function Elapsed({ since, after }: { since: string; after: string }) {
+  const [, tick] = useReducer((n: number) => n + 1, 0);
+  useEffect(() => { const timer = setInterval(tick, 1000); return () => clearInterval(timer); }, []);
+  const text = lasting(Date.now() - Date.parse(since));
+  return text && <>{after}<span className="time">{text}</span></>;
+}
+
+/** What goes on in the present part, in words. */
+export function partNow(run: Run, item: RunItem, nameOf: (app: AppId) => string): { text: string; hint?: string } {
+  const { part, state, result } = item;
+  if (part === 0) return { text: run.url ? 'Requested, but GitHub has not shown the run yet' : 'Checking and requesting…' };
+  if (part === 1) return { text: 'Pipeline checks' };
+  if (run.dryRun) return { text: state === 'running' ? 'The workflow runs this app' : 'The checks are done, and the run is ending' };
+  if (part === 2 && state === 'waiting') {
+    const first = run.inOrder && run.items[run.items.indexOf(item) - 1];
+    return { text: first && first.state !== 'done' ? `Waits for ${nameOf(first.app)}` : 'Waits for its turn' };
+  }
+  if (part === 2) return { text: 'Writing to Git' };
+  if (result === 'failed') return { text: 'Argo CD reports a failure' };
+  if (part === 4) return { text: result === 'done' ? 'Healthy, and the workflow is ending' : 'Argo CD deploys once more' };
+  return { text: 'Argo CD deploys', ...(result ? {} : { hint: 'No news yet. A few minutes are normal.' }) };
+}
+
+/** `now` moves. `still`: it waits, or nobody looks any more. `lost`: nobody knows how it went on. */
+type Look = 'now' | 'still' | 'bad' | 'lost';
+/** One segment per part, each with its shape: the words beside it say the same. `at` is the number of full ones. */
+export const Bar = ({ at, look, trial = false }: { at: number; look: Look; trial?: boolean }) => {
+  const parts = trial ? TRIAL_PARTS : PARTS;
+  const left = parts.length - at;
+  // The last part is named only when it is true: until then its name would say that the app is healthy, or that nothing was deployed.
+  const name = left === 0 ? `All ${parts.length} parts are done` : left === 1 ? `${at} of ${parts.length} parts are done` : `Part ${at + 1} of ${parts.length}: ${parts[at]}`;
+  return (
+    <span className="progress" role="img" aria-label={`${name}${look === 'bad' ? ', failed' : look === 'lost' ? ', not known' : ''}`}>
+      {parts.map((part, i) => <span key={part} className={i < at ? 'done' : i === at ? look : ''} />)}
+    </span>
+  );
+};
+/** The bar, and the one way to the logs: to the job of the app once there is one, and to the run before that. */
+export const Way = ({ run, item, at = item.part, look }: { run: Run; item: RunItem; at?: Part | 5; look: Look }) => {
+  const name = useBoard().config.apps.find((a) => a.id === item.app)?.name;
+  return <span className="way"><Bar at={at} look={look} trial={run.dryRun} />{item.url ?? run.url ? <Outside href={item.url ?? run.url} data-key={`github-${item.app}`} aria-label={`Open in GitHub: ${name}`}>Open in GitHub</Outside> : null}</span>;
+};
+
+/** How far an app is, while its run goes on. */
+export function Progress({ run, item }: { run: Run; item: RunItem }) {
+  const { config, over } = useBoard();
+  if (item.state === 'unknown') return <>{NO_ANSWER}<Way run={run} item={item} look="lost" /></>;
+  const { text, hint } = partNow(run, item, (id) => config.apps.find((a) => a.id === id)?.name ?? id);
+  const waits = item.state === 'waiting' && item.part === 2 && !run.dryRun;
+  return (
+    <>
+      {over ? `Last seen: ${text}` : item.took !== undefined ? <>{text}, <span className="time">{lasting(item.took)}</span></> : <>{text}<Elapsed since={run.since ?? run.at} after={text.endsWith('…') ? ' ' : ', '} /></>}{run.attempt ? `. Try ${run.attempt}` : null}
+      <Way run={run} item={item} look={item.result === 'failed' ? 'bad' : over || waits ? 'still' : 'now'} />
+      {hint && !over ? <span className="hint">{hint}</span> : null}
+    </>
+  );
+}
 export const RunMark = ({ item }: { item: RunItem }) => (item.state === 'unknown' ? <Mark kind="none" name="No result" />
+  : item.state === 'waiting' ? <Mark kind="none" name="Waiting" />
   : item.mode === 'rollback' ? <Mark kind="back" tone="run" name="Rolling back" /> : <Mark kind="run" name="Deploying" />);
 export const RunCell = ({ run, item }: { run: Run; item: RunItem }) => (
-  <Cell mark={<RunMark item={item} />} top={item.to === null ? 'Version not known' : <Ver app={item.app} v={item.to} />} sub={<Progress run={run} item={item} />} />
+  <Cell tone="going" mark={<RunMark item={item} />} top={item.to === null ? 'Version not known' : <Ver app={item.app} v={item.to} />} sub={<Progress run={run} item={item} />} />
 );
 
 /** What a release brings. Changes that cannot be told are never shown as none. The title can become another one with them, so it has one line, and the list of changes has all of a long one. */

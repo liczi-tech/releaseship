@@ -178,8 +178,8 @@ test.describe('approving', () => {
     await pick(page, 'Catalog').check();
     await pick(page, 'Checkout').check();
     await approve(page).click();
-    await expect(approved(page, 'Catalog')).toContainText('Writing the version');
-    await expect(approved(page, 'Checkout')).toContainText('Writing the version');
+    await expect(approved(page, 'Checkout')).toContainText('Pipeline checks');
+    for (const part of ['Pipeline checks', 'Writing to Git', 'Argo CD deploys']) await expect(approved(page, 'Catalog')).toContainText(part);
     await expect(pick(page, 'Checkout')).toHaveCount(0);
     await expect(approved(page, 'Catalog')).toContainText('Runs on Production');
     await expect(approved(page, 'Checkout')).toContainText('Runs on Production');
@@ -195,12 +195,12 @@ test.describe('approving', () => {
     await three(page);
     await inOrder(page).click();
     await approve(page).click();
-    await expect(approved(page, 'Catalog')).toContainText('Writing the version');
-    await expect(approved(page, 'Checkout')).toContainText('Waits for its turn');
+    await expect(approved(page, 'Catalog')).toContainText('Pipeline checks');
+    await expect(approved(page, 'Checkout')).toContainText('Waits for Catalog');
     await page.getByRole('checkbox', { name: 'Make the next deployment fail' }).check(); // the next one is Checkout
-    await expect(approved(page, 'Checkout')).toContainText('Writing the version');
+    await expect(approved(page, 'Checkout')).toContainText('Writing to Git');
     await expect(approved(page, 'Catalog')).toContainText('Runs on Production');
-    await expect(approved(page, 'Storefront')).toContainText('Waits for its turn');
+    await expect(approved(page, 'Storefront')).toContainText('Waits for Checkout');
     await expect(approved(page, 'Checkout')).toContainText('Failed. 2.6.0 still runs.');
     await expect(panel(page)).toContainText('1 app after it did not start and is back in the list.');
     expect(await order(page)).toEqual(['storefront']);
@@ -235,7 +235,7 @@ test.describe('approving', () => {
     const dialog = page.getByRole('dialog', { name: 'Sync Inventory again' });
     await expect(dialog).toContainText('Changes made by hand in the cluster will be lost.');
     await dialog.getByRole('button', { name: 'Sync 3.3.0 again' }).click();
-    await expect(page.getByRole('main')).toContainText('Argo CD is syncing');
+    await expect(page.getByRole('main')).toContainText('Argo CD deploys');
     await expect(releaseRow(page, '3.3.0')).toContainText('Running now');
     await expect(releaseRow(page, '3.3.0')).not.toContainText('Out of sync');
     await expect(page.getByRole('main')).not.toContainText('Production differs from Git');
@@ -253,7 +253,7 @@ test.describe('rollback', () => {
     await dialog.getByRole('textbox', { name: 'Reason for blocking' }).fill('Stock is wrong');
     await dialog.getByRole('button', { name: 'Roll back to 2.4.0' }).click();
     await expect(dialog).toBeHidden();
-    await expect(releaseRow(page, '2.4.0')).toContainText('Writing the version');
+    await expect(releaseRow(page, '2.4.0')).toContainText('Writing to Git');
     await expect(releaseRow(page, '2.4.0')).toContainText('Running now');
     await expect(releaseRow(page, '2.6.0')).toContainText('Blocked');
     await expect(releaseRow(page, '2.6.0')).toContainText('Stock is wrong');

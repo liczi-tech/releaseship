@@ -4,13 +4,13 @@ import type { App, AppId, Problem, Release, Run, RunItem, Version } from '../con
 import { moveBefore, releaseAction, splitByTarget, type PlanItem } from '../model.ts';
 import { useBoard } from './context.ts';
 import { Cross, Dots, Mark, Up, type MarkKind } from './marks.tsx';
-import { AppLink, Count, CountsFromBefore, LookInGitHub, ManualSteps, Migration, Move, NO_ANSWER, Outside, plural, Progress, RunMark, uncheckedMigrations, Unready, Ver } from './parts.tsx';
+import { AppLink, Bar, Count, CountsFromBefore, lasting, LookInGitHub, ManualSteps, Migration, Move, NO_ANSWER, Outside, plural, Progress, RunMark, uncheckedMigrations, Unready, Ver, Way } from './parts.tsx';
 
 interface Props {
   /** The runs to tell about, newest first. */
   runs: Run[];
   /** Starts that GitHub accepted, but whose run is not visible yet. */
-  sent: { url: string | null; apps: AppId[] }[];
+  sent: { url: string | null; apps: AppId[]; run: Run }[];
   /** Apps whose last start got no answer, or whose run never showed up. */
   held: { app: AppId; to: Version; run?: string }[];
   /** The person allows another start of a held app. */
@@ -105,18 +105,24 @@ function RunLine({ run, item, app }: { run: Run; item: RunItem; app: App }) {
   const open = item.state === 'waiting' || item.state === 'running';
   // Nobody knows how an unknown run ended, so its open steps are not known either.
   const state = run.status === 'unknown' && open ? 'unknown' : item.state;
+  /** Only a reported result, and never the end of the run. */
+  const healthy = state === 'done' && !run.dryRun && item.result === 'done';
   const failedNow = state === 'failed' && here?.wanted !== undefined && here.wanted === item.to;
-  const [kind, name]: [MarkKind, string] = state === 'failed' ? ['bad', 'Failed'] : state === 'done' && !run.dryRun ? ['ok', 'Done'] : ['none', state === 'waiting' ? 'Waiting' : state === 'done' ? 'Trial' : 'No result'];
+  const [kind, name]: [MarkKind, string] = state === 'failed' ? ['bad', 'Failed'] : healthy ? ['ok', 'Done'] : ['none', state === 'done' && run.dryRun ? 'Trial' : 'No result'];
   return (
     <li>
-      {state === 'running' ? <RunMark item={item} /> : <Mark kind={kind} name={name} />}
+      {state === 'running' || state === 'waiting' ? <RunMark item={item} /> : <Mark kind={kind} name={name} />}
       <div className="grow"><AppLink app={app} at={`run-${app.id}`} /><div className="sub"><Move app={app.id} from={item.from} to={item.to} /></div>
         <div className={`sub ${state === 'failed' ? 'alarm' : ''}`}>
-          {state === 'running' ? <Progress run={run} item={item} />
-            : state === 'waiting' ? 'Waits for its turn'
-              : state === 'failed' ? <>Failed.{failedNow ? here.version === null ? ' What runs now is not known.' : <> <Ver app={app.id} v={here.version} /> still runs.</> : null}</>
-                : state === 'done' ? run.dryRun ? 'Nothing was deployed' : `Runs on ${last.name}`
-                  : <Outside href={item.url ?? run.url}>{NO_ANSWER}</Outside>}
+          {state === 'running' || state === 'waiting' ? <Progress run={run} item={item} /> : (
+            <>
+              {state === 'failed' ? <>Failed.{failedNow ? here.version === null ? ' What runs now is not known.' : <> <Ver app={app.id} v={here.version} /> still runs.</> : null}</>
+                : healthy ? `Healthy${item.took === undefined || !lasting(item.took) ? '' : ` after ${lasting(item.took)}`}. Runs on ${last.name}`
+                  : state === 'done' ? run.dryRun ? 'Nothing was deployed' : item.result === 'running' ? 'The run ended, and Argo CD still deploys this version.' : 'The run ended without an error, but Argo CD reported nothing for this version since it began.'
+                    : NO_ANSWER}
+              <Way run={run} item={item} {...(healthy ? { at: 5 as const, look: 'now' as const } : { look: state === 'failed' ? 'bad' as const : state === 'done' && item.result === 'running' ? 'still' as const : 'lost' as const })} />
+            </>
+          )}
         </div>
         {item.notes?.map((text) => <p key={text} className="sub lines">{text}</p>)}
       </div>
@@ -128,19 +134,22 @@ function RunLine({ run, item, app }: { run: Run; item: RunItem; app: App }) {
 
 /** What there is to say about a run as a whole. */
 function RunNote({ run, back }: { run: Run; back: number }) {
-  const link = run.url ? <p><Outside href={run.url}>Open the run in GitHub</Outside></p> : null;
+  const link = run.url ? <p><Outside href={run.url} aria-label="Open in GitHub: the whole run">Open in GitHub</Outside></p> : null;
   const trial = run.dryRun && run.status === 'done';
   const returned = back ? `${plural(back, 'app')} ${run.status === 'refused' || trial ? '' : 'after it did not start and '}${back === 1 ? 'is' : 'are'} back in the list.` : null;
-  if (trial) return <div className="advice"><p>{TRIAL}</p>{link}{returned ? <p>{returned}</p> : null}</div>;
-  if (run.status === 'refused') return <div className="advice warn"><p className="top">The workflow refused the list</p>{run.refusal.map((text) => <p key={text}>{text}</p>)}{link}{returned ? <p>{returned}</p> : null}</div>;
+  if (trial) return <div className="advice"><p>{TRIAL}</p><Bar trial at={3} look="now" />{link}{returned ? <p>{returned}</p> : null}</div>;
+  if (run.status === 'refused') return <div className="advice warn"><p className="top">The workflow refused the list</p><Bar trial={run.dryRun} at={1} look="bad" />{run.refusal.map((text) => <p key={text}>{text}</p>)}{link}{returned ? <p>{returned}</p> : null}</div>;
   const told = (...states: RunItem['state'][]) => run.items.some((i) => states.includes(i.state));
-  if (run.status === 'unknown' && !told('waiting', 'running', 'unknown')) return <div className="advice warn"><p>{told('not-started') ? 'The run ended before every app had started.' : NO_ANSWER}</p>{link}{returned ? <p>{returned}</p> : null}</div>;
+  const stopped = run.items.find((i) => i.state === 'not-started');
+  if (run.status === 'unknown' && !told('waiting', 'running', 'unknown')) return <div className="advice warn"><p>{stopped ? 'The run ended before every app had started.' : NO_ANSWER}</p>{stopped ? <Bar trial={run.dryRun} at={stopped.part} look="still" /> : null}{link}{returned ? <p>{returned}</p> : null}</div>;
   if (run.status === 'failed' && !told('failed', 'unknown', 'not-started')) return <div className="advice warn"><p>The run failed, but not at one of the apps.</p>{link}</div>;
   return returned ? <p className="advice warn">{returned}</p> : null;
 }
 
 export function ReleaseList({ inOrder, setInOrder, open, setOpen, sending, approve, allow, clear, say, ...news }: Props) {
-  const { config, snapshot, last, list, plan, setList, choose, unreadTo, again } = useBoard();
+  const { config, snapshot, last, list, plan, setList, choose, unreadTo, again, current } = useBoard();
+  /** The bar of an app while its start has no answer yet. */
+  const askedFor = (app: App) => { const now = current(app); return now?.item.part === 0 && !now.run.url ? <div className="sub"><Progress {...now} /></div> : null; };
   /** Chosen before, and since then something about it could not be read. */
   const unread = config.apps.filter((a) => list.has(a.id) && !plan.some((i) => i.app.id === a.id) && unreadTo(a, list.get(a.id)!));
   const apart = !snapshot.can.orderAcrossTargets && splitByTarget(config, plan.map((i) => ({ app: i.app.id }))).length > 1;
@@ -202,7 +211,7 @@ export function ReleaseList({ inOrder, setInOrder, open, setOpen, sending, appro
             <div className="list-sub"><h3>{going ? 'Deploying' : plain ? 'Finished' : 'Last runs'}</h3>{going || !clear || !over ? null : <button className="link" onClick={clear}>Clear</button>}</div>
             {general.map((p, i) => <Refusal key={i} problem={p} />)}
             {unanswered.map(({ app: id, to, run }) => { const app = config.apps.find((a) => a.id === id); return app ? <Held key={id} app={app} to={to} accepted={run !== undefined} allow={() => allow(id)} /> : null; })}
-            {sent.map((s) => <p key={s.apps.join()} className="advice">Sent: {s.apps.map((id) => config.apps.find((a) => a.id === id)?.name).join(', ')}. <Outside href={s.url}>Waiting for GitHub to show the run.</Outside></p>)}
+            {sent.map((s) => <p key={s.apps.join()} className="advice">Sent: {s.apps.map((id) => config.apps.find((a) => a.id === id)?.name).join(', ')}. <Outside href={s.url}>Waiting for GitHub to show the run.</Outside> <Bar at={0} look={s.run.items.some((i) => i.state === 'unknown') ? 'lost' : 'now'} trial={s.run.dryRun} /></p>)}
             {story.map(({ run, lines, back }) => (
               <div key={run.id}>
                 {lines.length ? <ul>{lines.map((item) => {
@@ -228,6 +237,7 @@ export function ReleaseList({ inOrder, setInOrder, open, setOpen, sending, appro
                   <div className="sub">{plural(releases.length, 'release')} {releases.some((r) => r.migration) ? <Migration /> : null}</div>
                   <div className="sub">{uncheckedMigrations(releases)}</div>
                   <CountsFromBefore app={app} v={to} />
+                  {askedFor(app)}
                   {refusals.filter((p) => p.app === app.id).map((p, n) => <Refusal key={n} problem={p} />)}
                 </div>
                 {rows.length > 1 && i > 0 ? <button className="remove" aria-label={`Move ${app.name} up`} title="Move up" onClick={() => moveBy(app.id, -1)}><Up /></button> : null}

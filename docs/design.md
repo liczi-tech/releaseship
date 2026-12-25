@@ -131,7 +131,7 @@ versions in one repository, measured on a fake GitHub (`test/requests.test.ts`):
 | All releases of all 30 apps opened, one app after another | the same | 46 GraphQL together, or 236 with those merge commits |
 | So in one hour | 5 reloads | 100 or more |
 | Looking at it, per visible tab | 8 a minute, about 500 an hour | the same, and 1 REST a minute for the runs of each workflow |
-| While a release runs, per tab | 2 to 3 REST every 10 seconds, about 1,000 an hour | the same; every 30 seconds with few left |
+| While a release runs, per tab | 2 to 3 REST every 10 seconds, about 1,000 an hour | 2 REST and 1 GraphQL every 10 seconds, about 770 and 500 an hour; every 30 seconds with few left |
 
 **On the real GitHub,** with a board of 13 apps and 278 versions (December 2026): the first read took 54 requests and 19
 seconds, and 220 and 40 before 09. GitHub accepted every query. This was before the board was read in parts, and has not been
@@ -147,8 +147,8 @@ measured again. A fake board of that size (13 apps, 279 releases) needs:
 | The next read | 5, as before | |
 
 - **Several tabs** each read for themselves, and a hidden one reads nothing. Five visible ones are fine while nobody
-  releases. During a release each of them also uses about 1,000 REST requests an hour, so five would reach the
-  limit.
+  releases. During a release each of them also uses about 770 REST requests an hour, so six would come close to
+  the limit.
 - **What is kept in the browser:** the sign-in until the tab is closed, the choice of light or dark,
   [the list of boards](#the-list-of-boards), and nothing else. What was read of a board is in memory only. An answer that
   never changes is asked for once per tab.
@@ -293,6 +293,31 @@ evening, because that comes from Git and Argo CD. Only a list that the workflow 
 GitHub. When this tab sent the start itself and lost the answer, the page shows the old run too and says "Not known how it
 went", because that is not a failure.
 
+## How far a release is
+
+A bar of five parts stands wherever the app is shown while its run goes on: Requested, Pipeline checks, Written to Git, Argo CD
+deploys, Healthy. Beside it are the present part in words, the time since the click, and one link, "Open in GitHub"
+([decision 37](decisions.md)). What fills each part is in the [brief](tasks/14-progress.md#the-five-parts).
+
+- **A part is full when something proved it,** never because time passed or because the run ended. "Healthy" needs a
+  result that Argo CD reported for this version since this try of the run began.
+- **What nobody can tell is not known.** When Argo CD never reports, the bar stops at "Argo CD deploys" and says so.
+- **It never goes back.** Answers can come late or in another order, so what is known of one try only grows. A second try begins
+  again and says "Try 2".
+- **Between Git and Argo CD** there can be minutes without news. The page says that this is normal.
+- **Requests:** every 10 seconds the run, its jobs, and one GraphQL request for the version files and the newest 50 commits with
+  their results, however many apps there are. A job that failed is asked for its reason in place of that request. In addition the
+  whole board is read every minute, and when an app or the run ended. A release of 6 minutes costs **127 requests: 77 REST and
+  50 GraphQL** (`test/progress.test.ts`, on the fake GitHub).
+
+What it cannot tell:
+
+- **The order in the run of somebody else, or after a reload.** GitHub does not say it, so a later app "Waits for its turn"
+  and not "Waits for Catalog".
+- **A version that only a side branch had.** When a merge decides against it, "Written to Git" can be full although the branch
+  never asked for it. "Healthy" still needs a result.
+- **How long it took,** when the page was loaded after a later sync of the same version. Then it says "Healthy" without a time.
+
 ## Rollback
 
 - **What you can go back to:** versions that ran on production. A release that was skipped there never
@@ -317,7 +342,8 @@ went", because that is not a failure.
 - **Drift.** Git alone cannot tell that a cluster differs from it, so the live board never says "in sync" or "out of sync".
 - **A version that is a release number** and not a commit. The board shows it, but cannot release it
   (task 10 in the [plan](plan.md)).
-- **What only the real GitHub can show:** the sign-in, the answer to a start, and a job that releases ([trial](trial.md)).
+- **What only the real GitHub can show:** the sign-in, the answer to a start, and a job that releases ([trial](trial.md)). Also which
+  jobs it lists right after somebody starts a run again.
 
 Answered since:
 

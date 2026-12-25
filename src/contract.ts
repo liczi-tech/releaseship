@@ -71,15 +71,27 @@ export interface Release {
 }
 export interface Deployment {
   id: string; app: AppId; from: Version | null; to: Version; by: string | null; at: string;
-  mode: Mode | null; status: 'done' | 'failed' | 'running' | 'unknown'; url: string | null;
+  mode: Mode | null; status: 'done' | 'failed' | 'running' | 'unknown';
+  /** The commit. Null when nobody can tell which one it was (then `at` is not when it went out), and in the demo. */
+  url: string | null;
+  /** When its newest result was reported. */
+  reportedAt?: string;
   /** With the status "unknown": its result was not read, which is not the same as none. */
   unread?: Unread;
 }
+export type Part = 0 | 1 | 2 | 3 | 4;
 export interface RunItem {
   app: AppId; from: Version | null; to: Version | null; mode: Mode | null;
   state: 'waiting' | 'running' | 'done' | 'failed' | 'not-started' | 'unknown';
-  /** Which of the three steps, when the source knows it (demo). */
-  phase: 0 | 1 | 2 | null;
+  /**
+   * The part it is in, or where it stopped: Requested, Pipeline checks, Written to Git, Argo CD deploys, Healthy. A trial
+   * has the first two and "Nothing was deployed". Something proved every part before it, and it never gets smaller.
+   */
+  part: Part;
+  /** The newest result that Argo CD reported for this version since this try of the run began. Missing: none, or nobody can tell. */
+  result?: 'running' | 'done' | 'failed';
+  /** With the result `done`: milliseconds from the start of the run to it. */
+  took?: number;
   url: string | null;
   /** What the workflow said when it went wrong here, in its own words, and that it ran an app in a trial. */
   notes?: string[];
@@ -88,6 +100,10 @@ export interface Run {
   /** `target`: a key in `targets`. Missing: the source does not say (demo). */
   id: string; target?: string; url: string | null; startedBy: 'board' | 'elsewhere'; at: string; inOrder: boolean; dryRun: boolean;
   status: 'running' | 'done' | 'failed' | 'refused' | 'unknown';
+  /** Since when a person waits for it, when that is not `at`: the click in this page, or the begin of another try. */
+  since?: string;
+  /** Of a run that somebody started again: which try it is. */
+  attempt?: number;
   /** GitHub has not shown it for more than a minute, so nobody knows whether it began or ended. */
   missing?: true;
   /** Why the workflow refused, in its own words. Empty: the reason is only in GitHub, so link to `url`. */

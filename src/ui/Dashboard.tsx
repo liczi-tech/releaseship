@@ -4,7 +4,7 @@ import type { App, AppId, Release, Snapshot } from '../contract.ts';
 import { appStatus, gateEnv, headline, releasesBetween, type Status } from '../model.ts';
 import { useBoard, type Environment } from './context.ts';
 import { Chevron, Mark } from './marks.tsx';
-import { AfterFailure, ago, AppLink, Cell, Count, healthOf, ManualSteps, Nothing, plural, RunCell, Ver, What } from './parts.tsx';
+import { AfterFailure, ago, AppLink, Cell, Count, healthOf, ManualSteps, Nothing, plural, Progress, RunCell, Ver, What } from './parts.tsx';
 
 export const NOT_VISIBLE = 'New builds are not visible: this app has no test environment';
 /** Whether an app that the board cannot release goes out by tag. */
@@ -49,7 +49,7 @@ function EnvCell({ app, env, st }: { app: App; env: Environment; st: Status }) {
   // The last column has more room, and names the gap when it is what stands in the way.
   if (!here) return <Cell tone="words" mark={<Mark kind={kind} name={name} />} top={(st.kind !== 'unknown' && gap(app, env.id)) || name} />;
   const version = here.version === null ? 'Not known' : <Ver app={app.id} v={here.version} />;
-  if (now) return <Cell mark={<Mark kind="none" name="Waiting" />} top={version} sub="Waits for its turn" />;
+  if (now) return <Cell tone="going" mark={<Mark kind="none" name="Waiting" />} top={version} sub={<Progress {...now} />} />;
   const mark = <Mark kind={kind} tone={kind === 'ok' && env.id === last.id && st.waiting ? 'before' : kind} name={name} />;
   if (here.wanted) return <Cell tone={tone} mark={mark} top={version} sub={<><Ver app={app.id} v={here.wanted} /> failed</>} />;
   // Git asks for it, but it does not run yet, so the version alone would say too much.

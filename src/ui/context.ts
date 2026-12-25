@@ -21,8 +21,10 @@ export interface BoardView {
   choose(app: App, version: Version | null): void;
   ask(app: App, version: Version, pick?: boolean): void;
   unblock(app: App, version: Version): void;
-  /** The app in a run that has not ended, waiting or running. */
+  /** The app in a run that has not ended, waiting or running. From the click on, so the run may not have a number yet. */
   current(app: App): { run: Run; item: RunItem } | null;
+  /** The sign-in has ended, so nothing here moves any more. */
+  over: boolean;
   /** Whether nothing of this app may be put into the list or sent from it: it is in a run, was just sent, or is held. */
   busy(app: App): boolean;
   /** Whether a start of this app got no answer. It is not sent again before a read or the person settles it. */

@@ -16,7 +16,7 @@ function demo(t: TestContext) {
   return {
     source, now,
     wait: (phases = 1) => { for (let i = 0; i < phases; i += 1) { time += PHASE; t.mock.timers.tick(PHASE); } },
-    states: () => now().runs[0]!.items.map((i) => `${i.app} ${i.state}${i.phase === null ? '' : ` ${i.phase}`}`),
+    states: () => now().runs[0]!.items.map((i) => `${i.app} ${i.state}${i.state === 'running' ? ` ${i.part}` : ''}`),
     runs: (app: string) => now().apps[app]!.prod!.version,
   };
 }
@@ -46,15 +46,16 @@ test('side by side: all start at once, and each takes three phases', async (t) =
   const { source, now, wait, states, runs } = demo(t);
   const started = await send(source, [item.catalog, item.checkout]);
   assert.equal(started.runId, now().runs[0]!.id);
-  assert.deepEqual(states(), ['catalog running 0', 'checkout running 0']);
-  wait();
   assert.deepEqual(states(), ['catalog running 1', 'checkout running 1']);
   wait();
   assert.deepEqual(states(), ['catalog running 2', 'checkout running 2']);
+  wait();
+  assert.deepEqual(states(), ['catalog running 3', 'checkout running 3']);
   assert.deepEqual([runs('catalog'), now().runs[0]!.status], ['1.13.0', 'running']);
   wait();
   assert.deepEqual(states(), ['catalog done', 'checkout done']);
   assert.deepEqual([runs('catalog'), runs('checkout'), now().runs[0]!.status], ['1.14.1', '2.8.1', 'done']);
+  assert.deepEqual(now().runs[0]!.items.map((i) => [i.part, i.result, i.took]), [[4, 'done', 3 * PHASE], [4, 'done', 3 * PHASE]]);
   assert.deepEqual(now().deployments.slice(0, 2).map((d) => [d.app, d.from, d.to, d.by, d.status]), [['checkout', '2.6.0', '2.8.1', 'You', 'done'], ['catalog', '1.13.0', '1.14.1', 'You', 'done']]);
 });
 
@@ -70,11 +71,12 @@ test('side by side: one failure does not stop the others', async (t) => {
 test('in an order: each waits for the one before it', async (t) => {
   const { source, now, wait, states } = demo(t);
   await send(source, [item.catalog, item.checkout], { inOrder: true });
-  assert.deepEqual(states(), ['catalog running 0', 'checkout waiting']);
+  assert.deepEqual(states(), ['catalog running 1', 'checkout waiting']);
   wait(2);
-  assert.deepEqual(states(), ['catalog running 2', 'checkout waiting']);
+  assert.deepEqual(states(), ['catalog running 3', 'checkout waiting']);
+  assert.equal(now().runs[0]!.items[1]!.part, 2, 'the checks were for the whole list');
   wait();
-  assert.deepEqual(states(), ['catalog done', 'checkout running 0']);
+  assert.deepEqual(states(), ['catalog done', 'checkout running 2']);
   assert.equal(now().runs[0]!.status, 'running');
   wait(3);
   assert.deepEqual([states(), now().runs[0]!.status], [['catalog done', 'checkout done'], 'done']);

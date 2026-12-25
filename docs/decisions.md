@@ -164,3 +164,10 @@ follows from them and stands unless the owner changes it.
     the order of versions from the part that is there.
     **The price:** apps that are opened one by one cannot share requests. Who opens every release of every app needs
     about as many requests as before with 13 apps, and more with 30 in one repository.
+37. **One link to GitHub, and no jobs, steps or logs in the page** (14), decided by the owner on 25 December 2026. The page
+    shows [five parts](design.md#how-far-a-release-is) and the link "Open in GitHub". The log of a job that still runs cannot be
+    read at all: GitHub answers with an address that says 404 until the job ends. Finished logs lie on other addresses, which
+    the security headers would have to allow, and every address there is one more place where a bad script could send the token.
+    The steps would not help either: the job of an app has one long step for almost the whole time.
+    **A part is full only when something proved it.** *Rejected:* moving on after a usual time, because then the bar says something
+    that nobody knows, just when a release hangs.
