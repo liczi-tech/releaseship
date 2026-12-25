@@ -1,8 +1,9 @@
 // Parts that several pages share.
 import { useEffect, useReducer, useRef, type ComponentProps, type ReactNode } from 'react';
-import type { App, AppId, EnvId, Part, Place, Release, Run, RunItem, Unread, Version } from '../contract.ts';
+import type { App, AppId, EnvId, Gap, Guide, Part, Place, Release, Run, RunItem, Unread, Version } from '../contract.ts';
 import { gateEnv, githubSteps, type PlanItem } from '../model.ts';
 import { useBoard, type Environment } from './context.ts';
+import { guideTo, HEADINGS, PROJECT } from './guide.ts';
 import liczi from './liczi.svg';
 import { Arrow, Check, Chevron, Mark, type MarkKind } from './marks.tsx';
 
@@ -33,8 +34,15 @@ export const Migration = () => <span className="tag warn">Database migration</sp
 export const Outside = ({ href, children, ...rest }: { href: string | null | undefined; children: ReactNode; className?: string; 'aria-label'?: string }) =>
   (href ? <a href={href} target="_blank" rel="noreferrer" {...rest}>{children}</a> : <>{children}</>);
 
+/** The way on when something is not set up. It opens beside the page, so the reason stays on the screen. */
+export const SetupGuide = ({ to }: { to: Guide | undefined }) => (to ? <Outside href={guideTo(to)} className="btn quiet guide" aria-label={`Open setup guide: ${HEADINGS[to]}`}>Open setup guide</Outside> : null);
+export const GapText = ({ gap: { text, guide } }: { gap: Gap }) => <li>{guide ? <><span className="grow">{text}</span><SetupGuide to={guide} /></> : text}</li>;
+
 /** Who made this. In the side bar, at the end of a narrow page and under the sign-in, and nowhere else (decision 30). */
 export const Maker = () => <p className="maker"><img src={liczi} alt="" width="18" height="18" /> Made by <Outside href="https://liczi.tech">Liczi Tech</Outside></p>;
+
+const ON_GITHUB = 'ReleaseShip on GitHub';
+export const ProjectLink = ({ className, children }: { className: string; children: ReactNode }) => <a className={className} href={PROJECT} target="_blank" rel="noopener noreferrer" aria-label={ON_GITHUB} title={ON_GITHUB}>{children}</a>;
 
 /** Where a person sees whether a start arrived. */
 export const LookInGitHub = ({ app }: { app: App }) => {

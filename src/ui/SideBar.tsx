@@ -39,7 +39,7 @@ export function SideBar({ snapshot, goal, link: address, app, page, failing, set
   const link = (path: string, key: string, name: string, here: boolean) => <a href={address(path)} data-key={key} aria-current={here ? 'page' : undefined}>{name}</a>;
   return (
     <header className="side">
-      <a className="home" href={address('/')}><Logo />releaseship</a>
+      <a className="home" href={address('/')}><Logo /><span>releaseship</span></a>
       {snapshot ? <nav aria-label="Pages">
         <div className="views">{link('/', 'nav-dashboard', 'Dashboard', !app && page === 'dashboard')}{link('/deployments', 'nav-deployments', 'Deployments', !app && page === 'deployments')}</div>
         {[...Map.groupBy(apps, (a) => a.group ?? 'Apps')].map(([group, mine]) => (

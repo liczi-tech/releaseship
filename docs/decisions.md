@@ -236,3 +236,7 @@ follows from them and stands unless the owner changes it.
     early, and whole only when the row is open. *Rejected:* a bar above the table; "Releasing" in the chosen head, which reads as if a release were running; rows as high as their text.
 57. **The apps are sorted by name** (18), decided by the owner on 25 December 2026, and grouped by status when somebody chooses that. The device remembers it, as it does the theme.
 58. **The page of an app says each thing once** (18), decided by the owner on 25 December 2026: the words about a run are in the list beside it, and the tile has the bar. A failure is said in both.
+59. **The tour is a modal dialog over the real board** (25). So a click beside a step can reach nothing, and the browser itself keeps the focus inside. It shows the page of an app without going to its address, so at the end everything is where
+    it was. **The price:** nobody can try something out while the tour is open. *Rejected:* a library, which would be a package more in the page that holds the token; pictures of the board, which grow old; a tour that opens by itself on a real board.
+60. **The source says which part of the setup is missing, and the page only links to it** (25). `guide` stands in the gap or in the problem, and only when it is known that nothing failed. The guide is `docs/setup.md` on GitHub, and a test holds its headings
+    and the links together. *Rejected:* recognising the case by its sentence; going to the guide by itself, which would take the reason away; a copy of the documents on our own address.

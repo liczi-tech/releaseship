@@ -80,7 +80,7 @@ test('attack: a branch that is none never finds the file of a stranger, not even
 
 test('no repository, no file, no branch and no access look the same', async () => {
   const w = shop();
-  const text = (where: string) => ({ code: 'no-board', text: `There is no board in ${where}, or GitHub does not show it to you.` });
+  const text = (where: string) => ({ code: 'no-board', guide: 'board', text: `There is no board in ${where}, or GitHub does not show it to you.` });
   assert.deepEqual(await w.refused({ repo: 'harbor-shop/none' }), text('harbor-shop/none'));
   assert.deepEqual(await w.refused({ repo: 'harbor-shop/shop' }), text('harbor-shop/shop'));
   assert.deepEqual(await w.refused({ branch: 'none' }), text('harbor-shop/infra, branch none'));

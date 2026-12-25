@@ -92,3 +92,6 @@ Format: [Keep a Changelog](https://keepachangelog.com/).
 - A sign-in that ended by itself is still explained on the next page of the tab, also when it ended while you were leaving the page before.
 - With a scrollbar that takes room, as on Windows and Linux, "Release here" stays inside its column, and the cards of an app keep their height.
   The check mark has room on both sides, and "No test environment" is whole.
+- A tour of the board behind the button "App tour". The demo offers it once. It only shows, and never picks or starts anything.
+- A button to ReleaseShip on GitHub, beside the tour and on the sign-in page.
+- When something is not set up, the page leads to the part of the new setup guide about exactly that (`docs/setup.md`), and has "Check again".

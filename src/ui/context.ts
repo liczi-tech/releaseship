@@ -1,6 +1,6 @@
 // What every part of the page needs: the snapshot, the list, and what a person can do. `Board` fills it.
 import { createContext, use } from 'react';
-import type { App, AppId, BoardConfig, EnvId, Release, Run, RunItem, Snapshot, Unread, Version } from '../contract.ts';
+import type { App, AppId, BoardConfig, EnvId, Gap, Release, Run, RunItem, Snapshot, Unread, Version } from '../contract.ts';
 import type { PlanItem } from '../model.ts';
 
 export type Page = 'dashboard' | 'deployments';
@@ -51,7 +51,8 @@ export interface BoardView {
   /** Reads what so many of the newest releases of an app bring. */
   open(app: AppId, rows: number): void;
   again(): void;
-  gap(app: App, env: EnvId): string | undefined;
+  /** Why the version there cannot be read. */
+  gap(app: App, env: EnvId): Gap | undefined;
 }
 
 /** The choice stands in the address, so a link keeps it and Back undoes it. Without one it is the last environment. */

@@ -1,5 +1,5 @@
 // The only code that puts the token into a request, and it knows only one address. Every failure leaves here in our own words: never a request, a header or GitHub's raw answer.
-import { Refused, type ProblemCode } from '../contract.ts';
+import { Refused, type Guide, type ProblemCode } from '../contract.ts';
 
 const API = 'https://api.github.com';
 
@@ -23,19 +23,19 @@ export interface GitHub {
 /** Without the marks that turn the direction of a line: with one in the title of a commit, its id and its author would be shown backwards. */
 export const readJson = (text: string): any => JSON.parse(text, (_, v) => (typeof v === 'string' ? v.replace(/[\u202a-\u202e\u2066-\u2069]/g, '') : v));
 
-const refused = (code: ProblemCode, text: string) => new Refused({ code, text });
+const refused = (code: ProblemCode, text: string, guide?: Guide) => new Refused({ code, text, ...(guide ? { guide } : {}) });
 export const signedOut = () => refused('signed-out', 'Your sign-in has ended. Sign in again.');
 const down = () => refused('github-down', 'GitHub did not answer as expected. Try again in a minute.');
 
 function addressOf(segments: string[], query?: Record<string, string>): string {
-  if (segments.some((s) => /^\.{0,2}$|[/\\%]/.test(s))) throw refused('github-refused', 'A name in the configuration cannot be part of an address at GitHub.');
+  if (segments.some((s) => /^\.{0,2}$|[/\\%]/.test(s))) throw refused('github-refused', 'A name in the configuration cannot be part of an address at GitHub.', 'mistakes');
   return `/${segments.map(encodeURIComponent).join('/')}${query ? `?${new URLSearchParams(query)}` : ''}`;
 }
 
 const isLimit = ({ status, headers }: Response) => (status === 403 || status === 429) && (headers.has('retry-after') || headers.get('x-ratelimit-remaining') === '0');
 
 function failure({ status }: Response): Refused {
-  if (status === 401 || status === 403 || status === 404) return refused('github-refused', 'GitHub does not show this to your account, or it does not exist. Check the names in the configuration.');
+  if (status === 401 || status === 403 || status === 404) return refused('github-refused', 'GitHub does not show this to your account, or it does not exist. Check the names in the configuration.', 'access');
   return down();
 }
 

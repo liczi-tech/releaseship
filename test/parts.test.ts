@@ -267,7 +267,8 @@ test('parts: a folder that no commit touches stays "not checked" when a part of 
 
 const HISTORIES = 600;
 test(`parts: opened in any order and piece by piece, it is the board of before, over ${HISTORIES} random histories`, async () => {
-  const calm = (s: Snapshot) => ({ ...s, gaps: s.gaps.map((g) => ({ ...g, text: g.text.replace(/ for ([^:]+):/, (_, names: string) => ` for ${names.split(', ').sort().join(', ')}:`) })).sort((a, b) => (JSON.stringify(a) < JSON.stringify(b) ? -1 : 1)) });
+  // The reader of before knew no way to the setup guide.
+  const calm = (s: Snapshot) => ({ ...s, gaps: s.gaps.map(({ guide: _, ...g }) => ({ ...g, text: g.text.replace(/ for ([^:]+):/, (_, names: string) => ` for ${names.split(', ').sort().join(', ')}:`) })).sort((a, b) => (JSON.stringify(a) < JSON.stringify(b) ? -1 : 1)) });
   let claimed = 0;
   for (let seed = 0; seed < HISTORIES; seed++) {
     const w = world(seed, false);

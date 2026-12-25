@@ -183,7 +183,7 @@ for (const [name, answer, text, way] of [
   ['no requests are left', LIMIT, 'GitHub answers no more requests for now.', 'Read again'],
   ['GitHub is down', () => new Response('', { status: 502 }), 'GitHub did not answer as expected.', 'Read again'],
   ['there is no network', null, 'GitHub did not answer as expected.', 'Read again'],
-  ['there is no board', 'no-file', 'There is no board in harbor-shop/shop', 'Read again'],
+  ['there is no board', 'no-file', 'There is no board in harbor-shop/shop', 'Check again'],
 ] as const) test(`it ends when ${name}, and the way to try again is there`, async ({ page, context, slow }) => {
   const { shop, held } = slow;
   shop.expected.push(/Failed to load resource/);

@@ -5,7 +5,7 @@ import { appStatus, earlierVersions, gateEnv, goesTo, neededRows, releaseAction,
 import { useBoard, type Environment, type Page } from './context.ts';
 import { NOT_VISIBLE, Reason } from './Dashboard.tsx';
 import { Mark, Waiting } from './marks.tsx';
-import { ago, AfterFailure, BackButton, Cell, CountsFromBefore, healthOf, ManualSteps, Nothing, Older, Outside, PickButton, plural, Progress, ReleaseHere, RunMark, sentence, Unready, useShown, Ver, What, WithAction } from './parts.tsx';
+import { ago, AfterFailure, BackButton, Cell, CountsFromBefore, GapText, healthOf, ManualSteps, Nothing, Older, Outside, PickButton, plural, Progress, ReleaseHere, RunMark, sentence, SetupGuide, Unready, useShown, Ver, What, WithAction } from './parts.tsx';
 
 const noRecord = (d: Deployment | undefined) => (d?.unread ? 'The result of this version was not read' : 'No result was recorded for this version');
 
@@ -39,7 +39,7 @@ function Stage({ app, env, manual, arrived }: { app: App; env: Environment; /** 
     <li className={`stage card${arrived ? ' arrived' : ''}${chosen && goals.length > 1 ? ' goal' : ''}${roomy.current ? ' roomy' : ''}`}>
       {mark}
       <div className="grow"><h2>{env.name}</h2><p className="version">{version}</p>
-        <div className={`sub ${tone}`}>{runs ? null : !here ? gap(app, env.id) ?? name
+        <div className={`sub ${tone}`}>{runs ? null : !here ? <>{gap(app, env.id)?.text ?? name} <SetupGuide to={gap(app, env.id)?.guide} /></>
           : here.wanted ? <><Ver app={app.id} v={here.wanted} /> failed</>
             : now || kind === 'run' ? name // the bar needs the room
               : sentence([kind === 'drift' ? 'Healthy' : name, sync, ago(here.at)])}{bar}</div>
@@ -257,7 +257,7 @@ export function AppPage({ app, from, arrived }: { app: App; from: Page; arrived:
       {/* These arrive late, so they stand where they move nothing. */}
       {late ? notices : null}
       {st.kind === 'ready' ? <CountsFromBefore app={app} v={st.to!} className="advice" /> : null}
-      {gaps.length ? <ul className="advice">{gaps.map((g) => <li key={g.what + g.env + g.text}>{g.text}</li>)}</ul> : null}
+      {gaps.length ? <ul className="advice">{gaps.map((g) => <GapText key={g.what + g.env + g.text} gap={g} />)}</ul> : null}
     </>
   );
 }

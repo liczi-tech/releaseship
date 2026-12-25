@@ -103,7 +103,7 @@ test('with an App that may only read, nothing can be approved, rolled back or tr
     await page.evaluate((to) => { location.hash = to ? `#/apps/${to}` : '#/'; }, id);
     await expect(page.getByRole('heading', { level: 1 })).toHaveText(name);
     await expect(page.getByRole('checkbox')).toHaveCount(0);
-    await expect(page.getByRole('button', { name: /list|approve|roll back|back to|again|sync/i })).toHaveCount(0);
+    await expect(page.getByRole('button', { name: /list|approve|roll back|back to|(?<!^Check )again|sync/i })).toHaveCount(0); // "Check again" only reads
   }
   await expect(page.getByRole('complementary', { name: /^To deploy/ })).toContainText('Nothing chosen yet');
   expect(live.shop.github.seen.filter((x) => !/^(POST \/graphql \w+|GET \/repos\/.*|POST \/login\/oauth\/access_token|GET \/user(\/installations)?)$/.test(x))).toEqual([]); // it only read
@@ -162,7 +162,7 @@ test('when the first read fails the page says why, and shows nothing as known', 
   await page.reload();
   await expect(main(page)).toContainText('GitHub does not show this to your account, or it does not exist.'); // GitHub still knows the person, so it is a permission
   await expect(page.getByRole('table')).toHaveCount(0);
-  await expect(page.getByRole('button', { name: 'Read again' })).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Check again' })).toBeVisible();
   await expect(page.getByRole('banner')).toContainText('Signed in as mona');
 });
 

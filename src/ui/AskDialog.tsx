@@ -4,7 +4,7 @@ import type { Problem, ReleaseRequest } from '../contract.ts';
 import { deployMode, earlierVersions, releaseAction, releasesBetween } from '../model.ts';
 import { useBoard, type Question } from './context.ts';
 import { Arrow } from './marks.tsx';
-import { LookInGitHub, plural, Progress, Select, uncheckedMigrations, Ver, What } from './parts.tsx';
+import { LookInGitHub, plural, Progress, Select, SetupGuide, uncheckedMigrations, Ver, What } from './parts.tsx';
 
 interface Props {
   question: Question;
@@ -27,7 +27,7 @@ export function AskDialog({ question: { app, from, to, pick }, changed, send, cl
   const [sending, setSending] = useState(false);
   const [problem, setProblem] = useState<Problem | null>(null);
   const dialog = useRef<HTMLDialogElement>(null);
-  const answer = useRef<HTMLParagraphElement>(null);
+  const answer = useRef<HTMLDivElement>(null);
 
   const releases = snapshot.releases[app.id] ?? [];
   const mode = deployMode(releases, from, version);
@@ -102,7 +102,7 @@ export function AskDialog({ question: { app, from, to, pick }, changed, send, cl
           <div className="block advice warn"><p><LookInGitHub app={app} />.</p>
             <label><input type="checkbox" required checked={sure} onChange={(e) => setSure(e.target.checked)} />Start this anyway. An earlier start of {app.name} got no answer: both may run, and the one that writes last decides what runs on {goal.name}.</label></div>
         ) : null}
-        {problem ? <p className="advice warn" ref={answer} tabIndex={-1}>{problem.text}</p> : null}
+        {problem ? <div className="advice warn" ref={answer} tabIndex={-1}>{problem.text}{problem.guide ? <p><SetupGuide to={problem.guide} /></p> : null}</div> : null}
         {now?.item.part === 0 ? <div className="sub"><Progress {...now} /></div> : null}
         <p className="sr" role="status">{now?.item.part === 0 ? 'Checking and requesting…' : null}</p>{/* nobody hears what stands behind a dialog */}
         <div className="buttons"><button type="button" className="btn quiet" onClick={() => dialog.current!.close()}>{sending ? 'Close' : 'Cancel'}</button>
