@@ -56,11 +56,11 @@ Status is one of: ready, waiting, in progress, in review, done.
 | 19 | [A demo that people can play with](tasks/19-demo.md): commits, stories, a configuration change. Also the link in the README | 22a | waiting | agent |
 | 20 | [The live board releases to more than one environment](tasks/20-live-environments.md) | 22b | waiting | agent |
 | 21 | [A skill that sets a project up](tasks/21-setup-skill.md) and fits it to what the project needs, the check of a board file, and the prompt in the README | 08 | waiting | agent |
-| 22a | [Released versions, part 1](tasks/22-released-versions.md): the rules, the screen, the demo. The image from the environment before gets a number, and only versions with one go further | 18 | waiting | agent |
-| 22b | [Released versions, part 2](tasks/22-released-versions.md#part-2-the-live-board): the live board reads the tags and sends the number. Enough for a board with two environments | 22a | waiting | agent |
+| 22a | [Released versions, part 1](tasks/22-released-versions.md): the rules, the screen, the demo. The release workflow of the app gives a version its number, and only versions with one go further | 18 | in review | agent |
+| 22b | [Released versions, part 2](tasks/22-released-versions.md#part-2-the-live-board): the live board starts the release workflow and reads the tags. Enough for a board with two environments | 22a | waiting | agent |
 | 23a | [Follow configuration, part 1](tasks/23-follow-configuration.md): is a sync missing, and which version is it? For the platform, such as Grafana or the database, on one or more clusters. View only | 18 | ready | agent |
 | 23b | [Follow configuration, part 2](tasks/23-follow-configuration.md): Argo CD confirms the version that runs, and says what is out of sync | 23a | waiting | agent |
-| 24 | [The reading limit is told where somebody meets it](tasks/24-quiet-limits.md): at the end of the history, not above the board | 18 | in review | agent |
+| 24 | [The reading limit is told where somebody meets it](tasks/24-quiet-limits.md): at the end of the history, not above the board | 18 | done | agent |
 | 25 | [An app tour, and a way on when something is not set up](tasks/25-app-tour.md): the tour, the button to the project, the [setup guide](setup.md) | 18 | done | agent |
 | 26 | [Going back blocks a version only when somebody asks for it](tasks/26-block-by-choice.md): "Block" is not ticked beforehand | 18 | ready | agent |
 | 27 | [The projects we have move to the one script](tasks/27-one-script.md): compare their scripts, move one after the other, delete the old ones | 08, H, one good release in each | waiting | agent, owner |

@@ -28,11 +28,10 @@ payments, image B ->  shop (the same Argo CD application as A)   ->   north, sou
 ## Part 1: rules, with 22a
 
 1. **Same `repo` and same `tagPrefix` are allowed when the apps are the same code:** the same `paths` and the same name of the image in every environment that both have. Otherwise it stays a mistake in the file, and the
-   message names the field that differs. With different `paths` the two would propose different numbers for one commit.
-2. **The second place asks for no number.** The version has one, so the button says "Promote v1.5.0 to Production", and `numbers` is empty for it.
-3. **Both places in one list, version without a number:** the number is asked once, at the first of them. The other rows show it and say so. `numbers` names the same tag for each:
-   `north@shop-v1.5.0, south@shop-v1.5.0`. The first turn makes the tag, the second finds it on the same commit.
-4. **Two versions of the same code in one list,** both without a number: two proposals, and the second counts on from the first. The same number twice is refused at once.
+   message names the field that differs. With different `paths` one release would give a number to changes that are not in it.
+2. **The second place starts no release.** The version has its number already.
+3. **Both places in one list, version without a number:** the release is started once, and both deployments wait for the same tag.
+4. **Two versions of the same code in one list,** both without a number: two releases. The workflow of the project counts, so it has to stand two runs at the same time.
 5. **Several numbers for one place stay apart:** the image of `payments` has its own prefix. The page never shows a number for the Argo CD application as a whole.
 6. **A rollback of one place** changes nothing for the other, and a block counts for the place where it was made. The dialog offers to block the version for the other places too, and nothing is ticked beforehand.
 
@@ -54,16 +53,14 @@ payments, image B ->  shop (the same Argo CD application as A)   ->   north, sou
 3. **Older pins with a number.** When a tag of the image is not a commit, and prefix and tag together are a Git tag (`shop-v` + `0.1.0`), the version is the commit of that Git tag. No such tag: as today, the text of the pin.
    So "the version before" works across the change from one form to the other. **Same digest, other text of the tag:** the board shows the same version and offers no release.
 4. **A release that takes longer than its workflow.** A database migration may run for hours, and the workflow stops waiting earlier. That is "not known yet" and never "failed". The page goes on reading Argo CD's result and says since when it waits.
-5. **An app without a test environment** and with numbers: `"gate": "none"`, one environment. The button says "Release as v1.5.0 to Production", and the row says that nothing was checked before.
+5. **An app without a test environment** and with numbers: `"gate": "none"`, one environment. The tile "Release" stands before Production, and the row says that nothing was checked before.
 
 ## What the project has to bring
 
 For [requirements](../requirements.md), and later for the check of [21](21-setup-skill.md):
 
-- **An app joins alone.** The others keep `"target": null` and stay visible without a button. With `numbersFrom`, every app that has the target gets numbers, so an app joins the target only when its workflow can take `numbers`.
+- **An app joins alone.** The others keep `"target": null` and stay visible without a button. With `release`, every app that has a `pin` target needs a release workflow, or says `"release": null`.
 - **One place gives out numbers.** An older workflow that makes the same tags has to stop for an app when it joins. Tags that it made count. What it did besides, such as release notes or a scan of the image, needs a new home or a decision to drop it.
-- **The proposal of the workflow follows `test/fixtures/numbers.json`.** Differences that were found in a real one: what a breaking change raises, below and above 1.0.0, and what the first number is. Whoever starts in GitHub would get
-  another number than the board proposes.
 - **Images that a rollback needs must not be cleaned up.** When only the commit stands in the registry as the tag, a cleanup by age or by "has no number" can delete what production runs.
 - **Automatic sync applies everything that waits.** Before an app joins, nothing else may be waiting for production.
 

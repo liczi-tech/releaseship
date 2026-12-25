@@ -10,7 +10,7 @@ breaks something on Stage, and gets it back. It is the same board and the same s
 
 ## The shop
 
-Dev, Test, Stage, Production. Dev deploys by itself, and from Stage on a version needs a number (`"numbersFrom": "stage"`). A commit in the table is a version without one.
+Dev, Test, Stage, Production. Dev deploys by itself, and from Stage on a version needs a number (`"release": { "workflow": "release.yml", "before": "stage" }`). A commit in the table is a version without one.
 
 | App | Group | Dev | Test | Stage | Production | Shows |
 | --- | --- | --- | --- | --- | --- | --- |
@@ -57,8 +57,8 @@ approval is always done on the board itself.
 | A migration that stays | Postgres to Production; roll back, and the dialog says what is not undone |
 | Stopped before it spreads | Search is not healthy on Dev and cannot go to Test; commit the fix; release it |
 
-Only the first two know about numbers, and nobody has to type one: the proposal is always right, and the step says what it is ("The image from Test gets the number v5.2.0. Nothing is built again."). The other
-three keep their steps. A story is done with any number a person types.
+Only the first two know about numbers, and the step says what the release did ("The version from Test is v5.2.0 now. Nothing is built again."). The other
+three keep their steps.
 
 "Hide" folds the card until the page is loaded again. "Start again" loads the page.
 
@@ -93,7 +93,7 @@ The page draws what a source offers, as it does with `failNext` today. The stori
 
 ## Steps, test first
 
-1. The data, checked by a test: every version in the table exists, the versions and numbers fit the history, the proposals are those of the table, `validateConfig` finds nothing.
+1. The data, checked by a test: every version in the table exists, the versions and numbers fit the history, `validateConfig` finds nothing.
 2. The source with a played clock: a commit; each failure and its reason; an order; when each step of each story is done.
 3. The card, the tag, the side bar. Then `demo.spec.ts` for the new shop: each behaviour that it tests today is still tested.
 

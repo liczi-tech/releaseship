@@ -180,7 +180,7 @@ follows from them and stands unless the owner changes it.
 
 **Proposed, not confirmed by the owner.** The tasks are written for these. Each stands unless the owner changes it.
 
-39. **One choice "Release to" for the whole board** (18), kept in the address, with the last environment as the default. Each environment has a list of its own, so one
+39. **One choice "Deploy to" for the whole board** (18), kept in the address, with the last environment as the default. Each environment has a list of its own, so one
     list never mixes them, and the button names where it goes. One workflow run then has one environment, and an order has one meaning.
     **The price:** a person can overlook the choice. So the place of a click is named at the column, the list, the button and the dialog.
     *Rejected:* a button in each cell. It says best what it changes, but at 1280 px a cell has 84 px, which the version fills; and the first tick would silently decide
@@ -206,21 +206,19 @@ follows from them and stands unless the owner changes it.
 
 ## Released versions
 
-47. **A version gets its number when it is released, and the same image goes on** (22), decided by the owner on 25 December 2026. Built once, deployed by digest. The number is given when a version leaves the environments that take every
-    merge, is never moved or used again, and stays with a version that fails. "Released" and "runs there" are two facts. Going back makes no number. The workflow enforces it, the page only asks. A project chooses it; all others stay as
-    they are. *Rejected:* a number after production, because then what stands on Stage has no name; a build for each environment, because then production runs what nobody tried.
+47. **The release workflow of the project gives a version its number, and the same image goes on** (22), decided by the owner on 25 December 2026. The board starts the workflow and shows the number beside the commit. How a project counts and what else its release does is up to the project. Two things are
+    fixed: the workflow takes the commit, and ends with a Git tag on exactly this commit. A project chooses it; all others stay as they are. *Rejected:* the board proposes the number and a person types it, which was built first and puts the rules of each project into the board; a build for each environment, because then
+    production runs what nobody tried.
+48. **A deployment to an environment that needs a number starts the release and the deployment together, and the gate of the deployment waits for the tag** (22), decided by the owner on 25 December 2026. So one click is enough, the page can be closed, and no workflow needs the right to start another one.
+    **The price:** the job that deploys waits while the release runs, and has to read the tags of the app.
+49. **Argo CD gets the commit and the digest, never the number** (22), decided by the owner on 25 December 2026. A digest is always the same image, and the commit says which code it is. The release adds the number as a tag in Git and as a second tag at the same image, so both say the same. *Rejected:* `v1.5.0` as the
+    tag that Argo CD follows, which can be overwritten and would need a change of the image after the test.
+50. **The release is a small tile between two environments, and the file says where** (22), decided by the owner on 25 December 2026.
 
 **Proposed, not confirmed by the owner:**
 
-48. **`numbersFrom` in the target, `tagPrefix` in the app, and Git tags as the only source** (22). Reading them is one request more. *Rejected:* a file with numbers, which can disagree with the tags; GitHub Releases, which are a
-    second thing about the same tag; the number as the tag of the image, because the page and the workflow know a version by its commit.
-49. **The page sends the number that the person saw, and the workflow takes it or refuses** (22). So a proposal can never turn into another number. **The price:** two people with the same number for two versions, and the second has to look again.
-    *Rejected:* the workflow counts up by itself, which is easier and gives out a number that nobody approved.
-50. **A new feature or a breaking change raises the middle number, everything else the last one** (22). The first number is a decision about the product, so a person types it. *Rejected:* strict SemVer, where one `!` in a commit
-    would make a v2.0.0 out of an ordinary release.
-51. **The tag is made last, right before the version is written** (22), after all checks and tests. An order that stops uses up no numbers. **The price:** a tag can exist without a deployment when the job ends right between the two. The
-    board says so, and the next click goes on with that number.
-52. **A version without a number gets one at whichever environment asks for it first** (22). *Rejected:* only at the first of them, which would leave what is already on Stage without a way to Production.
+51. **One `release` for the board, and `null` for an app that has none** (22). *Rejected:* another workflow name for each app, until somebody needs it.
+52. **A file may start the release workflow in the repositories of its apps, when they belong to the same owner** (22). Until now it can only start workflows of its own repository. **The price:** a link to a board of a stranger can lead to one more workflow of that stranger, and never to one of somebody else.
 
 ## Following configuration
 
@@ -233,7 +231,7 @@ follows from them and stands unless the owner changes it.
 
 ## How the board looks
 
-56. **The head of a column is the choice, and nothing moves with it** (18), decided by the owner on 25 December 2026. Every head says "Release here", and only the look says which one is
+56. **The head of a column is the choice, and nothing moves with it** (18), decided by the owner on 25 December 2026. Every head says "Deploy here" ("Release here" until a release became the step that gives a number, 50), and only the look says which one is
     chosen. The environments share the room of the table, and what waits gets the width of two of them at most. **The price:** beside the list, at 1280 px, the title of what waits is cut
     early, and whole only when the row is open. *Rejected:* a bar above the table; "Releasing" in the chosen head, which reads as if a release were running; rows as high as their text.
 57. **The apps are sorted by name** (18), decided by the owner on 25 December 2026, and grouped by status when somebody chooses that. The device remembers it, as it does the theme.

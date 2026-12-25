@@ -163,7 +163,7 @@ follow?: { of: Record<string, Followed>; /** Of the commits read, those that tou
 
 A table "Follows Git": app, state, newest change (its first line, who, when), what waits. Sorted by name (decided by the owner for all lists). A row opens and lists the changes that wait, each with its link to GitHub; when none waits, the newest one.
 
-- **Where a button would be there is a sentence:** "Argo CD deploys these by itself. There is nothing to start here." A board with only this table has no list, no "Release to" and no Deployments.
+- **Where a button would be there is a sentence:** "Argo CD deploys these by itself. There is nothing to start here." A board with only this table has no list, no "Deploy to" and no Deployments.
 - **Nothing on the page says that all is well.** No "everything deployed", no green total. Above the table: "3 need a look", or nothing.
 - **What the board does not see** stands under the table, always: "This page knows only the folders in its file. 2 of the last 100 commits touch none of them", which opens the list. A commit that touches several rows stands in each of them. So a merge that changes both a manifest and a script for the runners
   is "Arrived" in one row and "Nobody reports this here" in the other.
