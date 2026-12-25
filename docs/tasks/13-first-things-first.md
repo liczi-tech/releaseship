@@ -50,6 +50,8 @@ refuses and never releases.
   later part proves it wrong, the row says so, and the next read moves it.
 - No count while anything is loading.
 - What arrives late is written below the table, not above it.
+- Where nothing is on the screen yet, the logo moves ([when and how](../design.md#while-there-is-nothing-to-show)). The owner asked for
+  it on 25 December 2026.
 
 ## Steps, test first
 

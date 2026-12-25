@@ -182,6 +182,19 @@ The first read of a tab shows the board step by step, and everything in it is re
   then the title says "Look at each app".
 - **Later reads show no parts.** They replace the board when they have everything that was there before.
 
+### While there is nothing to show
+
+The logo moves, one part after the other, and one sentence says what the page waits for: before the code of the page runs,
+while a sign-in is finished, until the first part of a board is there, in the list of boards when none is kept, and in
+the place of an app's releases. Nowhere else: what is on the screen stays there while the page reads again.
+
+- It comes after 200 ms, so a fast answer does not flash, and no answer waits for it. After 10 seconds the sentence says that
+  GitHub is slow.
+- It always ends: with the answer, or with the problem and a way to try again. No answer from GitHub in 20 seconds is
+  a problem too. The first paint is plain HTML and CSS (`index.html`), so there it stops by itself after 10 seconds and says
+  to load the page again.
+- With "less motion" the logo stands still. A screen reader hears each sentence once.
+
 ## Approved together, deployed apart
 
 Every app has its own versions and its own deployments. We first planned one release for several apps, in
