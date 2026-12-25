@@ -201,3 +201,21 @@ follows from them and stands unless the owner changes it.
     proven one is, and `npm run check` needs Python 3 from then on. *Rejected:* a script with the names inside, as in our own.
 46. **The skill fetches this repository instead of carrying copies** (21): documents, template and the check come from one commit, which its plan names. **The price:** it needs the network, and access to this
     repository. *Rejected:* copies in `references/`, which get old; an npm package, which is one more thing to publish and to trust.
+
+## Released versions
+
+47. **A version gets its number when it is released, and the same image goes on** (22), decided by the owner on 25 December 2026. Built once, deployed by digest. The number is given when a version leaves the environments that take every
+    merge, is never moved or used again, and stays with a version that fails. "Released" and "runs there" are two facts. Going back makes no number. The workflow enforces it, the page only asks. A project chooses it; all others stay as
+    they are. *Rejected:* a number after production, because then what stands on Stage has no name; a build for each environment, because then production runs what nobody tried.
+
+**Proposed, not confirmed by the owner:**
+
+48. **`numbersFrom` in the target, `tagPrefix` in the app, and Git tags as the only source** (22). Reading them is one request more. *Rejected:* a file with numbers, which can disagree with the tags; GitHub Releases, which are a
+    second thing about the same tag; the number as the tag of the image, because the page and the workflow know a version by its commit.
+49. **The page sends the number that the person saw, and the workflow takes it or refuses** (22). So a proposal can never turn into another number. **The price:** two people with the same number for two versions, and the second has to look again.
+    *Rejected:* the workflow counts up by itself, which is easier and gives out a number that nobody approved.
+50. **A new feature or a breaking change raises the middle number, everything else the last one** (22). The first number is a decision about the product, so a person types it. *Rejected:* strict SemVer, where one `!` in a commit
+    would make a v2.0.0 out of an ordinary release.
+51. **The tag is made last, right before the version is written** (22), after all checks and tests. An order that stops uses up no numbers. **The price:** a tag can exist without a deployment when the job ends right between the two. The
+    board says so, and the next click goes on with that number.
+52. **A version without a number gets one at whichever environment asks for it first** (22). *Rejected:* only at the first of them, which would leave what is already on Stage without a way to Production.

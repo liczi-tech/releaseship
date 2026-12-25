@@ -1,30 +1,30 @@
 # 19 A demo that people can play with
 
-Depends on: 18. Asked for by the owner on 25 December 2026. Can run beside [20](20-live-environments.md).
+Depends on: part 1 of [22](22-released-versions.md). Asked for by the owner on 25 December 2026. Can run beside part 2 of 22 and beside [20](20-live-environments.md).
 
 ## Goal
 
-Somebody opens the link in the README, and without a manual takes a commit from Dev to Production in under two minutes,
+Somebody opens the link in the README, and without a manual takes a commit from Dev to Production in under two minutes, sees it get its number on the way,
 breaks something on Stage, and gets it back. It is the same board and the same source seam as before
 ([decisions 3 and 4](../decisions.md)): no `if (demo)` in a component.
 
 ## The shop
 
-Dev, Test, Stage, Production. Dev deploys by itself.
+Dev, Test, Stage, Production. Dev deploys by itself, and from Stage on a version needs a number (`"numbersFrom": "stage"`). A commit in the table is a version without one.
 
 | App | Group | Dev | Test | Stage | Production | Shows |
 | --- | --- | --- | --- | --- | --- | --- |
-| Storefront | Web | 6.4.0 | 6.4.0 | 6.3.1 | 6.2.0 | something waits everywhere |
-| Website | Web | | 2.8.0 | | 2.7.0 | released by tag, shown only |
-| Catalog | Services | 1.14.1 | 1.14.1 | 1.14.1 | 1.14.1, out of sync | "Sync again" |
-| Checkout | Services | 2.9.0 | 2.8.1 | 2.8.1 | 2.6.0 | 2.9.0 needs the topic of Kafka 4.2.0 |
-| Payments | Services | 5.1.1 | 5.1.1 | 5.1.1 | 5.0.1 | an ordinary release |
-| Search | Services | 1.7.0, not healthy | 1.6.0 | 1.6.0 | 1.6.0 | cannot go on |
-| Reports | Workers | | | | 0.7.0 | no environment before production, 2 releases wait |
-| Kafka | Platform | 4.2.0 | 4.1.0 | 4.1.0 | 4.1.0 | goes before Checkout |
-| Postgres | Platform | 1.5.0 | 1.5.0 | 1.5.0 | 1.4.0 | 1.5.0 has a migration |
-| Proxy | Platform | 3.2.0 | 3.2.0 | 3.1.0 | 3.1.0 | 3.2.0 is only configuration, and breaks on Stage |
-| Playground | Platform | 0.3.0 | | | | never shipped |
+| Storefront | Web | e61a0c4 | e61a0c4 | v6.3.1 | v6.2.0 | something waits everywhere. Proposed: v6.4.0 |
+| Website | Web | | v2.8.0 | | v2.7.0 | released by tag, shown only |
+| Catalog | Services | v1.14.1 | v1.14.1 | v1.14.1 | v1.14.1, out of sync | "Sync again" |
+| Checkout | Services | e61a0c4 | v2.8.1 | v2.8.1 | v2.6.0 | e61a0c4 needs the new topic of Kafka |
+| Payments | Services | v5.1.1 | v5.1.1 | v5.1.1 | v5.0.1 | an ordinary promotion |
+| Search | Services | 4c1e8b7, not healthy | v1.6.0 | v1.6.0 | v1.6.0 | cannot go on |
+| Reports | Workers | | | | v0.7.0 | no environment before production, 2 releases wait and get their number there |
+| Kafka | Platform | e09d13b | v4.1.0 | v4.1.0 | v4.1.0 | goes before Checkout |
+| Postgres | Platform | v1.5.0 | v1.5.0 | v1.5.0 | v1.4.0 | v1.5.0 has a migration |
+| Proxy | Platform | b41c7e2 | b41c7e2 | v3.1.0 | v3.1.0 | only configuration, and breaks on Stage. Proposed: v3.2.0 |
+| Playground | Platform | b6c0a13 | | | | never shipped |
 
 The apps are called Kafka and Postgres, as the owner asked. What a team releases there are topics and the schema, and the titles of the releases say so ("Add topic order-refunds", "Table for refunds").
 
@@ -38,7 +38,7 @@ folder comes with [08](08-template.md).
   moment its version is on Dev, first "Deploying", then healthy. Each app has two invented commits, and after them small fixes. The new version of
   Search is healthy again.
 - **The next deployment fails:** the switch of today, for any environment that a person releases to.
-- **What the shop does by its nature:** Proxy 3.2.0 fails on Stage. Checkout 2.9.0 fails where Kafka is older than 4.2.0
+- **What the shop does by its nature:** Proxy b41c7e2 fails on Stage, whatever number it gets. Checkout e61a0c4 fails where Kafka does not have e09d13b yet
   when its turn comes. The run says why, in `notes`: "checkout FAILED: the topic order-refunds does not exist".
 
 Nothing happens by itself apart from the pipeline after a commit: a board that moves while somebody reads it is hard to follow.
@@ -51,11 +51,14 @@ approval is always done on the board itself.
 
 | Story | Steps |
 | --- | --- |
-| From a commit to production | commit in Payments; Test; Stage; Production |
-| A configuration change that breaks | Proxy 3.2.0 to Stage, which fails; roll back with a block, so that Production does not take it either; commit the fix; Test; Stage |
+| From a commit to production | commit in Payments; Test; release it to Stage, where it gets its number; promote the same version to Production |
+| A configuration change that breaks | release Proxy as v3.2.0 to Stage, which fails; roll back with a block, so that Production does not take it either; commit the fix; Test; release it to Stage. v3.2.0 stays used, and the fix is v3.2.1 |
 | First the topic, then the service | Kafka and Checkout to Test, in this order. Who sends them side by side sees Checkout fail, and why |
 | A migration that stays | Postgres to Production; roll back, and the dialog says what is not undone |
 | Stopped before it spreads | Search is not healthy on Dev and cannot go to Test; commit the fix; release it |
+
+Only the first two know about numbers, and nobody has to type one: the proposal is always right, and the step says what it is ("The image from Test gets the number v5.2.0. Nothing is built again."). The other
+three keep their steps. A story is done with any number a person types.
 
 "Hide" folds the card until the page is loaded again. "Start again" loads the page.
 
@@ -90,7 +93,7 @@ The page draws what a source offers, as it does with `failNext` today. The stori
 
 ## Steps, test first
 
-1. The data, checked by a test: every version in the table exists, the versions fit the history, `validateConfig` finds nothing.
+1. The data, checked by a test: every version in the table exists, the versions and numbers fit the history, the proposals are those of the table, `validateConfig` finds nothing.
 2. The source with a played clock: a commit; each failure and its reason; an order; when each step of each story is done.
 3. The card, the tag, the side bar. Then `demo.spec.ts` for the new shop: each behaviour that it tests today is still tested.
 

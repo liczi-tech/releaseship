@@ -1,6 +1,6 @@
 # 20 The live board releases to more than one environment
 
-Depends on: 18. Can run beside [19](19-demo.md).
+Depends on: part 2 of [22](22-released-versions.md), which changes the same files and is needed first. Can run beside [19](19-demo.md).
 
 ## Goal
 
@@ -29,6 +29,8 @@ list, and one that is missing: it never falls back to production.
 `docs/requirements.md` gets the input, the name, and "the environment before" where it says "test" today. The settings of
 Argo CD for production count for every environment that is released to. `docs/configuration.md` loses the note that the page refuses the field.
 
+With `numbersFrom` ([22](22-released-versions.md)) the input `numbers` goes along as it does for two environments: filled for a version that needs its number now, empty for Test and for a promotion.
+
 ## Reading
 
 **The history of every environment is read already,** and only production's is shown. So the board keeps all of it, and choosing another
@@ -38,6 +40,8 @@ environment asks GitHub for nothing. Measured on the fake GitHub with 30 version
 | --- | --- | --- |
 | 11 apps, first read / each later one | 12 / 5 | 14 / 7 |
 | 30 apps, first read / each later one | 23 / 8 | 29 / 14 |
+
+The tags of 22 are one request more, only for a board with numbers.
 
 - **The releases of an app are the versions of all its environments.** Today they come from the last two only, so a version that is
   only on Dev is missing, and its place on the matrix has no title or changes. The order still comes from the commits.
@@ -73,6 +77,7 @@ Their commits belong to the changes of the app. `Release.configuration` is true 
 - `npm run check` passes with the network switched off.
 - For a board without the field, the recorded start is equal, and `same-board.test.ts` passes unchanged.
 - In a browser on the fake GitHub: release to Stage, roll back there with a block, then see that Production refuses that version.
+- The same with `"numbersFrom": "stage"`: to Test without a number, to Stage with one, to Production with the same one and an empty `numbers`.
 - Tests by name: the environment is missing in the name of a run; it names an unknown one; two runs of one app to two environments; Stage changed since the
   person looked; one commit that changes Test and Stage; a lost start to Stage beside a run to Test.
 - `npm test` prints the table above for the new code. At most 40 requests for the first read of 30 apps with 4 environments and 16 for a later one.

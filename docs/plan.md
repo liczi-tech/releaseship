@@ -17,7 +17,7 @@ sees their own projects, or runs the same page with an App of their own.
   boards a person can open, reads GitHub by itself, starts releases and shows how far they are. Two real boards with two environments use it.
 - **Proven on real clusters** (C, December 2026): a release, a repeated click, a refusal, a rollback with a block, and a broken version.
 - **Only the last environment can be released to.** A board can show up to 5.
-- **Next:** 18 and 19, a demo with Dev, Test, Stage and Production that people can play with. Then the same on the live board (20), the template (08) and
+- **Next:** 18, then part 1 of 22 (versions get a number when they are released), then 19, the demo to show. Beside 19 the live board gets the numbers (part 2 of 22), then several environments (20), the template (08) and
   the skill (21). Until 20 is done the live board releases only to the last environment, and says so when a file has more than two.
 
 ## Milestones
@@ -29,8 +29,8 @@ sees their own projects, or runs the same page with an App of their own.
 | M3 | Release | approve a list, roll back and block, first as a trial run | 06, 09, 04, 05, E, B |
 | M4 | Trust | use it for production | C, D |
 | M5 | Public | anybody signs in on one address and sees their own projects | 07, 08, D, F, G |
-| M6 | Show | send somebody a link, and they take a commit from Dev to Production without help | 18, 19 |
-| M7 | Set up | an agent prepares any fitting project for the board, with several environments | 20, 08, 21, H |
+| M6 | Show | send somebody a link, and they take a commit from Dev to Production without help | 18, 22a, 19 |
+| M7 | Set up | an agent prepares any fitting project for the board, with several environments and numbers | 22b, 20, 08, 21, H |
 
 ## Tasks
 
@@ -45,7 +45,7 @@ Status is one of: ready, waiting, in progress, in review, done.
 | 05 | [Live end to end, and the documents](tasks/05-live-end-to-end.md) | 02, 04, 09 | done | agent |
 | 06 | [The static page, and signing in](tasks/06-static-page.md), built before 04 | 02, 03 | done | agent |
 | 07 | [One public board for everybody](tasks/07-hosted.md), two pull requests | C | waiting | agent |
-| 08 | [The release workflow and the Argo CD settings](tasks/08-template.md) as a complete example in `examples/harbor-shop/` | C, 19, 20 | waiting | agent |
+| 08 | [The release workflow and the Argo CD settings](tasks/08-template.md) as a complete example in `examples/harbor-shop/` | C, 19, 20, 22b | waiting | agent |
 | 09 | [Fewer requests for the first read](tasks/09-fewer-requests.md) | 06 | done | agent |
 | 10 | Release apps whose production version is a release number and not a commit, with several images in one app, and one app that runs for two customers and goes out to each apart. Has no brief yet | C | waiting | agent |
 | 11 | [The page finds your boards](tasks/11-find-boards.md), taken out of 07 on 24 December 2026 | 05, 06 | in review | agent |
@@ -53,9 +53,11 @@ Status is one of: ready, waiting, in progress, in review, done.
 | 14 | [How far a release is](tasks/14-progress.md): a bar from the click to the result, and one link to GitHub | 05, 13 | in review | agent |
 | 17 | [A quiet matrix](tasks/17-quiet-matrix.md): while an app deploys, its cell shows only the bar | 14 | done | agent |
 | 18 | [Release to more than one environment](tasks/18-several-environments.md): the rules, the screen, the demo | 17 | ready | agent |
-| 19 | [A demo that people can play with](tasks/19-demo.md): commits, stories, a configuration change. Also the link in the README | 18 | waiting | agent |
-| 20 | [The live board releases to more than one environment](tasks/20-live-environments.md) | 18 | waiting | agent |
+| 19 | [A demo that people can play with](tasks/19-demo.md): commits, stories, a configuration change. Also the link in the README | 22a | waiting | agent |
+| 20 | [The live board releases to more than one environment](tasks/20-live-environments.md) | 22b | waiting | agent |
 | 21 | [A skill that sets a project up](tasks/21-setup-skill.md), the check of a board file, and the prompt in the README | 08 | waiting | agent |
+| 22a | [Released versions, part 1](tasks/22-released-versions.md): the rules, the screen, the demo. The image from the environment before gets a number, and only versions with one go further | 18 | waiting | agent |
+| 22b | [Released versions, part 2](tasks/22-released-versions.md#part-2-the-live-board): the live board reads the tags and sends the number. Enough for a board with two environments | 22a | waiting | agent |
 | A | Write the real configuration, outside this repository. Opening the board and comparing five apps with GitHub is done together with E, because the local server is gone | 02, 03 | done | owner |
 | E | [Put the page on Cloudflare Pages](hosting.md). Rename the App to `releaseship`, replace the callback for 127.0.0.1 by `https://releaseship.dev/`, and make a new client secret that goes straight into Cloudflare; delete the old one ([how](github-app.md#the-app-people-sign-in-with)). An owner of the organization installs it and puts the configuration, with `"dryRun": true` once 04 is there, into the repository with the workflow, on the default branch or on a trial branch that the address names. Sign in and compare the same five apps | 06, A | done | owner |
 | B | [Trial run](trial.md#1-the-dry-run-nothing-is-deployed) with `"dryRun": true`: approve two apps in an order, read the run in GitHub | 05, E | done | owner |
@@ -69,9 +71,9 @@ Status is one of: ready, waiting, in progress, in review, done.
 06 needs both, because it moves the reading into the page. It comes before 04, so that releases are tested with the
 token that stays. 09 and 04 can run at the same time. Numbers follow the order of planning, not of building.
 
-18 comes first and alone, because everything else uses its contract. Then 19 and 20 can run at the same time: 19 changes `src/demo/` and adds a card, 20
-changes `src/github/` and `src/live/`. Both add to `src/contract.ts`, so the second one to be merged takes over the first. 08 can be written beside 20 and is
-merged after it. 21 can be drafted beside 08, and its test needs the finished 08.
+18 comes first and alone, then 22a, because everything else uses their contract. 22a stands before 19, so that the shop, its stories and their tests are made once. Then 19 (`src/demo/` and a card) can run beside
+22b and then 20 (both `src/github/` and `src/live/`, so one after the other). 22b comes before 20, because a real board with two environments is waiting for it. All of them add to `src/contract.ts`, so
+the later one to be merged takes over the earlier. 08 can be written beside 20 and is merged after it. 21 can be drafted beside 08, and its test needs the finished 08.
 
 ```mermaid
 flowchart LR
@@ -90,8 +92,8 @@ flowchart LR
   A --> E
   T05 --> B[B Trial run]
   E --> B --> C[C Real clusters] --> D[D Production]
-  T17[17 Quiet matrix] --> T18[18 Several environments] --> T19[19 Demo to play with] --> T08
-  T18 --> T20[20 Live board] --> T08
+  T17[17 Quiet matrix] --> T18[18 Several environments] --> T22a[22a Numbers: rules, demo] --> T19[19 Demo to play with] --> T08
+  T22a --> T22b[22b Numbers: live] --> T20[20 Live board] --> T08
   C --> T08[08 Template] --> G
   T08 --> T21[21 Setup skill]
   T08 --> H[H Template for real]
