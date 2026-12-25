@@ -3,8 +3,8 @@ import { useRef } from 'react';
 import type { App, AppId, Release, Snapshot } from '../contract.ts';
 import { appStatus, gateEnv, goesTo, headline, releasesBetween, type Status } from '../model.ts';
 import { useBoard, type Environment } from './context.ts';
-import { Chevron, Mark } from './marks.tsx';
-import { AfterFailure, ago, AppLink, Cell, Count, healthOf, ManualSteps, Nothing, plural, Progress, ReleaseTo, RunCell, Ver, What } from './parts.tsx';
+import { Arrow, Chevron, Mark } from './marks.tsx';
+import { AfterFailure, ago, AppLink, Cell, Count, healthOf, ManualSteps, Nothing, plural, Progress, ReleaseHere, RunCell, Ver, What } from './parts.tsx';
 
 export const NOT_VISIBLE = 'New builds are not visible: this app has no test environment';
 /** Whether an app that the board cannot release goes out by tag. */
@@ -114,12 +114,14 @@ function AppRow({ app, st, open, toggle, roomy, wrong }: Row & { open: boolean; 
 
 function EnvHead({ env }: { env: Environment }) {
   const { config, snapshot, goal, goals } = useBoard();
-  const chosen = goals.length > 1 && env.id === goal.id;
+  const choice = goals.length > 1;
+  const leads = choice && config.environments[config.environments.indexOf(goal) - 1] === env; // versions go from here to the chosen one
   const here = config.apps.filter((app) => env.id in app.versions).map((app) => healthOf(snapshot.apps[app.id]?.[env.id]).kind);
   const n = (...kinds: string[]) => here.filter((k) => kinds.includes(k)).length;
   const [sick, unknown, moving, loading] = [n('bad'), n('none'), n('run'), n('load')];
   return (
-    <th scope="col" className={chosen ? 'goal' : undefined}><span className="top">{env.name}</span>{chosen ? <span className="goes">Release to</span> : null}
+    <th scope="col" aria-label={choice ? env.name : undefined} className={!choice || !goals.includes(env) ? undefined : env === goal ? 'goal' : 'free'}><span className="top">{env.name}{leads ? <Arrow /> : null}</span>
+      {!choice ? null : goals.includes(env) ? <ReleaseHere env={env} /> : <span className="goes">{env === config.environments[0] ? 'Automatic' : 'Another way'}</span>}
       <span className={`sub ${sick && !loading ? 'alarm' : ''}`}>
         {loading ? 'Loading…' : [sick ? `${sick} of ${here.length} need${sick === 1 ? 's' : ''} help` : `${n('ok', 'drift')} healthy`, unknown && `${unknown} not known`, moving && `${moving} deploying`].filter(Boolean).join(', ')}
       </span>
@@ -128,7 +130,7 @@ function EnvHead({ env }: { env: Environment }) {
 }
 
 export function Dashboard({ find, setFind, open, toggle }: { find: string; setFind: (text: string) => void; open: Set<string>; toggle: (app: string) => void }) {
-  const { config, snapshot, goal, list, setList, busy } = useBoard();
+  const { config, snapshot, goal, goals, list, setList, busy } = useBoard();
   const all: Row[] = config.apps.map((app) => ({ app, st: appStatus(config, app, snapshot, goal.id) }));
   const shown = all.filter(({ app }) => app.name.toLowerCase().includes(find.trim().toLowerCase()));
   const groups: { id: string; name: string; has: (st: Status) => boolean }[] = [
@@ -160,9 +162,8 @@ export function Dashboard({ find, setFind, open, toggle }: { find: string; setFi
       <div className="title"><h1 id="page-title" tabIndex={-1}>{config.title}</h1>
         <input type="search" placeholder="Find an app" aria-label="Find an app" value={find} onChange={(e) => setFind(e.target.value)} />
       </div>
-      <ReleaseTo />
-      <div className="card">{shown.length === 0 ? <p className="pad sub">No app matches.</p> : (
-        <table className={`matrix${config.environments.length > 2 ? ' many' : ''}`}>
+      <div className="card" {...(goals.length > 1 ? { role: 'group', 'aria-label': 'Release to' } : {})}>{shown.length === 0 ? <p className="pad sub">No app matches.</p> : (
+        <table className={`matrix${config.environments.length > 2 ? ' many' : ''}${goals.length > 1 ? ' choice' : ''}`}>
           <thead className={roomy.size ? 'roomy' : undefined}><tr><td className="pick" /><th scope="col"><span className="top">App</span></th>{config.environments.map((env) => <EnvHead key={env.id} env={env} />)}<th scope="col"><span className="top">Waiting for {goal.name}</span></th></tr></thead>
           {groups.map(({ id, name }) => {
             const mine = shown.filter(({ app, st }) => (of.get(app.id) ?? groupOf(st)) === id);

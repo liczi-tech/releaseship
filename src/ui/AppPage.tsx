@@ -5,7 +5,7 @@ import { appStatus, earlierVersions, gateEnv, goesTo, neededRows, releaseAction,
 import { useBoard, type Environment, type Page } from './context.ts';
 import { NOT_VISIBLE, Reason } from './Dashboard.tsx';
 import { Mark, Waiting } from './marks.tsx';
-import { AfterFailure, ago, BackButton, Cell, CountsFromBefore, healthOf, ManualSteps, Nothing, Older, Outside, PickButton, plural, Progress, ReleaseTo, RunCell, RunMark, sentence, Unready, Ver, What, WithAction } from './parts.tsx';
+import { AfterFailure, ago, BackButton, Cell, CountsFromBefore, healthOf, ManualSteps, Nothing, Older, Outside, PickButton, plural, Progress, ReleaseHere, RunCell, RunMark, sentence, Unready, Ver, What, WithAction } from './parts.tsx';
 
 const noRecord = (d: Deployment | undefined) => (d?.unread ? 'The result of this version was not read' : 'No result was recorded for this version');
 
@@ -26,7 +26,7 @@ const Wire = ({ kind, children }: { kind: string; children: ReactNode }) => (
   <li className={`wire ${kind}`}><span className="line">{kind.startsWith('run') ? <><i /><i /></> : null}</span><span className="label">{children}</span></li>
 );
 
-function Stage({ app, env, arrived }: { app: App; env: Environment; arrived: boolean }) {
+function Stage({ app, env, manual, arrived }: { app: App; env: Environment; /** A person releases there. */ manual: boolean; arrived: boolean }) {
   const { config, snapshot, goal, goals, at, mayGoBack, gap } = useBoard();
   const back = wayBack(config, app, snapshot, env.id);
   const here = snapshot.apps[app.id]?.[env.id];
@@ -54,6 +54,7 @@ function Stage({ app, env, arrived }: { app: App; env: Environment; arrived: boo
       </div>
       {chosen && here && !run && snapshot.unread?.[app.id] === 'loading' ? <Unready app={app} unread="loading" look="quiet" /> : null}
       {chosen && back && (!run || mayGoBack(app)) ? <BackButton app={app} version={back} pick /> : null}
+      {manual && goals.length > 1 ? <ReleaseHere env={env} /> : null}
     </li>
   );
 }
@@ -66,16 +67,17 @@ function Flow({ app, st, arrived }: { app: App; st: Status; arrived: EnvId | nul
   const newest = unseen || unread ? undefined : snapshot.releases[app.id]?.[0];
   const envs = config.environments.filter((e) => e.id in app.versions);
   return (
-    <ul className={`flow stages-${envs.length + 1}${envs.length > 2 ? ' many' : ''}`} aria-label={`The way to ${last.name}`}>
+    <ul className={`flow stages-${envs.length + 1}${envs.length > 2 ? ' many' : ''}${goals.length > 1 ? ' choice' : ''}`} aria-label={`The way to ${last.name}`}>
       <li className="stage card"><Mark kind="build" /><div className="grow"><h2>Build</h2><p className="version">{newest ? <Ver app={app.id} v={newest.version} /> : unread === 'loading' ? <span aria-hidden="true">…</span> : 'Not known'}</p>
         <p className="sub">{newest ? newest.commit ? <code title={newest.commit}>{newest.commit.slice(0, 7)}</code> : 'No commit' : unseen ? NOT_VISIBLE : unread ? unread === 'loading' ? 'Loading…' : 'Could not be read' : 'No version found'}</p></div></li>
-      {envs.map((env, i) => (
-        <Fragment key={env.id}>
-          {env.id === last.id || (i > 0 && app.target && goesTo(config, config.targets[app.target], env.id)) ? <WireTo app={app} env={env} st={appStatus(config, app, snapshot, env.id)} />
+      {envs.map((env, i) => {
+        const manual = env.id === last.id || Boolean(i > 0 && app.target && goesTo(config, config.targets[app.target], env.id));
+        return <Fragment key={env.id}>
+          {manual ? <WireTo app={app} env={env} st={appStatus(config, app, snapshot, env.id)} />
             : <Wire kind={newest && snapshot.apps[app.id]?.[env.id]?.version === newest.version ? 'ok' : 'wait'}>{i === 0 ? 'Automatic' : 'Another way'}</Wire>}
-          <Stage app={app} env={env} arrived={arrived === env.id} />
-        </Fragment>
-      ))}
+          <Stage app={app} env={env} manual={manual} arrived={arrived === env.id} />
+        </Fragment>;
+      })}
     </ul>
   );
 }
@@ -211,7 +213,7 @@ function Notices({ app, st }: { app: App; st: Status }) {
 }
 
 export function AppPage({ app, from, arrived }: { app: App; from: Page; arrived: EnvId | null }) {
-  const { config, snapshot, goal, list, busy, open, link } = useBoard();
+  const { config, snapshot, goal, goals, list, busy, open, link } = useBoard();
   const st = appStatus(config, app, snapshot, goal.id);
   const loading = snapshot.unread?.[app.id] === 'loading';
   const [few, setFew] = useState(FEW);
@@ -221,6 +223,7 @@ export function AppPage({ app, from, arrived }: { app: App; from: Page; arrived:
   const [late] = useState(() => snapshot.apps[app.id]?.[goal.id]?.unread === 'loading');
   const button = useRef(false);
   button.current ||= st.unread === 'loading' && st.guess === 'ready';
+  const flow = <Flow app={app} st={st} arrived={arrived} />;
   const notices = <Notices app={app} st={st} />;
   /** Where the versions for the chosen environment come from. */
   const before = config.environments.slice(0, config.environments.findIndex((e) => e.id === goal.id)).findLast((e) => e.id in app.versions);
@@ -239,9 +242,8 @@ export function AppPage({ app, from, arrived }: { app: App; from: Page; arrived:
         {st.kind === 'ready' && !busy(app) ? <PickButton app={app} version={st.to!} primary /> : st.guess === 'ready' && !busy(app) ? <Unready app={app} unread={st.unread!} look="primary" />
           : button.current && !busy(app) ? <button className="btn primary" disabled>{st.kind === 'same' ? 'Nothing waits' : 'Not ready'}</button> : null}
       </div>
-      <ReleaseTo />
       {late ? null : notices}
-      <Flow app={app} st={st} arrived={arrived} />
+      {goals.length > 1 ? <div role="group" aria-label="Release to">{flow}</div> : flow}
       {loading ? <div className="card"><Waiting small text="Loading the releases…" /></div> : releases.length ? <div className="card">
         <table className="versions">
           <thead><tr><th scope="col"><span className="top">Release</span></th>{before ? <th scope="col"><span className="top">{before.name}</span></th> : null}<th scope="col"><span className="top">{goal.name}</span></th></tr></thead>

@@ -2,9 +2,9 @@
 import { useEffect, useReducer, useRef, type ReactNode } from 'react';
 import type { App, AppId, Part, Place, Release, Run, RunItem, Unread, Version } from '../contract.ts';
 import { gateEnv, githubSteps, type PlanItem } from '../model.ts';
-import { useBoard } from './context.ts';
+import { useBoard, type Environment } from './context.ts';
 import liczi from './liczi.svg';
-import { Arrow, Mark, type MarkKind } from './marks.tsx';
+import { Arrow, Check, Mark, type MarkKind } from './marks.tsx';
 
 export const NO_ANSWER = 'Not known how it went. Look in GitHub before you start it again.';
 
@@ -44,13 +44,23 @@ export const LookInGitHub = ({ app }: { app: App }) => {
 /** `data-key` tells the page which link was used, so Back can return the focus to it. */
 export const AppLink = ({ app, at }: { app: App; at: string }) => <a className="app-link" href={useBoard().link(`/apps/${encodeURIComponent(app.id)}`)} data-key={at}>{app.name}</a>;
 
-/** Where everything on the page releases to. Only when there is more than one environment for that. */
+/** One of the environments to choose from. The browser moves between those of one name with the arrow keys, and says which one is chosen. */
+const Goal = ({ env }: { env: Environment }) => {
+  const { goal, pickGoal } = useBoard();
+  return <input type="radio" name="release-to" className="sr" aria-label={env.name} checked={env === goal} onChange={() => pickGoal(env.id)} />;
+};
+/** In the head of a column and on a card. The whole head or card is its label. "Releasing to" would say that something goes there now. */
+export const ReleaseHere = ({ env }: { env: Environment }) => {
+  const chosen = useBoard().goal === env;
+  return <label className={`goes${chosen ? ' on' : ''}`}><Goal env={env} />{chosen ? <><Check />Release to</> : 'Release here'}</label>;
+};
+/** The same choice where no column and no card stands for an environment. Only when there is more than one. */
 export function ReleaseTo() {
-  const { goals, goal, pickGoal } = useBoard();
+  const { goals } = useBoard();
   if (goals.length < 2) return null;
   return (
     <div className="release-to" role="group" aria-labelledby="release-to"><span id="release-to">Release to</span>
-      <div className="themes">{goals.map((env) => <button key={env.id} type="button" aria-pressed={env === goal} onClick={() => pickGoal(env.id)}>{env.name}</button>)}</div>
+      <div className="themes">{goals.map((env) => <label key={env.id}><Goal env={env} />{env.name}</label>)}</div>
     </div>
   );
 }
