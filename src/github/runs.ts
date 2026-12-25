@@ -265,7 +265,7 @@ export function createRuns({ github, person, now }: { github: GitHub; /** Who is
           await Promise.all(workflow_runs.map((run: unknown) => look(id, target.repo, run)));
         } catch (e) {
           if (e instanceof Refused && e.problem.code === 'signed-out') throw e;
-          gaps.push({ app: null, env: null, what: 'runs', target: id, text: `Runs are not visible for ${target.workflow}: ${e instanceof Refused ? e.problem.text : 'GitHub did not answer as expected.'}` });
+          gaps.push({ app: null, env: null, what: 'runs', target: id, text: `Runs are not visible for ${target.workflow}: ${e instanceof Refused ? e.problem.text : 'GitHub did not answer as expected.'}`, ...(e instanceof Refused && e.problem.code === 'github-refused' ? { guide: 'workflow' as const } : {}) });
         }
       }));
       await Promise.all(active().filter((r) => !listed.has(r.id)).map(again));

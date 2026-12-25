@@ -339,7 +339,7 @@ export function checkSeen({ items, env }: ReleaseRequest, seen: Pick<Snapshot, '
  */
 export function checkFresh({ items, block, env }: ReleaseRequest, seen: Pick<Snapshot, 'config' | 'deployments' | 'unread'> & Facts, fresh: Snapshot): Approved | Problem {
   const { config } = fresh;
-  if (!fresh.can.targets.includes('pin')) return { code: 'not-allowed', text: 'The App may not start workflows there. It needs "Actions: write", which an owner can grant in the settings of the App.', app: items[0]!.app };
+  if (!fresh.can.targets.includes('pin')) return { code: 'not-allowed', text: 'The App may not start workflows there. It needs "Actions: write", which an owner can grant in the settings of the App.', app: items[0]!.app, guide: 'permission' };
   if (config !== seen.config) return { code: 'moved', text: 'The file of the board changed since you looked, for example what is released and how. Look at the board again before you release.', app: items[0]!.app };
   const all = items.map((item) => ({ ...item, app: config.apps.find((a) => a.id === item.app)!, here: fresh.apps[item.app]?.[env] }));
   const no = (app: App, code: ProblemCode, text: string): Problem => ({ code, text, app: app.id });

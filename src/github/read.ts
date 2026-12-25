@@ -1,6 +1,6 @@
 // Turns GitHub's answers into what the board shows. What it cannot find out becomes a gap, never a good guess.
 import { parse } from 'yaml';
-import { Refused, type App, type BoardConfig, type Change, type Deployment, type EnvId, type Gap, type Place, type Release, type Snapshot, type Unread, type VersionFile } from '../contract.ts';
+import { Refused, type App, type BoardConfig, type Change, type Deployment, type EnvId, type Gap, type Guide, type Place, type Release, type Snapshot, type Unread, type VersionFile } from '../contract.ts';
 import { deployMode, gateEnv, isObject, SHORT } from '../model.ts';
 import type { GitHub, GraphqlError } from './client.ts';
 import { between, MOST, type CodeCommit, type CodeNode, type Graph, type Oid, type Range } from './history.ts';
@@ -195,7 +195,7 @@ export async function openBoard({ config, github, now, dryRun, cache, early }: O
       const answer = query(`query ${kind}($owner: String!, $name: String!) { repository(owner: $owner, name: $name) {\n${some.map((item, i) => `x${i}: ${field(item)}`).join('\n')} } }`, inRepo(repo));
       for (const [i, item] of some.entries()) once(key(item), async () => {
         const { data: { repository }, errors } = await answer;
-        if (!repository) throw new Refused({ code: 'github-refused', text: notShown(repo) });
+        if (!repository) throw new Refused({ code: 'github-refused', text: notShown(repo), guide: 'access' });
         if (spoils(errors, `x${i}`)) throw new Refused({ code: 'github-down', text: `GitHub gave only a part of the answer for ${repo}.` });
         return read(repository[`x${i}`], item);
       });
@@ -211,7 +211,7 @@ export async function openBoard({ config, github, now, dryRun, cache, early }: O
   /** Reads what is newest on a branch. What it returns reads the rest, at the same commit. */
   async function readBranch(repo: string, branch: string, mine: Spot[]): Promise<() => Promise<void>> {
     const files = [...Map.groupBy(mine, (s) => s.source.file)].map(([file, users]): VersionHistory => ({ file, users, nodes: [], next: null }));
-    const lost = (some: Spot[], text: string, outage: boolean) => { for (const s of some) { if (outage) s.cut = true; gap(s.app, s.env, 'version', text, undefined, outage ? { unread: true } : {}); } };
+    const lost = (some: Spot[], text: string, outage: boolean, guide?: Guide) => { for (const s of some) { if (outage) s.cut = true; gap(s.app, s.env, 'version', text, undefined, outage ? { unread: true } : guide ? { guide } : {}); } };
     /** The version of now is known, and nothing older. */
     const cut = (some: Spot[], text: string) => { for (const s of some) { s.cut = true; gap(s.app, s.env, 'history', text, undefined, { unread: true }); } };
 
@@ -227,13 +227,13 @@ export async function openBoard({ config, github, now, dryRun, cache, early }: O
             oid committedDate ${PERSON} ${users.some((u) => u.env === production) ? 'messageBody' : ''}
             file(path: ${JSON.stringify(file)}) { object { ... on Blob { text isTruncated } } } } }`).join('\n')}
         } } ${tip ? '' : '}'} } }`, { ...inRepo(repo), ...(tip ? { tip } : { ref: `refs/heads/${branch}` }) }));
-      if (answer instanceof Refused) { refusals.push(answer); fail(here, answer.problem.text, isOutage(answer)); return null; }
+      if (answer instanceof Refused) { refusals.push(answer); fail(here, answer.problem.text, isOutage(answer), answer.problem.guide); return null; }
       answered = true;
       const { data: { repository }, errors } = answer;
       const commit = tip ? repository?.object : repository?.ref?.target;
       if (!commit) {
         const outage = Boolean(repository) && spoils(errors, '');
-        fail(here, !repository ? notShown(repo) : outage ? `GitHub did not answer for ${repo}.` : `There is no branch ${branch} in ${repo}.`, outage);
+        fail(here, !repository ? notShown(repo) : outage ? `GitHub did not answer for ${repo}.` : `There is no branch ${branch} in ${repo}.`, outage, repository ? 'version' : 'access');
         return null;
       }
       for (const [i, part] of group.entries()) {
@@ -246,7 +246,7 @@ export async function openBoard({ config, github, now, dryRun, cache, early }: O
           spot.changes = versionChanges(part, spot.source.image);
           spot.pin = pinOf(textAt(part.nodes[0]), spot.source.image).pin;
           if (!older && spot.changes[0]?.version == null) {
-            lost([spot], part.nodes[0]?.file ? `${file} on branch ${branch} of ${repo} has no readable tag for ${spot.source.image}.` : `There is no ${file} on branch ${branch} of ${repo}.`, false);
+            lost([spot], part.nodes[0]?.file ? `${file} on branch ${branch} of ${repo} has no readable tag for ${spot.source.image}.` : `There is no ${file} on branch ${branch} of ${repo}.`, false, 'version');
           }
           if (part.next && part.nodes.length >= EDITS) gap(spot.app, spot.env, 'history', `only the last ${EDITS} changes of the version file for ${envName(spot.env)} were read.`);
         }
@@ -353,6 +353,7 @@ export async function openBoard({ config, github, now, dryRun, cache, early }: O
           : read.has(now.oid) && !missed && !(problem && unread) ? `none was found${now.edge ? ' in what was read' : ''}. Argo CD has to report it to GitHub.`
           : missed ? 'GitHub did not give the file that it belongs to.'
           : problem || `it went there before the last ${commits.length} commits of ${repo}, so nobody looked it up.`, `${short(now.version)} on ${envName(spot.env)}`);
+        if (!spot.confirmedAt && read.has(now.oid) && !missed && !(problem && unread)) gaps.at(-1)!.guide = 'result';
         if (missed || (problem && unread)) { gaps.at(-1)!.unread = true; spot.unread = 'failed'; }
       }
       if (commits.length && mine.some((s) => s.changes.slice(1).some((c) => !read.has(c.oid)))) {
@@ -366,16 +367,16 @@ export async function openBoard({ config, github, now, dryRun, cache, early }: O
   // ---- blocked versions
   async function readBlocked(id: string): Promise<{ app: string; version: string; reason: string; /** Where it stands. */ place: string }[]> {
     const target = config.targets[id]!;
-    const lost = (why: string) => { gap(null, null, 'blocks', why, `"${id}"`); return []; };
+    const lost = (why: string, guide?: Guide) => { gap(null, null, 'blocks', why, `"${id}"`, guide ? { guide } : {}); return []; };
     if (target.type !== 'pin') return lost('releases by tag have no list of them.');
-    if (!target.blocked) return lost('the configuration names no file for them.');
+    if (!target.blocked) return lost('the configuration names no file for them.', 'blocked');
     const { repo, branch = 'main', blocked: file } = target;
     const answer = await orRefused(query('query Blocked($owner: String!, $name: String!, $file: String!) { repository(owner: $owner, name: $name) { object(expression: $file) { ... on Blob { text isTruncated } } } }', { ...inRepo(repo), file: `refs/heads/${branch}:${file}` }));
-    if (answer instanceof Refused) return lost(answer.problem.text);
+    if (answer instanceof Refused) return lost(answer.problem.text, answer.problem.guide);
     const blob = answer.data.repository?.object;
-    if (typeof blob?.text !== 'string' || blob.isTruncated) return lost(`${file} on branch ${branch} of ${repo} cannot be read.`);
+    if (typeof blob?.text !== 'string' || blob.isTruncated) return lost(`${file} on branch ${branch} of ${repo} cannot be read.`, answer.errors.some((e) => e.type !== 'NOT_FOUND' && e.type !== 'FORBIDDEN') ? undefined : 'blocked');
     const { blocked } = readYaml(blob.text);
-    if (!Array.isArray(blocked)) return lost(`${file} has no list "blocked".`);
+    if (!Array.isArray(blocked)) return lost(`${file} has no list "blocked".`, 'blocked');
     const text = (v: unknown) => (typeof v === 'string' ? v : '');
     return blocked.map((e, i) => ({ app: text(e?.app), version: text(e?.version), reason: text(e?.reason).trim() || 'No reason was given.', place: `entry ${i + 1} of ${file}` }));
   }
@@ -430,7 +431,7 @@ export async function openBoard({ config, github, now, dryRun, cache, early }: O
     if (!topped.has(repo) && missing().some((oid) => !walk.tried.has(oid))) await readPage(repo, walk, true);
     const others = missing();
     const commits = await each('Code', repo, others, COMMITS, (oid) => `object(oid: ${JSON.stringify(oid)}) { ... on Commit { ${NODE} } }`, (c): CodeNode & { whole: boolean } => {
-      if (!c?.oid) throw new Refused({ code: 'github-refused', text: `The commit is not in ${repo}.` });
+      if (!c?.oid) throw new Refused({ code: 'github-refused', text: `The commit is not in ${repo}.`, guide: 'changes' });
       return { ...nodeOf(c), whole: c.parents.totalCount === c.parents.nodes.length };
     });
     for (const [i, oid] of others.entries()) {
@@ -557,12 +558,13 @@ export async function openBoard({ config, github, now, dryRun, cache, early }: O
     const code = (version: string) => codeOf(app, version);
     // Why something is not known, with the versions it is true for: one gap instead of one per release.
     const reasons = { changes: new Map<string, string[]>(), migrations: new Map<string, string[]>() };
-    const because = (version: string, reason: string, what: keyof typeof reasons = 'changes') => { reasons[what].set(reason, [...reasons[what].get(reason) ?? [], short(version)]); return null; };
+    const guides = new Map<string, Guide | undefined>();
+    const because = (version: string, reason: string, what: keyof typeof reasons = 'changes', guide?: Guide) => { guides.set(reason, guide); reasons[what].set(reason, [...reasons[what].get(reason) ?? [], short(version)]); return null; };
     const ranges = order.slice(0, read).map((version, i): Range | null => {
       const older = order[i + 1];
-      if (!COMMIT.test(version)) return because(version, 'the image tag names no commit.');
+      if (!COMMIT.test(version)) return because(version, 'the image tag names no commit.', 'changes', 'changes');
       const own = known.get(codeKey(app.repo, version));
-      if (own instanceof Refused) return because(version, own.problem.text);
+      if (own instanceof Refused) return because(version, own.problem.text, 'changes', own.problem.guide);
       if (!older) return null; // the oldest release that is known has nothing to be compared with
       const range = found[i];
       const last = known.get(codeKey(app.repo, older));
@@ -583,7 +585,7 @@ export async function openBoard({ config, github, now, dryRun, cache, early }: O
       const read = compared.map((version) => historyOf(version, path)).filter((h): h is Touches => !(h instanceof Refused));
       return read.length > 0 && read.every((h) => h.oids.size === 0);
     }));
-    for (const path of mistaken) if (!compared.some((version) => historyOf(version, path) instanceof Refused)) gap(app, null, paths.includes(path) ? 'changes' : 'migrations', `no commit touches ${path} in ${app.repo}. Check it in the configuration.`);
+    for (const path of mistaken) if (!compared.some((version) => historyOf(version, path) instanceof Refused)) gap(app, null, paths.includes(path) ? 'changes' : 'migrations', `no commit touches ${path} in ${app.repo}. Check it in the configuration.`, undefined, { guide: 'changes' });
     /** Whether a commit of a release touches one of the paths. Null when nobody can tell. */
     const touched = (version: string, some: string[], commit: CodeCommit): boolean | null => {
       const mine = some.map((path) => ({ path, history: historyOf(version, path) }));
@@ -612,9 +614,9 @@ export async function openBoard({ config, github, now, dryRun, cache, early }: O
       const changes: Change[] = range.commits.filter((_, n) => mine[n]).map((c) => ({ commit: c.oid, title: c.title, by: c.by, migration: hasMigration(c) }));
       return { ...release, changes, title: changes[0]?.title ?? release.title, by: changes[0]?.by ?? release.by };
     });
-    for (const [reason, labels] of reasons.changes) gap(app, null, 'changes', reason, labels.join(', '));
+    for (const [reason, labels] of reasons.changes) gap(app, null, 'changes', reason, labels.join(', '), { guide: guides.get(reason) });
     for (const [reason, labels] of reasons.migrations) gap(app, null, 'migrations', reason, labels.join(', '));
-    if (!app.migrations && order.length) gap(app, null, 'migrations', 'the configuration names no folders for them.');
+    if (!app.migrations && order.length) gap(app, null, 'migrations', 'the configuration names no folders for them.', undefined, { guide: 'changes' });
     if (prod && !before) gap(app, null, 'newest', 'this app has no environment before production.');
     return releases;
   }
@@ -686,7 +688,7 @@ export async function openBoard({ config, github, now, dryRun, cache, early }: O
       : mine && mine.app.id !== app ? `This board writes the app as ${mine.app.id}.`
         : SHORT.test(version) || mine?.order.includes(version) || !(/^sha-/i.test(version) || onlyCommits(mine)) ? null : 'A version is 7 to 40 characters of a commit, only 0 to 9 and a to f, with or without sha- in front.';
     const cut = (value: string, name: string) => (value.length > 60 ? `${value.slice(0, 60)}…` : value || `no ${name}`);
-    if (why) gap(null, null, 'blocks', `the board cannot use ${place} (${cut(app, 'app')}, ${cut(version, 'version')}). ${why}`, `"${id}"`);
+    if (why) gap(null, null, 'blocks', `the board cannot use ${place} (${cut(app, 'app')}, ${cut(version, 'version')}). ${why}`, `"${id}"`, { guide: 'blocked' });
   }
   return { snapshot, changes };
 }
@@ -698,7 +700,7 @@ interface Installation { account: { login: string } | null; suspended_at: string
 export interface Access { gaps: Gap[]; start: boolean }
 /** What the App cannot reach at the owner of the board. A question that fails adds nothing: what cannot be read has a gap of its own. */
 export async function readAccess(owner: string, github: GitHub): Promise<Access> {
-  const say = (text: string, start = false): Access => ({ gaps: [{ app: null, env: null, what: 'access', text }], start });
+  const say = (guide: Guide, text: string, start = false): Access => ({ gaps: [{ app: null, env: null, what: 'access', text, guide }], start });
   const nothing: Access = { gaps: [], start: true };
   try {
     const found = await github.rest('GET', ['user', 'installations'], { per_page: '100' });
@@ -706,10 +708,10 @@ export async function readAccess(owner: string, github: GitHub): Promise<Access>
     const mine = installations.find((i) => i.account?.login.toLowerCase() === owner.toLowerCase());
     if (!mine) {
       return found.total_count > installations.length ? nothing // it may be among those that were not listed
-        : say(`GitHub shows nothing private of ${owner}. Either the App is not installed there, or you have no access, or your organization uses single sign-on: open https://github.com/orgs/${owner}/sso, then sign out and in again.`);
+        : say('access', `GitHub shows nothing private of ${owner}. Either the App is not installed there, or you have no access, or your organization uses single sign-on: open https://github.com/orgs/${owner}/sso, then sign out and in again.`);
     }
-    if (mine.suspended_at) return say(`The App is paused for ${owner}. An owner can switch it on again.`);
+    if (mine.suspended_at) return say('paused', `The App is paused for ${owner}. An owner can switch it on again.`);
     const missing = Object.entries(NEEDS).filter(([name, need]) => !mine.permissions[name] || (need === 'write' && mine.permissions[name] === 'read')).map(([name, need]) => `${name}: ${need}`);
-    return missing.length ? say(`The App lacks a permission for ${owner}: ${missing.join(', ')}. An owner can grant it in the settings of the App.`, !missing.includes('actions: write')) : nothing;
+    return missing.length ? say('permission', `The App lacks a permission for ${owner}: ${missing.join(', ')}. An owner can grant it in the settings of the App.`, !missing.includes('actions: write')) : nothing;
   } catch { return nothing; }
 }

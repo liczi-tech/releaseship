@@ -2,7 +2,7 @@
 import { useEffect, useRef, useState } from 'react';
 import type { Account, BoardList, FoundRepo, Problem, RecentBoard } from '../contract.ts';
 import { Waiting } from './marks.tsx';
-import { ago, Outside, plural } from './parts.tsx';
+import { ago, Outside, plural, SetupGuide } from './parts.tsx';
 import { addressOf, OpenBoard } from './Welcome.tsx';
 
 /** A search field pays off above this many repositories. */
@@ -21,9 +21,9 @@ function AccountCard({ account: { name, state }, repos, open }: { account: Accou
   return (
     <section className="card pad" aria-label={name}>
       <h2>{name}</h2>
-      {state === 'paused' ? <p>The App is paused for this account. An owner can switch it on again.</p> : null}
+      {state === 'paused' ? <p>The App is paused for this account. An owner can switch it on again. <SetupGuide to="paused" /></p> : null}
       {state === 'part' ? <p>Not all of its repositories are listed here, so a board can be missing.</p> : null}
-      {state === 'whole' && repos.length === 0 ? <p>The App reaches no repository here that you have access to.</p> : null}
+      {state === 'whole' && repos.length === 0 ? <p>The App reaches no repository here that you have access to. <SetupGuide to="repositories" /></p> : null}
       <ul className="links">
         {of('board').map((r) => <BoardLink key={r.repo} repo={r.repo} branch={null} title={r.title ?? ''} sub={r.repo} />)}
         {of('mistakes').map((r) => <BoardLink key={r.repo} repo={r.repo} branch={null} title={r.repo} sub="Its board file has mistakes. Open it to read them" />)}
@@ -34,6 +34,7 @@ function AccountCard({ account: { name, state }, repos, open }: { account: Accou
   );
 }
 
+const NO_BOARD = 'No repository here has a board yet. A board is the file .github/releaseship.json on the default branch.';
 /** What has to be said about the whole list. Null: its boards say enough. */
 function summary(accounts: Account[]): string | null {
   const repos = accounts.flatMap((a) => a.repos);
@@ -41,7 +42,7 @@ function summary(accounts: Account[]): string | null {
   if (repos.length >= MOST) return `The search stops at ${MOST.toLocaleString('en')} repositories, and there may be more. Any other board opens by its address, below.`;
   if (repos.some((r) => r.file === 'board')) return null;
   if (accounts.some((a) => a.state !== 'whole') || repos.some((r) => r.file === 'unknown')) return 'No board was found, but not everything could be read.';
-  return 'No repository here has a board yet. A board is the file .github/releaseship.json on the default branch.';
+  return NO_BOARD;
 }
 
 export function Boards({ boards: { accounts, readAt, reading, recent, install }, problem, look, say }: { boards: BoardList; problem: Problem | null; look: () => void; say: (text: string) => void }) {
@@ -69,14 +70,14 @@ export function Boards({ boards: { accounts, readAt, reading, recent, install },
       <p>Only accounts where the App is installed, and there only the repositories you have access to.</p>
       {empty ? <Waiting text="Looking for your boards…" /> : null}
       {recent.length ? <section className="card pad" aria-label="Recent"><h2>Recent</h2><ul className="links">{recent.map((r) => <BoardLink key={recentName(r)} repo={r.repo} branch={r.branch} title={r.title} sub={recentName(r)} />)}</ul></section> : null}
-      {text ? <p className="alert plain">{text}</p> : null}
+      {text ? <div className="alert plain"><p className="grow">{text}</p><SetupGuide to={accounts.length === 0 ? 'app' : text === NO_BOARD ? 'file' : undefined} /></div> : null}
       {many ? <input type="search" aria-label="Find a repository or a board" placeholder="Find a repository or a board" value={find} onChange={(e) => setFind(e.target.value)} /> : null}
       {shown.map(({ account, repos }) => <AccountCard key={account.name} account={account} repos={repos} open={needle !== ''} />)}
       {needle && !shown.length ? <p>No repository or board has “{find.trim()}” in its name.</p> : null}
       <section className="card pad" aria-label="Something is missing?">
         <h2>Something is missing?</h2>
-        <p>Install the App where the board is, or add the repository to its installation. {install ? <Outside href={install}>Install on GitHub</Outside> : null}</p>
-        <p>If the organization uses single sign-on, open <code>https://github.com/orgs/&lt;organization&gt;/sso</code>, then sign out and in again.</p>
+        <p>Install the App where the board is, or add the repository to its installation. {install ? <Outside href={install}>Install on GitHub</Outside> : null} <SetupGuide to="repositories" /></p>
+        <p>If the organization uses single sign-on, open <code>https://github.com/orgs/&lt;organization&gt;/sso</code>, then sign out and in again. <SetupGuide to="sso" /></p>
         <details><summary>Open a board by its address</summary><OpenBoard /></details>
       </section>
     </div>

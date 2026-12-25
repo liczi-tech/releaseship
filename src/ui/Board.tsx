@@ -1,6 +1,6 @@
 // The board. It draws a `Source` and owns what belongs to the page: the list, the search, open rows, the dialog, the address.
 import { useEffect, useLayoutEffect, useReducer, useRef, useState, useSyncExternalStore } from 'react';
-import { Refused, type App, type AppId, type EnvId, type Problem, type ReleaseRequest, type Run, type Snapshot, type Source, type Version, type Viewer } from '../contract.ts';
+import { Refused, type App, type AppId, type EnvId, type Guide, type Problem, type ReleaseRequest, type Run, type Snapshot, type Source, type Version, type Viewer } from '../contract.ts';
 import { appStatus, deployMode, envName, fateOf, isRunFor, planList, releasedSince, releaseEnvs, returnedItems, sameFacts, SHOWS_UP_MS, splitByTarget, unreadTo, versionLabel, type LostStart } from '../model.ts';
 import { AppPage } from './AppPage.tsx';
 import { AskDialog } from './AskDialog.tsx';
@@ -10,7 +10,7 @@ import { Dashboard } from './Dashboard.tsx';
 import { Deployments } from './Deployments.tsx';
 import { Mark, Waiting } from './marks.tsx';
 import { keepOrder, readOrder } from './order.ts';
-import { ago, Maker, partNow } from './parts.tsx';
+import { ago, GapText, Maker, partNow, SetupGuide } from './parts.tsx';
 import { ReleaseList, TRIAL, type Refusal } from './ReleaseList.tsx';
 import { SideBar } from './SideBar.tsx';
 import { Corner, keepOffered, Tour, TOUR_START, wasOffered, type TourAt } from './Tour.tsx';
@@ -333,11 +333,13 @@ function BoardOf({ source, viewer, home, tour: how }: { source: Source; viewer: 
       {live}
     </>
   );
+  /** What a person can do about a problem: set up what is missing, or wait for GitHub. */
+  const again = (guide: Guide | undefined) => <><SetupGuide to={guide} /><button className="btn quiet" onClick={() => source.refresh()}>{guide ? 'Check again' : 'Read again'}</button></>;
   if (boards) return main(<Boards boards={boards} problem={problem} look={source.refresh} say={say} />);
   if (!snapshot) {
     if (!problem) return main(<div className="content wide">{where}<Waiting text="Reading what runs now…" /></div>);
     return main(<div className="content">{where}<h1 id="page-title" tabIndex={-1}>ReleaseShip</h1><p className="lines">{problem.text}</p>
-      {problem.code !== 'no-board' || source.board ? <p><button className="btn quiet" onClick={() => source.refresh()}>Read again</button></p> : null}
+      {problem.code !== 'no-board' || source.board ? <p className="ways-on">{again(problem.guide)}</p> : null}
       {problem.code === 'no-board' ? <OpenBoard /> : null}</div>);
   }
 
@@ -450,7 +452,7 @@ function BoardOf({ source, viewer, home, tour: how }: { source: Source; viewer: 
       current: (a) => itemIn(allRuns, a.id, env), mayAsk, held: (a) => isHeld(a.id, env),
       mayGoBack: (a) => mayAsk(a) || (snapshot.can.rollbackWhileRunning && !isSent(a.id, env)),
       label: (id, version) => versionLabel(snapshot, id, version),
-      gap: (a, env) => snapshot.gaps.find((g) => g.app === a.id && g.env === env && g.what === 'version')?.text,
+      gap: (a, env) => snapshot.gaps.find((g) => g.app === a.id && g.env === env && g.what === 'version'),
       choose: (a, version) => {
         setList((now) => { const next = new Map(now); if (version === null) next.delete(a.id); else next.set(a.id, version); return next; });
         setRefusals((all) => all.filter((p) => p.app !== a.id || p.env !== env));
@@ -485,15 +487,15 @@ function BoardOf({ source, viewer, home, tour: how }: { source: Source; viewer: 
           <div className="content">
             {snapshot.dryRun ? <p className="alert soft top">Trial: nothing is deployed</p> : null}
             {problem ? <div className="alert"><div className="grow"><p className="top lines">{problem.text}</p><p>What you see was read {ago(snapshot.readAt)}.{over && chose ? ' The way to GitHub leaves this page, so your list is lost.' : ''}</p></div>
-              {over ? <SignInButton signIn={source.signIn!} /> : <button className="btn quiet" onClick={() => source.refresh()}>Read again</button>}</div> : null}
-            {general.length ? <ul className="alert soft">{general.map((g) => <li key={g.what + g.text}>{g.text}</li>)}</ul> : null}
+              {over ? <SignInButton signIn={source.signIn!} /> : <div className="ways-on">{again(problem.guide)}</div>}</div> : null}
+            {general.length ? <ul className="alert soft">{general.map((g) => <GapText key={g.what + g.text} gap={g} />)}{general.some((g) => g.guide) ? <li><button className="btn quiet" onClick={() => source.refresh()}>Check again</button></li> : null}</ul> : null}
             {where}
             {app ? <AppPage key={app.id} app={app} from={route.page} arrived={arrived?.app === app.id ? arrived.env : null} />
               : page === 'deployments' ? <Deployments about={about} setAbout={setAbout} />
                 : <Dashboard find={tour ? '' : find} setFind={setFind} order={order} setOrder={(to) => { keepOrder(() => localStorage, to); setOrder(to); }} open={open} toggle={(id) => setOpen((now) => { const next = new Set(now); if (!next.delete(id)) next.add(id); return next; })} />}
             {missing.length && !problem ? <div className="alert soft"><div className="grow"><p className="top">GitHub did not give everything about {missing.map((a) => a.name).join(', ')}</p><p>The rest of the board is right. The board tries again with the next read.</p></div>
               <button className="btn quiet" onClick={() => source.refresh()}>Read again</button></div> : null}
-            {late.length ? <ul className="alert soft">{late.map((g) => <li key={g.text}>{g.text}</li>)}</ul> : null}
+            {late.length ? <ul className="alert soft">{late.map((g) => <GapText key={g.text} gap={g} />)}</ul> : null}
           </div>
           <ReleaseList runs={snapshot.runs.filter((r) => seen.has(r.id) || started.some((s) => isRunOf(s, r)))} sent={sent} held={held} refusals={refusals} inOrder={ordered.has(view.goal.id)} setInOrder={(on) => setOrdered((now) => { const next = new Set(now); if (on) next.add(view.goal.id); else next.delete(view.goal.id); return next; })}
             open={sheet && !tour} setOpen={setSheet} sending={sending || over} approve={() => void approve()} say={say}

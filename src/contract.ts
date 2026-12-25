@@ -113,6 +113,8 @@ export interface Run {
   /** Empty while nobody knows which apps it has. */
   items: RunItem[];
 }
+/** What is not set up, so that the page can lead to the section of the setup guide for it (src/ui/guide.ts). Never for a failure of GitHub or of the network. */
+export type Guide = 'app' | 'repositories' | 'paused' | 'permission' | 'sso' | 'access' | 'file' | 'board' | 'mistakes' | 'version' | 'changes' | 'result' | 'blocked' | 'workflow' | 'start' | 'inputs';
 /** Something the source could not find out. The board shows the text, which begins with the same words for the same `what`; the rules treat it as unknown. */
 export interface Gap {
   app: AppId | null; env: EnvId | null;
@@ -123,6 +125,7 @@ export interface Gap {
   target?: string;
   /** GitHub did not answer, so nobody knows whether there is something. */
   unread?: true;
+  guide?: Guide | undefined;
 }
 export interface Abilities {
   /** Kinds of target this source can start. Everything else is shown with the manual step. */
@@ -166,7 +169,7 @@ export type ProblemCode =
   | 'unknown-app' | 'twice' | 'bad-version' | 'unknown-version' | 'not-releasable' | 'several-targets'
   | 'moved' | 'blocked' | 'not-tested' | 'unhealthy' | 'unconfirmed' | 'never-ran' | 'current' | 'busy' | 'unread'
   | 'github-refused' | 'github-limit' | 'github-down' | 'maybe-started' | 'offline' | 'not-built';
-export interface Problem { code: ProblemCode; text: string; app?: AppId }
+export interface Problem { code: ProblemCode; text: string; app?: AppId; guide?: Guide }
 /** What `release` rejects with. `text` is a sentence a person can act on. */
 export class Refused extends Error {
   problem: Problem;

@@ -57,11 +57,11 @@ export async function readConfig(github: GitHub, id: BoardId, known = new Map<st
   for (const step of ['repository', 'ref', 'target', 'file', 'object']) blob = blob && blob[step];
   // Only a clear "nothing there" is one. It takes the old data off the page.
   if (blob === undefined || (!blob && errors.some((e) => e.type !== 'NOT_FOUND' && e.type !== 'FORBIDDEN'))) throw new Refused({ code: 'github-down', text: `GitHub did not answer for ${id.repo}. Try again in a minute.` });
-  if (!blob) throw new Refused(noBoard(`There is no board in ${boardName(id)}, or GitHub does not show it to you.`));
+  if (!blob) throw new Refused({ ...noBoard(`There is no board in ${boardName(id)}, or GitHub does not show it to you.`), guide: 'board' });
   const before = blob.isTruncated ? undefined : known.get(blob.text);
   if (before) return before;
   const config = configOf(blob, id.repo);
-  if (Array.isArray(config)) throw new Refused({ code: 'bad-config', text: [ // a mistake quotes the file, so each stays one line
+  if (Array.isArray(config)) throw new Refused({ code: 'bad-config', guide: 'mistakes', text: [ // a mistake quotes the file, so each stays one line
     `The file ${FILE} in ${boardName(id)} has to be corrected:`, ...config.slice(0, 20).map(oneLine), ...(config.length > 20 ? [`And ${config.length - 20} more.`] : []),
   ].join('\n') });
   known.set(blob.text, config);

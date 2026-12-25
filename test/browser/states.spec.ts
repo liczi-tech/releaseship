@@ -1057,7 +1057,7 @@ test.describe('signing in', () => {
   test('signed out: one sentence, the button, which board the link opens, and who made it', async ({ page }) => {
     await page.goto(`?row=nothing&problem=signed-out&board=${BOARD}`);
     await expect(page.getByRole('heading', { level: 1 })).toHaveText('ReleaseShip');
-    await expect(main(page)).toHaveText(`ReleaseShip${BOARD}See what runs on test and production, and what is still waiting to go out.Sign in with GitHuborOpen demo Made by Liczi Tech`);
+    await expect(main(page)).toHaveText(`ReleaseShip${BOARD}See what runs on test and production, and what is still waiting to go out.Sign in with GitHuborOpen demo Made by Liczi TechReleaseShip on GitHub`);
     await expect(page.getByRole('navigation')).toHaveCount(0);
     await expect(page.getByRole('link', { name: 'Liczi Tech' })).toHaveAttribute('target', '_blank');
     await page.keyboard.press('Tab');

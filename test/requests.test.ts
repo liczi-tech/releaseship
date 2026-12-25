@@ -56,7 +56,8 @@ for (const [merges, most] of [[false, 40], [true, 250]] as const) {
     assert.deepEqual(await read(readBoard, cache), now);
     const next = count(github);
     t.diagnostic(`before ${sum(old)} ${JSON.stringify(old)}, now ${sum(first)} ${JSON.stringify(first)} in ${Math.round(took)} ms, the next one ${sum(next)} ${JSON.stringify(next)}`);
-    assert.deepEqual(now, before);
+    // The reader of before knew no way to the setup guide.
+    assert.deepEqual({ ...now, gaps: now.gaps.map(({ guide: _, ...g }) => g) }, before);
     assert.ok(now.releases.app0!.length === 30 && now.releases.app0!.slice(0, -1).every((r) => r.changes!.length > 0));
     assert.equal(first.REST, undefined);
     assert.ok(sum(first) <= most, `${sum(first)}`);

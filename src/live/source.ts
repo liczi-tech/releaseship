@@ -294,7 +294,7 @@ export function createLiveSource({ login, trouble, board, kept, fetch, now }: Op
       const { reading } = mine; // without one, the read that goes on looks at `opened` itself
       reading?.board.changes(mine.opened).then((more) => { if (more) reading.show(); }, reading.fail);
     },
-    refresh: () => { if (!board) return void look(); again = true; plan(PAUSE); },
+    refresh: () => { if (!board) return void look(); if (mine) mine.access = null; again = true; plan(PAUSE); }, // somebody may have granted what was missing
     close() { closed = true; drop(); },
     async release(request, seen) {
       if (isSignedOut()) throw signedOut();

@@ -5,7 +5,7 @@ import { appStatus, gateEnv, goesTo, headline, releasesBetween, type Status } fr
 import { useBoard, type Environment } from './context.ts';
 import { Arrow, Chevron, Mark } from './marks.tsx';
 import { byName, type Order } from './order.ts';
-import { AfterFailure, ago, AppLink, Cell, Count, healthOf, ManualSteps, Nothing, plural, ReleaseHere, Select, useShown, Ver, What } from './parts.tsx';
+import { AfterFailure, ago, AppLink, Cell, Count, healthOf, ManualSteps, Nothing, plural, ReleaseHere, Select, SetupGuide, useShown, Ver, What } from './parts.tsx';
 
 export const NOT_VISIBLE = 'New builds are not visible: this app has no test environment';
 /** Whether an app that the board cannot release goes out by tag. */
@@ -35,7 +35,7 @@ export function Reason({ app, st }: { app: App; st: Status }) {
     case 'unread': return <>{st.unread === 'loading' ? 'Still loading' : 'Not everything could be read'}</>;
     case 'same': case 'not-shipped': return null;
     default: {
-      const missing = [goal.id, gate].filter((id) => id && !snapshot.apps[app.id]?.[id]).map((id) => gap(app, id!) ?? 'Version not readable');
+      const missing = [goal.id, gate].filter((id) => id && !snapshot.apps[app.id]?.[id]).map((id) => gap(app, id!)?.text ?? 'Version not readable');
       return <>{missing.length ? [...new Set(missing)].join(' ') : 'No version found'}</>;
     }
   }
@@ -93,6 +93,9 @@ function AppRow({ app, st, open, toggle }: Row & { open: boolean; toggle: () => 
   const waiting: Release[] = st.waiting ? releasesBetween(snapshot.releases[app.id] ?? [], snapshot.apps[app.id]![goal.id]!.version, st.to!) ?? [] : [];
   const why = useWhy({ app, st }, waiting.length > 0);
   const shown = open && (waiting.length > 0 || why !== null);
+  /** When the reason is that something is not set up. */
+  const missing = why?.kind === 'unknown' ? 'version' : why?.kind === 'unconfirmed' ? 'result' : null;
+  const guide = snapshot.gaps.find((g) => g.app === app.id && g.what === missing && [goal.id, gateEnv(config, app, goal.id)].includes(g.env) && g.guide)?.guide;
   return (
     <>
       <tr className={picked}>
@@ -105,7 +108,7 @@ function AppRow({ app, st, open, toggle }: Row & { open: boolean; toggle: () => 
       {shown ? (
         <tr className={`more ${picked}`} id={`news-${app.id}`}><td className="pick" />
           <td colSpan={config.environments.length + 2}>
-            {why ? <p className={`sub why ${toneOf(why)}`}><Reason app={app} st={why} /></p> : null}
+            {why ? <div className={`sub why ${toneOf(why)}`}><Reason app={app} st={why} /> <SetupGuide to={guide} /></div> : null}
             {waiting.length ? <ul className="releases">{waiting.map((r) => (
               <li key={r.version}><strong><Ver app={app.id} v={r.version} /></strong><span><What r={r} /></span><span className="sub">{[r.by, ago(r.at)].filter(Boolean).join(', ')}</span></li>))}
             </ul> : null}

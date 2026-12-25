@@ -440,7 +440,12 @@ button.news:hover { background: var(--hover); }
 .alert.soft .top, .alert.soft.top { color: var(--warn-text); }
 .alert.plain { background: var(--head); }
 .alert.plain .top { color: var(--text); }
-ul.alert { display: block; }
+ul.alert { display: grid; gap: 10px; }
+.alert li:has(> .btn), .advice li:has(> .btn) { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 14px; }
+.advice li:has(> .btn) + li { margin-top: 6px; }
+.ways-on { display: flex; flex-wrap: wrap; gap: 8px; }
+.guide, .boards p a.guide { min-height: 34px; padding: 0 12px; color: var(--text); font-size: 14px; }
+.advice li > .guide { margin-top: 0; }
 
 .log li { display: flex; align-items: center; justify-content: space-between; gap: 10px 16px; padding: 12px 18px; }
 .older { display: flex; align-items: center; gap: 8px 14px; flex-wrap: wrap; padding: 12px 14px; border-top: 1px solid var(--line); }
@@ -604,7 +609,7 @@ dialog h2 { font-size: 21px; }
   .log li { flex-wrap: wrap; padding: 12px 14px; }
   .log .cell { flex: 1 1 100%; }
   .log .btn { margin-left: 36px; }
-  .btn { min-height: 44px; }
+  .btn, .guide, .boards p a.guide { min-height: 44px; }
   .remove { width: 44px; height: 44px; }
   .grip { min-width: 44px; height: 44px; justify-content: center; }
   .buttons .btn { flex: 1; }

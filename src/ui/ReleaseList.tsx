@@ -4,7 +4,7 @@ import type { App, AppId, EnvId, Problem, Release, Run, RunItem, Version } from 
 import { moveBefore, releaseAction, splitByTarget, type PlanItem } from '../model.ts';
 import { useBoard } from './context.ts';
 import { Cross, Dots, Mark, Up, type MarkKind } from './marks.tsx';
-import { AppLink, Bar, Count, CountsFromBefore, lasting, LookInGitHub, ManualSteps, Migration, Move, NO_ANSWER, Outside, plural, Progress, RunMark, uncheckedMigrations, Unready, Ver, Way } from './parts.tsx';
+import { AppLink, Bar, Count, CountsFromBefore, lasting, LookInGitHub, ManualSteps, Migration, Move, NO_ANSWER, Outside, plural, Progress, RunMark, SetupGuide, uncheckedMigrations, Unready, Ver, Way } from './parts.tsx';
 
 /** What a start said, and which environment it was for. Without one it is about the whole board. */
 export type Refusal = Problem & { env?: EnvId };
@@ -31,9 +31,9 @@ interface Props {
 }
 type Item = PlanItem<Release>;
 
-const Refused = ({ problem: { code, text, env } }: { problem: Refusal }) => {
+const Refused = ({ problem: { code, text, env, guide } }: { problem: Refusal }) => {
   const { goal, goals, at } = useBoard();
-  return <p className="advice warn" data-refusal={code} data-env={goals.length > 1 ? env : undefined} tabIndex={-1}>{env === undefined || env === goal.id ? '' : `${at(env).goal.name}: `}{text}</p>;
+  return <div className="advice warn" data-refusal={code} data-env={goals.length > 1 ? env : undefined} tabIndex={-1}>{env === undefined || env === goal.id ? '' : `${at(env).goal.name}: `}{text}{guide ? <p><SetupGuide to={guide} /></p> : null}</div>;
 };
 /** A start without an answer. It has the focus like a refusal, and says what another try can do. */
 function Held({ app, env, to, accepted, allow }: { app: App; env: EnvId; to: Version; /** GitHub named its run. */ accepted: boolean; allow: () => void }) {
