@@ -4,7 +4,7 @@ import type { Problem, ReleaseRequest } from '../contract.ts';
 import { deployMode, earlierVersions, releaseAction, releasesBetween } from '../model.ts';
 import { useBoard, type Question } from './context.ts';
 import { Arrow } from './marks.tsx';
-import { LookInGitHub, plural, Progress, uncheckedMigrations, Ver, What } from './parts.tsx';
+import { LookInGitHub, plural, Progress, Select, uncheckedMigrations, Ver, What } from './parts.tsx';
 
 interface Props {
   question: Question;
@@ -78,7 +78,7 @@ export function AskDialog({ question: { app, from, to, pick }, changed, send, cl
         <div className="change-box">
           <div><span className="sub">{failed ? 'Git asks for' : `${goal.name} now`}</span><strong><Ver app={app.id} v={from} /></strong></div><Arrow />
           <div><span className="sub">{back ? 'Back to' : 'After'}</span>{choice
-            ? <select aria-label="Version to go back to" value={version} onChange={(e) => setVersion(e.target.value)}>{options.map((v) => <option key={v} value={v}>{label(app.id, v)}</option>)}</select>
+            ? <Select aria-label="Version to go back to" value={version} onChange={(e) => setVersion(e.target.value)}>{options.map((v) => <option key={v} value={v}>{label(app.id, v)}</option>)}</Select>
             : <strong><Ver app={app.id} v={version} /></strong>}</div>
         </div>
         {choice ? <p className="sub">{more ? changed ? `${app.name} has changed since you opened this. Open it again for older versions.` : 'Loading older versions…' : `${plural(options.length, 'version')} to choose from`}</p> : null}

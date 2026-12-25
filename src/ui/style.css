@@ -147,6 +147,14 @@ main { display: grid; grid-template-columns: minmax(0, 1fr) 316px; gap: 24px; al
 .card { background: var(--card); border: 1px solid var(--line); border-radius: var(--r); overflow: clip; }
 .pad { padding: 20px; }
 input[type="search"], input[type="text"], select { min-height: 40px; padding: 0 12px; border: 1px solid var(--edge); border-radius: 8px; background: var(--card); }
+.select { display: inline-grid; align-items: center; max-width: 100%; }
+.select > * { grid-area: 1 / 1; }
+.select > select { width: 100%; padding-right: 31px; border-radius: 8px; appearance: none; text-overflow: ellipsis; }
+.select > .icon { justify-self: end; margin-right: 10px; pointer-events: none; } /* its sign is 3 px smaller than its box, so it stands as far from the border as the text */
+select:enabled:hover { border-color: var(--link); }
+select:disabled { background: var(--hover); opacity: 1; cursor: default; }
+.select:has(:disabled), select:disabled { color: var(--quiet); }
+@media (forced-colors: active) { .select:has(:disabled) { color: GrayText; } }
 input[type="search"] { width: 240px; max-width: 100%; }
 ::placeholder { color: var(--quiet); opacity: 1; }
 
@@ -458,7 +466,8 @@ dialog h2 { font-size: 21px; }
   .demo p { display: none; }
   .themes button, .release-to label { min-height: 40px; }
   main { padding-inline: 12px; }
-  .title input[type="search"], .title > .btn, .title select { width: 100%; min-height: 44px; }
+  .title input[type="search"], .title > .btn, .title .select { width: 100%; min-height: 44px; }
+  .title select { min-height: 44px; }
   thead { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
   /* There are no columns here, so the heads that can be chosen stand above the cards as one bar. */
   .choice thead { position: static; display: block; width: auto; height: auto; clip-path: none; }

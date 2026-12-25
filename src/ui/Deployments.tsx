@@ -4,7 +4,7 @@ import type { App, AppId, Deployment } from '../contract.ts';
 import { wayBack } from '../model.ts';
 import { useBoard } from './context.ts';
 import { Mark, type MarkKind } from './marks.tsx';
-import { ago, AppLink, BackButton, Cell, Progress, Older, ReleaseTo, RunMark, sentence, Ver } from './parts.tsx';
+import { ago, AppLink, BackButton, Cell, Progress, Older, ReleaseTo, RunMark, Select, sentence, Ver } from './parts.tsx';
 
 const VERB = { deploy: 'Deployed', rollback: 'Rolled back', redeploy: 'Synced again' };
 
@@ -47,9 +47,9 @@ export function Deployments({ about: asked, setAbout }: { about: AppId; setAbout
   return (
     <>
       <div className="title"><div><h1 id="page-title" tabIndex={-1}>Deployments</h1><p className="sub">What went to {goal.name}, and who sent it</p></div>
-        <select aria-label="App" value={about} onChange={(e) => setAbout(e.target.value)}>
+        <Select aria-label="App" value={about} onChange={(e) => setAbout(e.target.value)}>
           <option value="">All apps</option>{apps.map((a) => <option key={a.id} value={a.id}>{a.name}</option>)}
-        </select>
+        </Select>
       </div>
       <ReleaseTo />
       <ol className="card log">

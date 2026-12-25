@@ -1,10 +1,10 @@
 // Parts that several pages share.
-import { useEffect, useReducer, useRef, type ReactNode } from 'react';
+import { useEffect, useReducer, useRef, type ComponentProps, type ReactNode } from 'react';
 import type { App, AppId, Part, Place, Release, Run, RunItem, Unread, Version } from '../contract.ts';
 import { gateEnv, githubSteps, type PlanItem } from '../model.ts';
 import { useBoard, type Environment } from './context.ts';
 import liczi from './liczi.svg';
-import { Arrow, Check, Mark, type MarkKind } from './marks.tsx';
+import { Arrow, Check, Chevron, Mark, type MarkKind } from './marks.tsx';
 
 export const NO_ANSWER = 'Not known how it went. Look in GitHub before you start it again.';
 
@@ -24,6 +24,8 @@ export const Cell = ({ mark, top, sub, tone = '' }: { mark: ReactNode; top: Reac
   <div className={`cell ${tone}`}>{mark}<div className="grow"><div className="top">{top}</div>{sub ? <div className="sub">{sub}</div> : null}</div></div>
 );
 export const Nothing = ({ children }: { children: ReactNode }) => <span className="sub">{children}</span>;
+/** The browser puts its own arrow at the border, whatever the padding is. This one is a drawing, so it has the colour of the text, also where the system chooses it. */
+export const Select = (props: ComponentProps<'select'>) => <span className="select"><select {...props} /><Chevron /></span>;
 export const Count = ({ n }: { n: number }) => <span className="n">{n}</span>;
 export const WithAction = ({ what, children }: { what: ReactNode; children: ReactNode }) => <div className="with-action">{what}{children}</div>;
 export const Migration = () => <span className="tag warn">Database migration</span>;
