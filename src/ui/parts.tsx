@@ -1,6 +1,6 @@
 // Parts that several pages share.
 import { useEffect, useReducer, useRef, type ComponentProps, type ReactNode } from 'react';
-import type { App, AppId, Part, Place, Release, Run, RunItem, Unread, Version } from '../contract.ts';
+import type { App, AppId, EnvId, Part, Place, Release, Run, RunItem, Unread, Version } from '../contract.ts';
 import { gateEnv, githubSteps, type PlanItem } from '../model.ts';
 import { useBoard, type Environment } from './context.ts';
 import liczi from './liczi.svg';
@@ -159,7 +159,7 @@ export const Way = ({ run, item, at = item.part, look }: { run: Run; item: RunIt
   return <span className="way"><Bar at={at} look={look} trial={run.dryRun} />{item.url ?? run.url ? <Outside href={item.url ?? run.url} data-key={`github-${item.app}`} aria-label={`Open in GitHub: ${name}`}>Open in GitHub</Outside> : null}</span>;
 };
 
-/** How far an app is, while its run goes on. `barOnly` is for where the list at the right has the words already, and keeps the words where the bar would hide that something is wrong or not known. */
+/** How far an app is, while its run goes on. `barOnly` is for where the list at the right has the words already, and keeps the words where the bar would hide that something is wrong or not known. For a failure one word is enough, and it fits into every column. */
 export function Progress({ run, item, barOnly = false }: { run: Run; item: RunItem; barOnly?: boolean }) {
   const { config, over } = useBoard();
   if (item.state === 'unknown') return <>{NO_ANSWER}<Way run={run} item={item} look="lost" /></>;
@@ -168,7 +168,7 @@ export function Progress({ run, item, barOnly = false }: { run: Run; item: RunIt
   const waits = item.state === 'waiting' && item.part === 2 && !run.dryRun;
   const look = item.result === 'failed' ? 'bad' : over || waits ? 'still' : 'now';
   const disobeys = run.dryRun && item.state === 'running'; // a trial runs no app
-  if (barOnly && !over && !disobeys) return <Bar at={item.part} look={look} trial={run.dryRun} />;
+  if (barOnly && !over && !disobeys) return <>{look === 'bad' ? <span className="said">Failing</span> : null}<Bar at={item.part} look={look} trial={run.dryRun} /></>;
   return (
     <>
       {over ? `Last seen: ${text}` : item.took !== undefined ? <>{text}, <span className="time">{lasting(item.took)}</span></> : <>{text}<Elapsed since={since} after={text.endsWith('…') ? ' ' : ', '} /></>}{run.attempt ? `. Try ${run.attempt}` : null}
@@ -180,9 +180,23 @@ export function Progress({ run, item, barOnly = false }: { run: Run; item: RunIt
 export const RunMark = ({ item }: { item: RunItem }) => (item.state === 'unknown' ? <Mark kind="none" name="No result" />
   : item.state === 'waiting' ? <Mark kind="none" name="Waiting" />
   : item.mode === 'rollback' ? <Mark kind="back" tone="run" name="Rolling back" /> : <Mark kind="run" name="Deploying" />);
-export const RunCell = ({ run, item }: { run: Run; item: RunItem }) => (
-  <Cell tone="going" mark={<RunMark item={item} />} top={item.to === null ? 'Version not known' : <Ver app={item.app} v={item.to} />} sub={<Progress run={run} item={item} barOnly />} />
-);
+/** What an environment shows of an app, in the matrix and on the card of its page. Both take it from here, so they never say two things. Until its job begins, that is what runs now. */
+export function useShown(app: App, env: EnvId, pale = false) {
+  const { snapshot, at } = useBoard();
+  const here = snapshot.apps[app.id]?.[env];
+  const now = at(env).current(app); // whichever is chosen
+  const runs = now && now.item.state !== 'waiting' ? now.item : null;
+  const { kind, name, tone } = healthOf(here);
+  const v = runs ? runs.to : here?.version ?? null;
+  const version = v === null ? 'Not known' : <Ver app={app.id} v={v} />;
+  return {
+    here, now, runs, kind, name, tone: runs ? '' : tone,
+    mark: now ? <RunMark item={now.item} /> : <Mark kind={kind} tone={kind === 'ok' && pale ? 'before' : kind} name={name} />,
+    // Git asks for it, but it does not run yet, so the version alone would say too much.
+    version: !runs && kind === 'run' ? <>To {version}</> : version,
+    bar: now ? <Progress {...now} barOnly /> : null,
+  };
+}
 
 /** What a release brings. Changes that cannot be told are never shown as none. The title can become another one with them, so it has one line, and the list of changes has all of a long one. */
 export function What({ r }: { r: Release }) {

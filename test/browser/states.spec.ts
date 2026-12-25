@@ -63,7 +63,7 @@ test.describe('what is not known', () => {
     await expect(cell).toHaveText('To 2.8.1Deploying');
     await expect(mark(cell, 'Deploying')).toHaveClass('mark run');
     await checkout(page, 'syncing');
-    await expect(stage(page, 'Production')).toContainText('DeployingTo 2.8.1');
+    await expect(stage(page, 'Production')).toContainText('To 2.8.1Deploying');
     await expect(mark(releaseRow(page, '2.8.1'), 'Deploying')).toBeVisible();
     await expect(main(page)).not.toContainText('Running now');
     await page.goto('?row=syncing#/deployments');
@@ -1331,13 +1331,69 @@ test.describe('the matrix while an app deploys', () => {
     ] as const) {
       await page.goto('about:blank');
       await dashboard(page, state); // as after a reload
-      await expect(production(page, app), state).toHaveText(version);
+      await expect(production(page, app), state).toHaveText(state.endsWith('-failed') ? `${version}Failing` : version);
       await expect(mark(production(page, app), sign), state).toBeVisible();
       await expect(bar(production(page, app)), state).toHaveAccessibleName(name);
       await expect(production(page, app).getByRole('link'), state).toHaveCount(0);
       const line = panel(page).getByRole('listitem').filter({ has: page.getByRole('link', { name: app, exact: true }) });
       await expect(line, state).toContainText(words);
       await expect(line.getByRole('link', { name: `Open in GitHub: ${app}` }), state).toBeVisible();
+    }
+  });
+
+  test('at every moment the card of the app has the mark, the version and the bar of the cell in the matrix', async ({ page }) => {
+    const whole = (within: Locator) => within.evaluate((el) => ({
+      mark: el.querySelector('.mark')!.getAttribute('aria-label') ?? el.querySelector('.mark')!.textContent,
+      version: el.querySelector('.top, .version')!.textContent, bar: el.querySelector('.progress')?.getAttribute('aria-label'),
+    }));
+    for (const [state, app = 'checkout'] of [['live'], ['part-1'], ['running'], ['order-running'], ['order-running', 'catalog'], ['part-3'], ['part-3-syncing'], ['part-3-failed'], ['part-4'], ['part-4-again'],
+      ['part-4-failed'], ['part-done'], ['part-done-again'], ['second-try'], ['item-lost'], ['run-failed'], ['running-syncing'], ['trial-checks'], ['trial-disobeyed'],
+      ['syncing'], ['unknown'], ['failed-unknown'], ['failed-known'], ['waits-unhealthy'], ['waits-failed'], ['waits-syncing'], ['four-stage-running']]) {
+      await page.goto('about:blank');
+      await dashboard(page, state!);
+      const name = app === 'catalog' ? 'Catalog' : 'Checkout';
+      const cells: Record<string, Awaited<ReturnType<typeof whole>>> = {};
+      for (const cell of await row(page, name).locator('td[data-label]').all()) cells[(await cell.getAttribute('data-label'))!] = await whole(cell);
+      expect(Object.keys(cells).length, state).toBeGreaterThan(1);
+      await row(page, name).getByRole('link', { name, exact: true }).click();
+      await expect(page.locator('#page-title')).toHaveText(name);
+      for (const [env, cell] of Object.entries(cells)) expect(await whole(stage(page, env)), `${state}, ${env}`).toEqual(cell);
+    }
+  });
+
+  test('while an app waits, its card says what runs now and how it is', async ({ page }) => {
+    for (const [state, text] of [['part-1', 'Production2.6.0Healthy'], ['waits-unhealthy', 'Production2.6.0Not healthy'], ['waits-failed', 'Production2.6.02.8.0 failed'], ['waits-syncing', 'ProductionTo 2.6.0Deploying']] as const) {
+      await page.goto('about:blank');
+      await checkout(page, state);
+      await expect(stage(page, 'Production'), state).toHaveText(new RegExp(`^${text}(Roll back…)?$`));
+      await expect(bar(stage(page, 'Production')), state).toHaveAccessibleName('Part 2 of 5: Pipeline checks');
+    }
+  });
+
+  test('a failure during a run is said in words in the matrix, on the card and in the table below it, and nothing gets higher', async ({ page }) => {
+    for (const width of [1280, 700, 360]) {
+      await page.setViewportSize({ width, height: 900 });
+      for (const [state, env] of [['part-3', 'Production'], ['part-4', 'Production'], ['four-stage-part-3', 'Stage']] as const) {
+        await page.goto('about:blank');
+        await dashboard(page, state);
+        const failed = state === 'four-stage-part-3' ? 'four-stage-failing' : `${state}-failed`;
+        const height = async (el: Locator) => (await el.boundingBox())!.height;
+        const cell = row(page, 'Checkout').locator(`td[data-label="${env}"]`);
+        let before = await height(row(page, 'Checkout'));
+        await show(page, failed);
+        await expect(cell, state).toHaveText('2.8.1Failing');
+        await expect(bar(cell), state).toHaveAccessibleName(/, failed$/);
+        expect(await cell.evaluate((el) => { const range = document.createRange(); range.selectNodeContents(el); return range.getBoundingClientRect().bottom <= el.getBoundingClientRect().bottom + 4; }), `${state} at ${width} px: nothing stands out of its cell, but for the edge of a letter`).toBe(true);
+        expect(await height(row(page, 'Checkout')), `${state} at ${width} px`).toBe(before);
+        await page.goto('about:blank');
+        await checkout(page, state);
+        if (env === 'Stage') { await page.getByRole('radio', { name: env }).locator('..').click(); await expect(page.getByRole('radio', { name: env })).toBeChecked(); }
+        before = await height(stage(page, env));
+        await show(page, failed);
+        for (const place of [stage(page, env), releaseRow(page, '2.8.1')]) await expect(place, state).toContainText('Failing');
+        expect(await page.evaluate(() => document.documentElement.scrollWidth), `${state}: the page does not scroll sideways`).toBeLessThanOrEqual(width);
+        expect(await height(stage(page, env)), `the card, ${state} at ${width} px`).toBe(before);
+      }
     }
   });
 

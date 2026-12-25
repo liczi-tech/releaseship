@@ -5,7 +5,7 @@ import { appStatus, gateEnv, goesTo, headline, releasesBetween, type Status } fr
 import { useBoard, type Environment } from './context.ts';
 import { Arrow, Chevron, Mark } from './marks.tsx';
 import { byName, type Order } from './order.ts';
-import { AfterFailure, ago, AppLink, Cell, Count, healthOf, ManualSteps, Nothing, plural, Progress, ReleaseHere, RunCell, Select, Ver, What } from './parts.tsx';
+import { AfterFailure, ago, AppLink, Cell, Count, healthOf, ManualSteps, Nothing, plural, ReleaseHere, Select, useShown, Ver, What } from './parts.tsx';
 
 export const NOT_VISIBLE = 'New builds are not visible: this app has no test environment';
 /** Whether an app that the board cannot release goes out by tag. */
@@ -42,20 +42,13 @@ export function Reason({ app, st }: { app: App; st: Status }) {
 }
 
 function EnvCell({ app, env, st }: { app: App; env: Environment; st: Status }) {
-  const { snapshot, goal, at } = useBoard();
+  const { goal } = useBoard();
+  const { here, now, kind, name, tone, mark, version, bar } = useShown(app, env.id, env.id === goal.id && Boolean(st.waiting));
   if (!(env.id in app.versions)) return <Nothing>Not used</Nothing>;
-  const here = snapshot.apps[app.id]?.[env.id];
-  const now = at(env.id).current(app); // whichever is chosen
-  if (now && now.item.state !== 'waiting') return <RunCell {...now} />;
-  const { kind, name, tone } = healthOf(here);
+  if (now) return <Cell tone="going" mark={mark} top={version} sub={bar} />;
   // The page of the app says why, and so does the last column when it is what stands in the way.
-  if (!here) return <Cell tone="words" mark={<Mark kind={kind} name={name} />} top={name} />;
-  const version = here.version === null ? 'Not known' : <Ver app={app.id} v={here.version} />;
-  if (now) return <Cell tone="going" mark={<Mark kind="none" name="Waiting" />} top={version} sub={<Progress {...now} barOnly />} />;
-  const mark = <Mark kind={kind} tone={kind === 'ok' && env.id === goal.id && st.waiting ? 'before' : kind} name={name} />;
+  if (!here) return <Cell tone="words" mark={mark} top={name} />;
   if (here.wanted) return <Cell tone={tone} mark={mark} top={version} sub={<><Ver app={app.id} v={here.wanted} /> failed</>} />;
-  // Git asks for it, but it does not run yet, so the version alone would say too much.
-  if (here.health === 'syncing') return <Cell mark={mark} top={<>To {version}</>} sub={name} />;
   return <Cell tone={tone} mark={mark} top={version} sub={kind === 'ok' ? ago(here.at) : name} />;
 }
 

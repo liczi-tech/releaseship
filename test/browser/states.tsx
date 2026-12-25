@@ -72,6 +72,8 @@ const ROWS: Record<string, (s: Snapshot) => void> = {
   // Checkout waits for Production, and nobody could read its result on Test.
   'four-gap': (s) => { four(s); Object.assign(s.apps.checkout!.test!, { health: 'unknown', unread: 'failed' }); s.apps.checkout!.dev = { version: V['2.8.1'], health: 'healthy', at: before(120) }; },
   'four-stage-running': (s) => { four(s); s.runs = [run({ env: 'stage', items: [item({ from: V['2.8.0'] })] })]; },
+  'four-stage-part-3': (s) => { four(s); s.runs = [run({ env: 'stage', items: [item({ from: V['2.8.0'], part: 3 })] })]; },
+  'four-stage-failing': (s) => { four(s); s.runs = [run({ env: 'stage', items: [item({ from: V['2.8.0'], part: 3, result: 'failed' })] })]; },
   // The same run failed, and meanwhile the file stopped naming more than one environment.
   'four-stage-failed-last': (s) => { four(s); delete (s.config.targets.cluster as { environments?: string[] }).environments; s.runs = [run({ env: 'stage', status: 'failed', items: [item({ from: V['2.8.0'], state: 'failed' })] })]; },
   // Somebody else started a run whose name does not say where it goes.
@@ -102,6 +104,10 @@ const ROWS: Record<string, (s: Snapshot) => void> = {
   running: (s) => { s.runs = [run({})]; },
   // Each part, as a live source reports it.
   'part-1': (s) => { s.runs = [run({ items: [item({ state: 'waiting', part: 1 })] })]; },
+  // What runs now is not well, and the next version waits for its checks.
+  'waits-unhealthy': (s) => { s.apps.checkout!.prod!.health = 'degraded'; s.runs = [run({ items: [item({ state: 'waiting', part: 1 })] })]; },
+  'waits-failed': (s) => { s.apps.checkout!.prod!.wanted = V['2.8.0']; s.runs = [run({ items: [item({ state: 'waiting', part: 1 })] })]; },
+  'waits-syncing': (s) => { s.apps.checkout!.prod!.health = 'syncing'; s.runs = [run({ items: [item({ state: 'waiting', part: 1 })] })]; },
   'part-3': (s) => { s.runs = [run({ items: [item({ part: 3 })] })]; },
   'part-3-syncing': (s) => { s.runs = [run({ items: [item({ part: 3, result: 'running' })] })]; },
   'part-3-failed': (s) => { s.runs = [run({ items: [item({ part: 3, result: 'failed' })] })]; },

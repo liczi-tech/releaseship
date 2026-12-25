@@ -56,6 +56,16 @@ test('a run whose environment nobody knows: the app is busy everywhere, no colum
   await expect(page.getByRole('button', { name: 'Roll back Checkout', exact: true })).toBeEnabled();
 });
 
+test('on the page of an app the name of the group says what is chosen, also where the app cannot be released to it', async ({ page }) => {
+  await open(page, 'four', '#/apps/search?to=stage'); // the workflow of Search releases only to Production
+  const group = page.getByRole('group', { name: 'Release to' });
+  await expect(group).toHaveAccessibleName('Release to, now Stage');
+  await expect(group.getByRole('radio')).toHaveCount(1);
+  await expect(group.getByRole('radio')).not.toBeChecked();
+  await choose(page, 'Production');
+  await expect(group).toHaveAccessibleName('Release to, now Production');
+});
+
 test('a refusal for Stage that comes while Production is on the screen says that it is for Stage', async ({ page }) => {
   await open(page, 'four', '#/?to=stage');
   await pick(page, 'Checkout').check();

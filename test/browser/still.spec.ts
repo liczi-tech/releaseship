@@ -85,3 +85,36 @@ test('what is cut in a closed row is whole when it is open, and for a screen rea
   await more.click();
   await expect(page.locator('.more')).toHaveCount(0);
 });
+
+/** For each button: how far the middle of the words is from its middle, where button and words are, and the room on both sides of the check mark as it is drawn. */
+const buttons = (page: Page) => page.locator('label.goes').evaluateAll((all) => all.map((button) => {
+  const [box, range, sign] = [button.getBoundingClientRect(), document.createRange(), button.querySelector('path')!];
+  range.selectNodeContents([...button.childNodes].find((n) => n.nodeType === Node.TEXT_NODE)!);
+  const [words, mark] = [range.getBoundingClientRect(), sign.getBoundingClientRect()]; // without the thickness of the line
+  const half = parseFloat(getComputedStyle(sign).strokeWidth) * button.querySelector('svg')!.getBoundingClientRect().width / 16 / 2;
+  const round = (n: number) => Math.round(n * 100) / 100;
+  return {
+    off: Math.abs(words.left + words.width / 2 - box.left - box.width / 2),
+    place: [box.x, box.y + scrollY, box.width, box.height, words.x, words.width].map(round).join(' '),
+    shown: getComputedStyle(sign).visibility === 'visible',
+    room: [mark.left - half - box.left - button.clientLeft, words.left - mark.right - half].map(round),
+  };
+}));
+for (const width of [360, 640, 700, 960, 1280, 1920]) for (const hash of ['#/', '#/apps/checkout']) {
+  test(`"Release here" stands in the middle, chosen or not, and the check mark touches nothing: ${hash} at ${width} px`, async ({ page }) => {
+    await page.setViewportSize({ width, height: 900 });
+    let places: string[] | undefined;
+    for (const [i, env] of ENVS.entries()) {
+      await page.goto(`${hash}?to=${env === 'Production' ? 'prod' : env.toLowerCase()}`);
+      await expect(goal(page, env)).toBeChecked();
+      const found = await buttons(page);
+      expect(found.map((b) => b.shown)).toEqual(ENVS.map((_, n) => n === i));
+      for (const { off, room } of found) {
+        expect(off, `${env} is chosen`).toBeLessThanOrEqual(1);
+        expect(Math.min(...room), `the room beside the check mark: ${room}`).toBeGreaterThanOrEqual(1);
+      }
+      places ??= found.map((b) => b.place);
+      expect(found.map((b) => b.place), `${env} is chosen`).toEqual(places);
+    }
+  });
+}

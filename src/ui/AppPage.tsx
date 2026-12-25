@@ -5,7 +5,7 @@ import { appStatus, earlierVersions, gateEnv, goesTo, neededRows, releaseAction,
 import { useBoard, type Environment, type Page } from './context.ts';
 import { NOT_VISIBLE, Reason } from './Dashboard.tsx';
 import { Mark, Waiting } from './marks.tsx';
-import { ago, AfterFailure, BackButton, Cell, CountsFromBefore, healthOf, ManualSteps, Nothing, Older, Outside, PickButton, plural, Progress, ReleaseHere, RunMark, sentence, Unready, Ver, What, WithAction } from './parts.tsx';
+import { ago, AfterFailure, BackButton, Cell, CountsFromBefore, healthOf, ManualSteps, Nothing, Older, Outside, PickButton, plural, Progress, ReleaseHere, RunMark, sentence, Unready, useShown, Ver, What, WithAction } from './parts.tsx';
 
 const noRecord = (d: Deployment | undefined) => (d?.unread ? 'The result of this version was not read' : 'No result was recorded for this version');
 
@@ -27,28 +27,22 @@ const Wire = ({ kind, children }: { kind: string; children: ReactNode }) => (
 );
 
 function Stage({ app, env, manual, arrived }: { app: App; env: Environment; /** A person releases there. */ manual: boolean; arrived: boolean }) {
-  const { config, snapshot, goal, goals, at, gap } = useBoard();
+  const { config, snapshot, goal, goals, gap } = useBoard();
   const back = wayBack(config, app, snapshot, env.id);
-  const here = snapshot.apps[app.id]?.[env.id];
+  const { here, now, runs, kind, name, tone, mark, version, bar } = useShown(app, env.id);
   /** Only here are buttons. */
   const chosen = env.id === goal.id;
   const roomy = useRef(false); // a failure needs more lines than a good result
   roomy.current ||= here?.unread === 'loading';
-  const now = at(env.id).current(app);
-  const { kind, name, tone } = healthOf(here);
-  const version = !here || here.version === null ? 'Not known' : <Ver app={app.id} v={here.version} />;
-  // Git asks for the new version before it runs, so the version alone would say too much.
-  const moving = Boolean(here && !here.wanted && (here.health === 'syncing' || (here.health === 'unknown' && now?.item.state === 'running' && now.item.to === here.version)));
   const sync = here?.sync === 'out' ? 'out of sync' : snapshot.kind === 'demo' && 'in sync';
   return (
     <li className={`stage card${arrived ? ' arrived' : ''}${chosen && goals.length > 1 ? ' goal' : ''}${roomy.current ? ' roomy' : ''}`}>
-      {now ? <RunMark item={now.item} /> : <Mark kind={kind} name={name} />}
-      <div className="grow"><h2>{env.name}</h2><p className="version">{now ? now.item.to === null ? 'Not known' : <Ver app={app.id} v={now.item.to} /> : moving ? 'Deploying' : version}</p>
-        {now ? <div className="sub"><Progress {...now} barOnly /></div>
-          : <p className={`sub ${tone}`}>{!here ? gap(app, env.id) ?? name
-            : here.wanted ? <><Ver app={app.id} v={here.wanted} /> failed</>
-              : moving ? <>To {version}</>
-                : sentence([kind === 'drift' ? 'Healthy' : name, sync, ago(here.at)])}</p>}
+      {mark}
+      <div className="grow"><h2>{env.name}</h2><p className="version">{version}</p>
+        <div className={`sub ${tone}`}>{runs ? null : !here ? gap(app, env.id) ?? name
+          : here.wanted ? <><Ver app={app.id} v={here.wanted} /> failed</>
+            : now || kind === 'run' ? name // the bar needs the room
+              : sentence([kind === 'drift' ? 'Healthy' : name, sync, ago(here.at)])}{bar}</div>
       </div>
       {chosen && here && !now && snapshot.unread?.[app.id] === 'loading' ? <Unready app={app} unread="loading" look="quiet" /> : null}
       {chosen && back ? <BackButton app={app} version={back} pick /> : null}
@@ -240,10 +234,12 @@ export function AppPage({ app, from, arrived }: { app: App; from: Page; arrived:
         <div><a className="back" href={link(from === 'deployments' ? '/deployments' : '/')}>{from === 'deployments' ? 'Deployments' : 'Dashboard'}</a>
           <h1 id="page-title" tabIndex={-1}>{app.name}</h1><p className="sub">{app.paths ? `${app.repo}: ${app.paths.join(', ')}` : app.repo}</p></div>
         {st.kind === 'ready' && !busy(app) ? <PickButton app={app} version={st.to!} primary /> : st.guess === 'ready' && !busy(app) ? <Unready app={app} unread={st.unread!} look="primary" />
-          : button.current && !busy(app) ? <button className="btn primary" disabled>{st.kind === 'same' ? 'Nothing waits' : 'Not ready'}</button> : null}
+          : button.current && !busy(app) ? <button className="btn primary" disabled>{st.kind === 'same' ? 'Nothing waits' : 'Not ready'}</button>
+            // On a phone it has a line of its own, which stays, so the cards below stand still when another environment is chosen.
+            : goals.length > 1 ? <button className="btn primary phone" disabled>{st.kind === 'same' && !busy(app) ? 'Nothing waits' : 'Not ready'}</button> : null}
       </div>
       {late ? null : notices}
-      {goals.length > 1 ? <div role="group" aria-label="Release to">{flow}</div> : flow}
+      {goals.length > 1 ? <div role="group" aria-label={`Release to, now ${goal.name}`}>{flow}</div> : flow}
       {loading ? <div className="card"><Waiting small text="Loading the releases…" /></div> : releases.length ? <div className="card">
         <table className="versions">
           <thead><tr><th scope="col"><span className="top">Release</span></th>{before ? <th scope="col"><span className="top">{before.name}</span></th> : null}<th scope="col"><span className="top">{goal.name}</span></th></tr></thead>
