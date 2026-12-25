@@ -93,7 +93,7 @@ input[type="checkbox"] { width: 18px; height: 18px; flex: none; accent-color: li
 .release-to { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 12px; font-weight: 600; }
 .release-to .themes { grid-template-columns: none; grid-auto-flow: column; }
 .release-to .themes button { min-height: 34px; padding: 0 16px; font-size: 14px; }
-.release-to .themes button[aria-pressed="true"] { background: var(--blue); color: #fff; font-weight: 600; }
+.release-to .themes button[aria-pressed="true"] { background: var(--blue); color: #fff; font-weight: 600; forced-color-adjust: none; } /* also where the system takes the colours away */
 .who { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 0 8px; padding: 0 10px; font-size: 13px; color: var(--quiet); overflow-wrap: anywhere; }
 .who strong { color: var(--text); }
 .who .link { padding: 0; }
