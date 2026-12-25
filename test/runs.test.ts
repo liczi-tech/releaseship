@@ -273,7 +273,7 @@ test('runs: a job that GitHub shows only as long as nobody knows its apps does n
 
 test('runs: a result since the run began counts more than what a read says that has only an older one', async () => {
   const going = { status: 'in_progress', conclusion: null };
-  const w = gitHub([{ run: run(going), jobs: [planned, job('checkout', going)] }]);
+  const w = gitHub([{ run: run(going), jobs: [planned, job('checkout', { ...going, completed_at: null })] }]);
   const good = deployed('checkout', 'done', { url: 'x', reportedAt: '2026-12-23T23:06:30Z' });
   assert.deepEqual((await w.show([good])).map((r) => [r.items[0]!.part, r.items[0]!.result]), [[4, 'done']]);
   w.all = [{ run: run(), jobs: [planned, job('checkout')] }];

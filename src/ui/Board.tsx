@@ -67,7 +67,10 @@ function useFocusKept() {
     if (!last.current || last.current.isConnected || document.activeElement !== document.body) return;
     // Its row can have moved to another group, where it is a new element.
     const key = last.current.getAttribute('data-key');
-    if (key) document.querySelector<HTMLElement>(`[data-key="${CSS.escape(key)}"]`)?.focus({ preventScroll: true });
+    if (key) { // the same one can be in the table and in the list
+      const same = [...document.querySelectorAll<HTMLElement>(`[data-key="${CSS.escape(key)}"]`)];
+      (same.find((el) => (el.closest('.list') !== null) === inList.current) ?? same[0])?.focus({ preventScroll: true });
+    }
     if (document.activeElement !== document.body) return;
     for (const id of inList.current ? ['list-title', 'page-title'] : ['page-title']) {
       document.getElementById(id)?.focus({ preventScroll: true });
@@ -230,10 +233,12 @@ function BoardOf({ source, viewer }: { source: Source; viewer: Viewer | null }) 
       }
       if (run.status === 'done' && run.dryRun && was?.status !== 'done') news.push(TRIAL);
       for (const item of run.items) {
-        const { state, part } = was?.items.find((i) => i.app === item.app) ?? {};
+        const { state, part, result } = was?.items.find((i) => i.app === item.app) ?? {};
         const nameOf = (id: AppId) => snapshot.config.apps.find((a) => a.id === id)?.name;
         const name = nameOf(item.app);
-        if ((state === item.state && part === item.part && was?.attempt === run.attempt) || !name) continue;
+        /** Bad news, or a good result that does not hold any more. */
+        const turned = result !== item.result && (item.result === 'failed' || part === 4);
+        if ((state === item.state && part === item.part && was?.attempt === run.attempt && !turned) || !name) continue;
         const what = `${name}${item.to === null ? '' : ` ${versionLabel(snapshot, item.app, item.to)}`}`;
         // Each new part once, and never the time.
         if (['waiting', 'running'].includes(item.state)) {
@@ -245,7 +250,7 @@ function BoardOf({ source, viewer }: { source: Source; viewer: Viewer | null }) 
         if (item.state === 'unknown') news.push(`${what}: no result`);
         if (item.state !== 'failed' && (item.state !== 'done' || run.dryRun)) continue;
         const bad = item.state === 'failed';
-        if (!bad && item.result !== 'done') { news.push(`${what}: the run ended, and no result was reported`); continue; }
+        if (!bad && item.result !== 'done') { news.push(`${what}: the run ended, and ${item.result === 'running' ? 'Argo CD still deploys' : 'no result was reported'}`); continue; }
         const text = bad ? `${what} failed` : `${what} runs on ${snapshot.config.environments.at(-1)!.name}`;
         news.push(text);
         if (item.mode !== 'deploy') setToast({ text, bad, on: true });
@@ -314,7 +319,8 @@ function BoardOf({ source, viewer }: { source: Source; viewer: Viewer | null }) 
     return null;
   };
   const current = (a: App) => itemIn(snapshot.runs, a.id);
-  const sent = started.filter((s) => !isVisible(s, snapshot));
+  const isLate = (s: Started) => Date.now() - s.at > SHOWS_UP_MS;
+  const sent = started.filter((s) => !isVisible(s, snapshot)).map((s) => (isLate(s) ? { ...s, run: { ...s.run, items: s.run.items.map((i) => ({ ...i, state: 'unknown' as const })) } } : s));
   const isSent = (id: AppId) => sent.some((s) => s.apps.includes(id));
   const held = lost.filter((s) => fateOf(snapshot, s) === 'held');
   const isHeld = (id: AppId) => held.some((s) => s.app === id);
@@ -323,6 +329,11 @@ function BoardOf({ source, viewer }: { source: Source; viewer: Viewer | null }) 
   const busy = (a: App) => !mayAsk(a) || isHeld(a.id);
   const plan = planList(config, snapshot, list).filter((i) => !busy(i.app));
 
+  /** What a call asks for, as a run in its first part. */
+  const askedRun = ({ items, inOrder }: ReleaseRequest, seen: Snapshot, at: string): Run => ({
+    id: `asked-${items.map((i) => i.app).join()}`, url: null, startedBy: 'board', at, inOrder, dryRun: seen.dryRun, status: 'running', refusal: [],
+    items: items.map((i) => ({ ...i, mode: deployMode(seen.releases[i.app], i.from, i.to), state: 'waiting', part: 0, url: null })),
+  });
   /** One call to the source. Never repeated: when no answer came back, it may have started, and its apps are held.
       `anyway`: the person confirmed that a held app may run twice. `seen`: what was on the screen, which can be older than what the source has now. */
   async function send(request: ReleaseRequest, anyway = false, seen: Snapshot = snapshot!): Promise<Problem | null> {
@@ -335,11 +346,7 @@ function BoardOf({ source, viewer }: { source: Source; viewer: Viewer | null }) 
     const unsure = anyway ? undefined : apps.find(pending.current.held);
     if (unsure) return { code: 'maybe-started', text: `An earlier start of ${nameOf(unsure)} got no answer. Confirm first that it may run twice.`, app: unsure };
     for (const id of apps) calling.current.add(id);
-    const at = Date.now();
-    const asked: Run = {
-      id: `asked-${at}-${apps.join()}`, url: null, startedBy: 'board', at: new Date(at).toISOString(), inOrder: request.inOrder, dryRun: seen.dryRun, status: 'running', refusal: [],
-      items: request.items.map((i) => ({ ...i, mode: deployMode(seen.releases[i.app], i.from, i.to), state: 'waiting', part: 0, url: null })),
-    };
+    const asked = askedRun(request, seen, new Date().toISOString());
     setAsking((all) => [asked, ...all]);
     say(`Checking and requesting: ${names}`);
     const { runs, deployments } = source.getSnapshot() ?? seen; // the board can be gone since
@@ -362,6 +369,7 @@ function BoardOf({ source, viewer }: { source: Source; viewer: Viewer | null }) 
           return { app: id, to, call: apps, starts: (earlier?.starts ?? 0) + 1, known: earlier?.known ?? known, at };
         })]);
       }
+      say(''); // so that the same words are heard again with the next try
       return problem;
     } finally {
       for (const id of apps) calling.current.delete(id);
@@ -381,7 +389,11 @@ function BoardOf({ source, viewer }: { source: Source; viewer: Viewer | null }) 
     const groups = snapshot!.can.orderAcrossTargets ? [items] : splitByTarget(config, items);
     const no: Problem[] = [];
     setList((now) => new Map([...now].filter(([id]) => items.some((i) => i.app === id) || isHeld(id)))); // what else could not go out now is not kept for later
+    // The bars of all begin at the click. Those that wait for the call before have no time yet.
+    const next = groups.map((items) => askedRun({ items, inOrder: false, block: null }, snapshot!, ''));
+    setAsking((all) => [...next, ...all]);
     for (const [n, group] of groups.entries()) {
+      setAsking((all) => all.filter((r) => r !== next[n]));
       // While an earlier call was open, a person may have taken an app out again, or started it another way.
       const still = n === 0 ? group : group.filter((i) => latest.current.get(i.app) === i.to && !pending.current.held(i.app) && !pending.current.sent(i.app));
       if (still.length === 0) continue;
@@ -440,7 +452,7 @@ function BoardOf({ source, viewer }: { source: Source; viewer: Viewer | null }) 
           <ReleaseList runs={snapshot.runs.filter((r) => seen.has(r.id) || started.some((s) => isRunOf(s, r)))} sent={sent} held={held} refusals={refusals} inOrder={inOrder} setInOrder={setInOrder}
             open={sheet} setOpen={setSheet} sending={sending || over} approve={() => void approve()} say={say}
             allow={(id) => { setLost((all) => all.filter((s) => s.app !== id)); say(`${nameOf(id)} can be released again`); }}
-            clear={sent.some((s) => Date.now() - s.at < SHOWS_UP_MS) ? null : () => { setSeen(new Set()); setStarted([]); setRefusals([]); setSheet(false); }} />
+            clear={sent.some((s) => !isLate(s)) ? null : () => { setSeen(new Set()); setStarted([]); setRefusals([]); setSheet(false); }} />
         </>,
       )}
       {/* The dialog keeps showing the board from when it was opened, because that is what the person approves. */}

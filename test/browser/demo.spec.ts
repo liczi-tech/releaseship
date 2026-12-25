@@ -178,7 +178,8 @@ test.describe('approving', () => {
     await pick(page, 'Catalog').check();
     await pick(page, 'Checkout').check();
     await approve(page).click();
-    for (const part of ['Pipeline checks', 'Writing to Git', 'Argo CD deploys']) for (const name of ['Catalog', 'Checkout']) await expect(approved(page, name)).toContainText(part);
+    await expect(approved(page, 'Checkout')).toContainText('Pipeline checks');
+    for (const part of ['Pipeline checks', 'Writing to Git', 'Argo CD deploys']) await expect(approved(page, 'Catalog')).toContainText(part);
     await expect(pick(page, 'Checkout')).toHaveCount(0);
     await expect(approved(page, 'Catalog')).toContainText('Runs on Production');
     await expect(approved(page, 'Checkout')).toContainText('Runs on Production');

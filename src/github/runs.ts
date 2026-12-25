@@ -29,8 +29,10 @@ interface Proof {
   since: number;
   /** Git got this version. */
   written: boolean;
-  /** The newest result. `first`: since when it is this one. */
-  result: { is: 'running' | 'done' | 'failed'; at: number; first: number } | null;
+  /** The newest result. `first`: since when it is this one, when somebody can tell. */
+  result: { is: 'running' | 'done' | 'failed'; at: number; first?: number } | null;
+  /** When it was good, for the time that the release took. */
+  good?: number;
   part: Part;
 }
 /** Of two results of the same second the one that says less good. */
@@ -65,13 +67,16 @@ export function createRuns({ github, person, now }: { github: GitHub; /** Who is
   const isOver = (run: Known) => run.status === 'completed' && run.jobs !== null && (run.jobs.every(isDone) || !justEnded(run));
   /** What the workflow said about a job that failed, by the number of the job. */
   const said = new Map<number, string[]>();
-  /** How often each was asked for. */
+  /** How often each was asked for, and all of them. */
   const asked = new Map<number, number>();
+  let askedInAll = 0;
   const unheard = (jobs: Job[]) => jobs.filter((j) => ['failure', 'timed_out'].includes(j.conclusion ?? '') && !said.has(j.id));
   const justEnded = (run: Known) => Date.parse(run.updated) > now() - JUST_ENDED;
   const starts: Start[] = [];
   /** By run, try, app and version. */
   const proofs = new Map<string, Proof>();
+  /** Versions that the name of a run cuts, once they were found. A read that lost the releases does not take them back. */
+  const wholes = new Map<string, Version>();
   /** What the last look at the versions that are being written brought. */
   let facts: Fact[] = [];
 
@@ -93,13 +98,15 @@ export function createRuns({ github, person, now }: { github: GitHub; /** Who is
     if (run.status === 'completed' && !old?.jobs && !justEnded(run)) { known.set(id, run); return; }
     const found = await orNull((async () => {
       const { jobs } = await github.rest('GET', path(repo, 'actions', 'runs', id, 'jobs'), { per_page: '100' });
+      // At least one job runs in each try. When all of them ended before it began, GitHub still tells about the try before.
+      if (run.attempt > 1 && jobs.length && (jobs as Job[]).every((j) => Date.parse(j.completed_at ?? '') < Date.parse(run.began))) return null;
       return [...Map.groupBy(jobs as Job[], (j) => j.name).values()].map((same) => same.reduce((a, b) => (b.id > a.id ? b : a)));
     })());
     if (found) {
       run.jobs = found;
       // While the run goes on one at a time, so that it never costs more than three requests every ten seconds.
       const open = unheard(found).sort((a, b) => (asked.get(a.id) ?? 0) - (asked.get(b.id) ?? 0));
-      await Promise.all((run.status === 'completed' ? open : open.slice(0, 1)).map(async (j) => { asked.set(j.id, (asked.get(j.id) ?? 0) + 1); const texts = await orNull(reasons(repo, j)); if (texts) said.set(j.id, texts); }));
+      await Promise.all((run.status === 'completed' ? open : open.slice(0, 1)).map(async (j) => { askedInAll++; asked.set(j.id, (asked.get(j.id) ?? 0) + 1); const texts = await orNull(reasons(repo, j)); if (texts) said.set(j.id, texts); }));
     } else if (old?.jobs && old.attempt === run.attempt) return; // the next read tries again
     known.set(id, grown(known.get(id), run)); // another read may have been faster
   }
@@ -137,11 +144,13 @@ export function createRuns({ github, person, now }: { github: GitHub; /** Who is
     }
   }
   const isShow = (title: string) => /^Show /.test(title);
+  const isTrial = (run: Known) => starts.find((s) => s.id === run.id)?.dryRun ?? isShow(run.title);
 
-  /** Adds what these say about a version since a time. Newest first, and only the first one of an app is what Git asks for now. */
-  function prove(proof: Proof, app: AppId, to: Version | null, all: Fact[]) {
+  /** Adds what these say about a version while a job ran. `end` is not a number until it ended: what Git got later came from another run. */
+  function prove(proof: Proof, app: AppId, to: Version | null, all: Fact[], end: number) {
     const { since } = proof;
-    const mine = all.filter((f) => f.app === app);
+    // Newest first, so the first one is what Git asked for last.
+    const mine = all.filter((f) => f.app === app && !(Date.parse(f.at) > end));
     const found = mine.find((f) => f.to === to);
     if (!found) return;
     const written = found.url !== null && Date.parse(found.at) >= since;
@@ -150,7 +159,11 @@ export function createRuns({ github, person, now }: { github: GitHub; /** Who is
     if (found.status === 'unknown' || !(at >= since) || !(written || found === mine[0])) return;
     const { status: is } = found;
     const old = proof.result;
-    if (!old || at > old.at || (at === old.at && WORSE[is] > WORSE[old.is])) proof.result = { is, at, first: old?.is === is ? old.first : at };
+    if (old && !(at > old.at || (at === old.at && WORSE[is] > WORSE[old.is]))) return;
+    // The job waits for the result, so a good one after it belongs to a later sync.
+    const first = old?.is === is ? old.first : at > end ? proof.good : at;
+    proof.result = { is, at, first };
+    if (is === 'done') proof.good = first;
   }
 
   /** One run as the board shows it, or null when it has only apps of somebody else. */
@@ -167,8 +180,14 @@ export function createRuns({ github, person, now }: { github: GitHub; /** Who is
     for (const { name } of jobs) if (name !== 'plan' && isApp(name) && !listed.some((e) => e.app === name)) listed.push({ app: name, to: null });
     if (!start && listed.length === 0 && whole && apps.every((e) => e.to !== null) && settled) return null;
     const page = `https://github.com/${run.repo}/actions/runs/${run.id}`;
+    const wholeOf = (app: AppId, to: string) => {
+      const key = `${app}@${to}`;
+      const found = fullVersion(releases[app], to) ?? wholes.get(key);
+      if (found) wholes.set(key, found);
+      return found;
+    };
     const items: Pick<RunItem, 'app' | 'from' | 'to' | 'mode'>[] = start?.items
-      ?? listed.map(({ app, to }) => ({ app, from: null, to: to && (fullVersion(releases[app], to) ?? to.replace(/^sha-(?=[0-9a-f]{40}$)/, '')), mode: null }));
+      ?? listed.map(({ app, to }) => ({ app, from: null, to: to && (wholeOf(app, to) ?? to.replace(/^sha-(?=[0-9a-f]{40}$)/, '')), mode: null }));
     /** What Argo CD reported for this version: by a deployment since the run began, or by the one Git asks for now. */
     const reported = (app: AppId, to: Version | null) => {
       const mine = deployments.filter((d) => d.app === app);
@@ -177,7 +196,7 @@ export function createRuns({ github, person, now }: { github: GitHub; /** Who is
     };
     const ended = run.gone || isOver(run) || (run.status === 'completed' && run.jobs === null);
     const jobOf = (app: AppId) => jobs.find((j) => j !== plan && j.name === app);
-    const dryRun = start ? start.dryRun : isShow(run.title);
+    const dryRun = isTrial(run);
     /** How far an app is. Git and Argo CD count only once its job has begun: before that somebody else did it. */
     const proofOf = ({ app, to }: Pick<RunItem, 'app' | 'to'>): Proof => {
       const job = jobOf(app);
@@ -187,7 +206,7 @@ export function createRuns({ github, person, now }: { github: GitHub; /** Who is
       const key = JSON.stringify([run.id, run.attempt, app, to, since]);
       const proof = proofs.get(key) ?? { since, written: false, result: null, part: 1 };
       proofs.set(key, proof);
-      if (began && !dryRun) for (const all of [deployments, facts]) prove(proof, app, to, all);
+      if (began && !dryRun) for (const all of [deployments, facts]) prove(proof, app, to, all, Date.parse(job.completed_at ?? ''));
       const { result, written } = proof;
       proof.part = Math.max(proof.part, !began ? (plan?.conclusion === 'success' ? 2 : 1) : result?.is === 'done' ? 4 : result || written ? 3 : 2) as Part;
       return proof;
@@ -212,13 +231,16 @@ export function createRuns({ github, person, now }: { github: GitHub; /** Who is
       const job = jobOf(item.app);
       const notes = [...(job && said.get(job.id)) ?? [], ...(dryRun && job && ['in_progress', 'completed'].includes(job.status) && !neverRan(job) ? [RAN_IN_TRIAL] : [])];
       const { part, result, since } = proofOf(item);
-      return { app: item.app, from: item.from, to: item.to, mode: item.mode, state: stateOf(item), part, ...(result ? { result: result.is } : {}), ...(result?.is === 'done' ? { took: result.first - since } : {}), url: job ? `${page}/job/${job.id}` : null, ...(notes.length ? { notes } : {}) };
+      const took = result?.is === 'done' && result.first !== undefined ? result.first - since : undefined;
+      return { app: item.app, from: item.from, to: item.to, mode: item.mode, state: stateOf(item), part, ...(result ? { result: result.is } : {}), ...(took === undefined ? {} : { took }), url: job ? `${page}/job/${job.id}` : null, ...(notes.length ? { notes } : {}) };
     });
     const refusal = (refused && said.get(plan!.id)) || [];
+    /** Also of an app that nobody asked for. */
+    const noneRan = jobs.every((j) => !isApp(j.name) || neverRan(j));
     const all = (state: RunItem['state']) => told.length > 0 && told.every((i) => i.state === state);
     return {
       id: run.id, target: run.target, startedBy: start ? 'board' : 'elsewhere', at: run.at, inOrder: start?.inOrder ?? false, dryRun,
-      status: !ended ? 'running' : refused ? 'refused' : all('done') || (dryRun && plan?.conclusion === 'success' && all('not-started')) ? 'done' : told.some((i) => i.state === 'failed') ? 'failed' : 'unknown',
+      status: !ended ? 'running' : refused ? 'refused' : all('done') || (dryRun && plan?.conclusion === 'success' && noneRan && all('not-started')) ? 'done' : told.some((i) => i.state === 'failed') ? 'failed' : 'unknown',
       ...(run.attempt > 1 ? { attempt: run.attempt, since: run.began } : start?.at ? { since: new Date(start.at).toISOString() } : {}),
       ...(run.gone ? { missing: true as const } : {}),
       // Without a reason the board links to the job, where a person can read it.
@@ -255,19 +277,18 @@ export function createRuns({ github, person, now }: { github: GitHub; /** Who is
      */
     async watch(config: BoardConfig): Promise<boolean> {
       const before = new Map(active().map((r) => [r.id, r]));
-      const notes = () => [...asked.values()].reduce((a, b) => a + b, 0);
-      const heard = notes();
+      const askedBefore = askedInAll;
       await Promise.all([...before.values()].map(again));
       if ([...before].some(([id, old]) => { const run = known.get(id)!; return isOver(run) || progress(run) > progress(old); })) return true;
-      const writing = new Set(active().filter((r) => !(starts.find((s) => s.id === r.id)?.dryRun ?? isShow(r.title))).flatMap((r) => (r.jobs ?? []).filter((j) => j.status === 'in_progress').map((j) => j.name)));
+      const writing = new Set(active().filter((r) => !isTrial(r)).flatMap((r) => (r.jobs ?? []).filter((j) => j.status === 'in_progress').map((j) => j.name)));
       const apps = config.apps.filter((a) => writing.has(a.id));
-      if (apps.length && notes() === heard) facts = await orNull(readFacts(github, config, apps)) ?? facts;
+      if (apps.length && askedInAll === askedBefore) facts = await orNull(readFacts(github, config, apps)) ?? facts;
       return false;
     },
     /** Newest first. */
-    shown(config: BoardConfig, facts: Pick<Snapshot, 'releases' | 'deployments'>): Run[] {
-      recognize(config, facts.releases);
-      return [...known.values()].sort((a, b) => Date.parse(b.at) - Date.parse(a.at) || Number(b.id) - Number(a.id)).flatMap((run) => shape(run, config, facts) ?? []);
+    shown(config: BoardConfig, board: Pick<Snapshot, 'releases' | 'deployments'>): Run[] {
+      recognize(config, board.releases);
+      return [...known.values()].sort((a, b) => Date.parse(b.at) - Date.parse(a.at) || Number(b.id) - Number(a.id)).flatMap((run) => shape(run, config, board) ?? []);
     },
     /** Every run that this tab has seen until now. */
     ids: () => new Set(known.keys()),

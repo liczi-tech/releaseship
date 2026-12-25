@@ -104,6 +104,7 @@ export function AskDialog({ question: { app, from, to, pick }, changed, send, cl
         ) : null}
         {problem ? <p className="advice warn" ref={answer} tabIndex={-1}>{problem.text}</p> : null}
         {now?.item.part === 0 ? <div className="sub"><Progress {...now} /></div> : null}
+        <p className="sr" role="status">{now?.item.part === 0 ? 'Checking and requesting…' : null}</p>{/* nobody hears what stands behind a dialog */}
         <div className="buttons"><button type="button" className="btn quiet" onClick={() => dialog.current!.close()}>{sending ? 'Close' : 'Cancel'}</button>
           <button type="button" disabled={sending} className={`btn ${back ? 'danger' : 'primary'}`} onClick={(e) => { if (e.currentTarget.form!.reportValidity()) void submit(); }}>{back ? `Roll back to ${next}` : sync ? `Sync ${next} again` : `Deploy ${next} again`}</button></div>
       </form>

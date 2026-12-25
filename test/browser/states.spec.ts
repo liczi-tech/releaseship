@@ -1150,7 +1150,7 @@ test.describe('signing in', () => {
 });
 
 test.describe('how far a run is', () => {
-  const bar = (within: Page | Locator) => within.getByRole('img', { name: /^(Part \d of \d|All \d parts)/ });
+  const bar = (within: Page | Locator) => within.getByRole('img', { name: /^(Part \d of \d|All \d parts|\d of \d parts)/ });
   /** The run is there already when the page opens, as after a reload. */
   const line = async (page: Page, state: string) => { await dashboard(page, 'running'); await show(page, state); return panel(page); };
 
@@ -1162,7 +1162,11 @@ test.describe('how far a run is', () => {
       ['part-3-syncing', 'Argo CD deploys, 1 min', 'Part 4 of 5: Argo CD deploys'],
       ['part-3-failed', 'Argo CD reports a failure, 1 min', 'Part 4 of 5: Argo CD deploys, failed'],
       ['run-failed', 'Failed. What runs now is not known.', 'Part 3 of 5: Written to Git, failed'],
-      ['part-4', 'Healthy, and the workflow is ending', 'Part 5 of 5: Healthy'],
+      ['part-4', 'Healthy, and the workflow is ending, 5 min 5 s', '4 of 5 parts are done'],
+      ['part-4-again', 'Argo CD deploys once more, 1 min', '4 of 5 parts are done'],
+      ['part-4-failed', 'Argo CD reports a failure, 1 min', '4 of 5 parts are done, failed'],
+      ['part-done-again', 'The run ended, and Argo CD still deploys this version.', '4 of 5 parts are done'],
+      ['part-cancelled', 'The run ended before every app had started.', 'Part 2 of 5: Pipeline checks'],
       ['part-done', 'Healthy after 5 min 5 s. Runs on Production', 'All 5 parts are done'],
       ['part-no-result', 'Argo CD reported nothing for this version since it began', 'Part 4 of 5: Argo CD deploys, not known'],
       ['run-unknown', 'Not known how it went', 'Part 3 of 5: Written to Git, not known'],
@@ -1174,7 +1178,7 @@ test.describe('how far a run is', () => {
       const list = await line(page, state);
       await expect(list, state).toContainText(words);
       await expect(bar(list).first(), state).toHaveAccessibleName(name);
-      if (!state.startsWith('part-4') && state !== 'part-done') await expect(list, state).not.toContainText(/healthy|runs on/i);
+      if (state !== 'part-4' && state !== 'part-done') { await expect(list, state).not.toContainText(/healthy|runs on/i); await expect(list.getByRole('img', { name: /healthy/i }), state).toHaveCount(0); }
     }
   });
 
@@ -1182,6 +1186,7 @@ test.describe('how far a run is', () => {
     const list = await line(page, 'trial-disobeyed');
     await expect(list).toContainText('The workflow runs this app');
     await expect(list).not.toContainText(/nothing was deployed/i);
+    await expect(bar(list)).toHaveAccessibleName('2 of 3 parts are done');
   });
 
   test('a clock that is behind shows no time, and no time below zero', async ({ page }) => {
@@ -1209,6 +1214,45 @@ test.describe('how far a run is', () => {
     await expect.poll(() => page.evaluate(() => (window as any).heard)).toEqual(['Deploying Checkout 2.8.1: Writing to Git', 'Checkout 2.8.1: Argo CD deploys']);
   });
 
+  test('a good result that is taken back is heard', async ({ page }) => {
+    await dashboard(page, 'part-3');
+    for (const [state, text] of [['part-4', 'Healthy, and the workflow is ending'], ['part-4-again', 'Argo CD deploys once more'], ['part-4-failed', 'Argo CD reports a failure']] as const) {
+      await show(page, state);
+      await expect(page.locator('#live')).toHaveText(`Checkout 2.8.1: ${text}`);
+    }
+  });
+
+  test('the focus stays on the link when the app goes on', async ({ page }) => {
+    await dashboard(page, 'part-1');
+    for (const place of [row(page, 'Checkout'), panel(page)]) {
+      await show(page, 'part-1');
+      await place.getByRole('link', { name: 'Open in GitHub: Checkout' }).focus();
+      for (const state of ['running', ...(place === panel(page) ? ['part-done'] : [])]) {
+        await show(page, state);
+        await expect(place.getByRole('link', { name: 'Open in GitHub: Checkout' })).toBeFocused();
+      }
+    }
+    await panel(page).getByRole('link', { name: 'Open in GitHub: Checkout' }).focus();
+    await show(page, 'part-done');
+    await expect(panel(page).getByRole('link', { name: 'Open in GitHub: Checkout' })).toBeFocused();
+  });
+
+  test('a start whose run never shows up does not move for ever', async ({ page }) => {
+    await page.clock.install();
+    await dashboard(page, 'live');
+    await pick(page, 'Checkout').check();
+    await page.evaluate(() => { window.script.answers = [{ runId: null }]; });
+    await approve(page).click();
+    await expect(row(page, 'Checkout')).toContainText('Requested, but GitHub has not shown the run yet');
+    await page.clock.fastForward(3 * 60 * 60_000);
+    await show(page, 'live');
+    for (const place of [row(page, 'Checkout'), panel(page)]) {
+      await expect(bar(place)).toHaveAccessibleName('Part 1 of 5: Requested, not known');
+      await expect(place).not.toContainText(/\d h \d/);
+    }
+    await expect(row(page, 'Checkout')).toContainText('Not known how it went. Look in GitHub before you start it again.');
+  });
+
   test('a start without the number of its run stays in the first part', async ({ page }) => {
     await dashboard(page, 'live');
     await pick(page, 'Checkout').check();
@@ -1217,6 +1261,19 @@ test.describe('how far a run is', () => {
     await expect(row(page, 'Checkout')).toContainText('Requested, but GitHub has not shown the run yet');
     await expect(bar(row(page, 'Checkout'))).toHaveAccessibleName('Part 1 of 5: Requested');
     await expect(bar(panel(page))).toHaveAccessibleName('Part 1 of 5: Requested');
+  });
+
+  test('two workflows: the bars of both begin at the click, and the one that is refused goes', async ({ page }) => {
+    await dashboard(page, 'live');
+    await pick(page, 'Search').check();
+    await pick(page, 'Checkout').check();
+    await approve(page).click();
+    await expect.poll(async () => (await asked(page)).length).toBe(1);
+    for (const name of ['Search', 'Checkout']) await expect(row(page, name)).toContainText('Checking and requesting…');
+    await page.evaluate(() => { window.script.answers = [{ refuse: { code: 'moved', text: 'Something changed.' } }]; window.script.answer({ runId: 'run-7' }); });
+    await expect(panel(page)).toContainText('Something changed.');
+    await expect(bar(row(page, 'Checkout'))).toHaveCount(0);
+    await expect(bar(row(page, 'Search'))).toHaveAccessibleName('Part 1 of 5: Requested');
   });
 
   test('no answer: the bar goes, and the app is held', async ({ page }) => {

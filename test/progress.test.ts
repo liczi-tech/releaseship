@@ -530,3 +530,116 @@ test('progress: production in another repository, on another branch, and an app 
   assert.equal(w.github.seen.slice(asked).filter((x) => x.endsWith('Progress')).length, 1, 'one request for both places');
   assert.deepEqual(w.source.getSnapshot()!.runs[0]!.items.map((i) => [i.app, i.part, i.result]), [['mailer', 4, 'done'], ['checkout', 2, undefined]]);
 });
+
+// ---- found by a reviewer who tried to break it
+/** Somebody else starts any version in GitHub, and it runs to its end. */
+const another = async (w: Shop, to: string) => {
+  w.github.dispatch(INFRA, 'promote.yml', { ref: 'main', inputs: { app: 'checkout', several: `checkout@${to}`, in_order: 'false', seen: '', block: '', dry_run: 'false' } }, w.github.people.hubert!);
+  await w.pass(60 * SECOND);
+  await w.step(UNTIL_JOB + 4);
+  await w.pass(60 * SECOND);
+};
+const first = (w: Shop) => { const run = w.source.getSnapshot()!.runs.find((r) => r.id === '1001')!; const [i] = run.items; return [run.status, `${i!.state} ${i!.part} ${i!.result}`, i!.took]; };
+
+test('attack: the name of a run has a short version, and a later read loses the releases', async (t) => {
+  const w = await shopOf(t);
+  w.github.dispatch(INFRA, 'promote.yml', { ref: 'main', inputs: { app: 'checkout', several: `checkout@${w.commits.next.slice(0, 7)}`, in_order: 'false', seen: '', block: '', dry_run: 'false' } }, w.github.people.hubert!);
+  await w.pass(60 * SECOND);
+  await w.step(UNTIL_JOB + 3);
+  assert.equal(w.say(), 'running 4 done');
+  let inside = false;
+  w.github.instead = async (what, body) => {
+    if (inside || !what.endsWith(' Versions')) return undefined;
+    inside = true;
+    const answer: any = await (await w.github.fetch('https://api.github.com/graphql', { method: 'POST', body: JSON.stringify(body) })).json();
+    inside = false;
+    const { ref, object } = answer.data.repository;
+    const errors: object[] = [];
+    for (const [i, [, path]] of [...(body as any).query.matchAll(/f\d+: history\(first: \d+, (?:after: "[^"]*", )?path: "([^"]+)"/g)].entries()) if (path.includes('checkout')) { (ref?.target ?? object)[`f${i}`] = null; errors.push({ type: 'SERVICE_UNAVAILABLE', path: ['repository', 'ref', 'target', `f${i}`] }); }
+    return Response.json({ ...answer, errors });
+  };
+  await w.pass(60 * SECOND);
+  assert.deepEqual([w.say(), w.item().to], ['running 4 done', w.commits.next]);
+});
+
+test('attack: all jobs of a healthy run are tried again, and GitHub still lists those of the first try', async (t) => {
+  const w = await shopOf(t);
+  await w.deploy();
+  await w.step(UNTIL_JOB + 4);
+  assert.equal(w.say(), 'done 4 done');
+  const old = await (await w.github.fetch(`https://api.github.com/repos/${INFRA}/actions/runs/1001/jobs`, { method: 'GET' })).json();
+  await w.pass(60 * SECOND);
+  const run = w.github.runs[0]!;
+  run.jobs = run.jobs.map((j) => ({ ...j, conclusion: 'failure' })); // so that the fake runs all of them again
+  w.github.rerun(run);
+  w.github.instead = (what) => (what.endsWith('/runs/1001/jobs') ? Response.json(old) : undefined);
+  await w.pass(60 * SECOND);
+  assert.deepEqual([w.run().attempt, w.say()], [2, 'waiting 1'], 'the good result was the one of the first try');
+  w.github.instead = () => undefined;
+  await w.pass(10 * SECOND);
+  assert.deepEqual([w.run().status, w.say()], ['running', 'waiting 1']);
+});
+
+test('attack: minutes after a release Argo CD syncs again: the release did not take longer for it', async (t) => {
+  const w = await shopOf(t);
+  await w.deploy();
+  await w.step(UNTIL_JOB + 4);
+  const took = w.item().took!;
+  await w.pass(5 * 60 * SECOND);
+  const tip = w.infra.commit({ at: iso(w.clock.now), files: { 'README.md': 'x' } });
+  w.infra.status(tip, 'argocd/prod/checkout', 'PENDING', iso(w.clock.now));
+  await w.pass(60 * SECOND);
+  assert.deepEqual([w.say(), w.item().took], ['done 4 running', undefined]);
+  w.infra.status(tip, 'argocd/prod/checkout', 'SUCCESS', iso(w.clock.now));
+  await w.pass(60 * SECOND);
+  assert.deepEqual([w.say(), w.item().took], ['done 4 done', took]);
+  await w.load();
+  assert.deepEqual([w.say(), w.item().took], ['done 4 done', undefined], 'after a reload nobody can tell how long it took');
+});
+
+test('attack: a later run brings the same version, and its result is not the one of the run before', async (t) => {
+  await t.test('which had failed', async (t) => {
+    const w = await shopOf(t);
+    w.github.failing.add('checkout');
+    await w.deploy();
+    await w.step(UNTIL_JOB + 4);
+    assert.deepEqual(first(w), ['failed', 'failed 3 failed', undefined]);
+    await another(w, w.commits.now);
+    await another(w, w.commits.next);
+    assert.deepEqual(first(w), ['failed', 'failed 3 failed', undefined]);
+  });
+  await t.test('which had no result', async (t) => {
+    const w = await shopOf(t);
+    await w.deploy();
+    await w.step(UNTIL_JOB + 1);
+    const [run] = w.github.runs;
+    Object.assign(run!, { status: 'completed', conclusion: 'success' });
+    Object.assign(run!.jobs[1]!, { status: 'completed', conclusion: 'success', completed_at: iso(w.clock.now) });
+    await w.pass(10 * SECOND);
+    await another(w, w.commits.now);
+    await another(w, w.commits.next);
+    assert.deepEqual(first(w), ['done', 'done 3 undefined', undefined]);
+  });
+  await t.test('which was cancelled before it wrote', async (t) => {
+    const w = await shopOf(t);
+    await w.deploy();
+    await w.step(UNTIL_JOB);
+    w.github.cancel(w.github.runs[0]!);
+    await w.pass(10 * SECOND);
+    await another(w, w.commits.next);
+    assert.deepEqual(first(w), ['unknown', 'unknown 2 undefined', undefined]);
+  });
+});
+
+test('attack: a trial in which the workflow runs another app than the one that was asked for', async (t) => {
+  const shop = readyShop();
+  shop.config.dryRun = true;
+  const w = tabs(t, shop)();
+  await w.signedIn();
+  await w.release({ items: [{ app: 'checkout', from: shop.commits.now, to: shop.commits.next }], inOrder: false, block: null });
+  shop.github.step(2);
+  const [run] = shop.github.runs;
+  run!.jobs.push({ ...run!.jobs[0]!, id: 9001, name: 'catalog' });
+  await w.pass(10 * SECOND);
+  assert.equal(w.source.getSnapshot()!.runs[0]!.status, 'unknown', 'nobody may say that nothing was deployed');
+});

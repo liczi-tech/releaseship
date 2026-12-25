@@ -4,7 +4,7 @@ import type { App, BoardConfig, Deployment, VersionFile } from '../contract.ts';
 import type { GitHub } from './client.ts';
 import { descendants, outcomeOf, resultsOf, versionChanges, type BranchCommit } from './read.ts';
 
-/** What Git asked for since when, and what Argo CD reported about it. Newest first, as in the snapshot. */
+/** What Git asked for since when, and what Argo CD reported about it. Newest first, as in the snapshot. Of `url` counts only whether there is one: then the commit is known. */
 export type Fact = Pick<Deployment, 'app' | 'to' | 'at' | 'status' | 'url' | 'reportedAt'>;
 
 // shortcut: a result on a commit that is older than these is found by the read of every minute. Raise it when a repository gets more commits during a release.

@@ -840,13 +840,13 @@ ready('a list that somebody cancels in GitHub: what ran, what did not start, and
   await expect(approved(page, 'Catalog')).toContainText('Runs on Production');
   await expect(panel(page)).toContainText('The run ended before every app had started.');
   await expect(panel(page)).toContainText('1 app after it did not start and is back in the list.');
-  await expect(panel(page).getByRole('link', { name: 'Open in GitHub', exact: true })).toHaveAttribute('href', `https://github.com/${INFRA}/actions/runs/1001`);
+  await expect(panel(page).getByRole('link', { name: 'Open in GitHub: the whole run' })).toHaveAttribute('href', `https://github.com/${INFRA}/actions/runs/1001`);
   await expect(panel(page)).not.toContainText('Not known how it went');
   await expect.poll(() => order(page)).toEqual(['checkout']);
 });
 
 // ---- how far a release is (docs/tasks/14-progress.md)
-const bar = (within: Locator) => within.getByRole('img', { name: /^(Part \d of \d|All \d parts)/ });
+const bar = (within: Locator) => within.getByRole('img', { name: /^(Part \d of \d|All \d parts|\d of \d parts)/ });
 const RUN = `https://github.com/${INFRA}/actions/runs/1001`;
 
 for (const [width, colorScheme] of [[1280, 'light'], [1280, 'dark'], [360, 'light'], [360, 'dark']] as const) {
@@ -906,7 +906,7 @@ for (const [width, colorScheme] of [[1280, 'light'], [1280, 'dark'], [360, 'ligh
     expect(github.seen.length).toBe(asked);
     github.step();
     await pass(10_000);
-    await everywhere('Healthy, and the workflow is ending', 'Part 5 of 5: Healthy', job);
+    await everywhere('Healthy, and the workflow is ending', '4 of 5 parts are done', job);
     github.step();
     await pass(10_000);
     if (width === 360) await panel(page).getByRole('button', { name: 'Show' }).click();
@@ -942,7 +942,8 @@ ready('a rollback: the bar is in the dialog until GitHub answers, and then on th
   const dialog = page.getByRole('dialog');
   const held = holdBack(github, /dispatches$/);
   await dialog.getByRole('button', { name: `Roll back to ${short(before)}` }).click();
-  await expect(dialog).toContainText('Checking and requesting…');
+  await expect(dialog.getByRole('status')).toHaveText('Checking and requesting…'); // what stands behind a dialog is not heard
+  await expect(bar(dialog)).toBeVisible();
   await expect.poll(() => held.waiting().length).toBe(1);
   held.go(/dispatches$/);
   await expect(dialog).toBeHidden();

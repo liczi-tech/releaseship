@@ -115,16 +115,19 @@ type Look = 'now' | 'still' | 'bad' | 'lost';
 /** One segment per part, each with its shape: the words beside it say the same. `at` is the number of full ones. */
 export const Bar = ({ at, look, trial = false }: { at: number; look: Look; trial?: boolean }) => {
   const parts = trial ? TRIAL_PARTS : PARTS;
+  const left = parts.length - at;
+  // The last part is named only when it is true: until then its name would say that the app is healthy, or that nothing was deployed.
+  const name = left === 0 ? `All ${parts.length} parts are done` : left === 1 ? `${at} of ${parts.length} parts are done` : `Part ${at + 1} of ${parts.length}: ${parts[at]}`;
   return (
-    <span className="progress" role="img" aria-label={at < parts.length ? `Part ${at + 1} of ${parts.length}: ${parts[at]}${look === 'bad' ? ', failed' : look === 'lost' ? ', not known' : ''}` : `All ${parts.length} parts are done`}>
-      {parts.map((name, i) => <span key={name} className={i < at ? 'done' : i === at ? look : ''} />)}
+    <span className="progress" role="img" aria-label={`${name}${look === 'bad' ? ', failed' : look === 'lost' ? ', not known' : ''}`}>
+      {parts.map((part, i) => <span key={part} className={i < at ? 'done' : i === at ? look : ''} />)}
     </span>
   );
 };
 /** The bar, and the one way to the logs: to the job of the app once there is one, and to the run before that. */
 export const Way = ({ run, item, at = item.part, look }: { run: Run; item: RunItem; at?: Part | 5; look: Look }) => {
   const name = useBoard().config.apps.find((a) => a.id === item.app)?.name;
-  return <span className="way"><Bar at={at} look={look} trial={run.dryRun} />{item.url ?? run.url ? <Outside href={item.url ?? run.url} aria-label={`Open in GitHub: ${name}`}>Open in GitHub</Outside> : null}</span>;
+  return <span className="way"><Bar at={at} look={look} trial={run.dryRun} />{item.url ?? run.url ? <Outside href={item.url ?? run.url} data-key={`github-${item.app}`} aria-label={`Open in GitHub: ${name}`}>Open in GitHub</Outside> : null}</span>;
 };
 
 /** How far an app is, while its run goes on. */
@@ -135,7 +138,7 @@ export function Progress({ run, item }: { run: Run; item: RunItem }) {
   const waits = item.state === 'waiting' && item.part === 2 && !run.dryRun;
   return (
     <>
-      {over ? `Last seen: ${text}` : <>{text}<Elapsed since={run.since ?? run.at} after={text.endsWith('…') ? ' ' : ', '} /></>}{run.attempt ? `. Try ${run.attempt}` : null}
+      {over ? `Last seen: ${text}` : item.took !== undefined ? `${text}, ${lasting(item.took)}` : <>{text}<Elapsed since={run.since ?? run.at} after={text.endsWith('…') ? ' ' : ', '} /></>}{run.attempt ? `. Try ${run.attempt}` : null}
       <Way run={run} item={item} look={item.result === 'failed' ? 'bad' : over || waits ? 'still' : 'now'} />
       {hint && !over ? <span className="hint">{hint}</span> : null}
     </>
