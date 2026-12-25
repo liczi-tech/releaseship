@@ -13,13 +13,12 @@ sees their own projects, or runs the same page with an App of their own.
 
 ## Where it stands
 
-- **Works:** the board in React, as a demo on invented data and as a live page. It signs people in with GitHub, reads
-  GitHub by itself, lists the boards a person can open, and starts releases. The whole way, from the sign-in to a rollback, is tested in a browser against a
-  fake GitHub. Reading was also tried on the real one, with a real board and the runs of a real workflow.
-- **Tried, outside this repository:** the workflow that releases, and Argo CD reporting results to GitHub.
-- **Missing:** the first sign-in at the real GitHub (E), and the first start of a real workflow (B).
-- **Next:** E, then B with the [checklist of the first trial](trial.md). The local server is gone ([decision 5](decisions.md)); a first version of
-  06 with sessions on a server was stopped.
+- **Works:** the board as a demo on invented data at `https://releaseship.dev/demo`, and as a live page. It signs people in with GitHub, lists the
+  boards a person can open, reads GitHub by itself, starts releases and shows how far they are. Two real boards with two environments use it.
+- **Proven on real clusters** (C, December 2026): a release, a repeated click, a refusal, a rollback with a block, and a broken version.
+- **Only the last environment can be released to.** A board can show up to 5.
+- **Next:** 18 and 19, a demo with Dev, Test, Stage and Production that people can play with. Then the same on the live board (20), the template (08) and
+  the skill (21). Until 20 is done the live board releases only to the last environment, and says so when a file has more than two.
 
 ## Milestones
 
@@ -30,6 +29,8 @@ sees their own projects, or runs the same page with an App of their own.
 | M3 | Release | approve a list, roll back and block, first as a trial run | 06, 09, 04, 05, E, B |
 | M4 | Trust | use it for production | C, D |
 | M5 | Public | anybody signs in on one address and sees their own projects | 07, 08, D, F, G |
+| M6 | Show | send somebody a link, and they take a commit from Dev to Production without help | 18, 19 |
+| M7 | Set up | an agent prepares any fitting project for the board, with several environments | 20, 08, 21, H |
 
 ## Tasks
 
@@ -44,26 +45,33 @@ Status is one of: ready, waiting, in progress, in review, done.
 | 05 | [Live end to end, and the documents](tasks/05-live-end-to-end.md) | 02, 04, 09 | done | agent |
 | 06 | [The static page, and signing in](tasks/06-static-page.md), built before 04 | 02, 03 | done | agent |
 | 07 | [One public board for everybody](tasks/07-hosted.md), two pull requests | C | waiting | agent |
-| 08 | The release workflow and the Argo CD settings as a template for customers | C | waiting | agent |
+| 08 | [The release workflow and the Argo CD settings](tasks/08-template.md) as a complete example in `examples/harbor-shop/` | C, 19, 20 | waiting | agent |
 | 09 | [Fewer requests for the first read](tasks/09-fewer-requests.md) | 06 | done | agent |
 | 10 | Release apps whose production version is a release number and not a commit, with several images in one app, and one app that runs for two customers and goes out to each apart. Has no brief yet | C | waiting | agent |
 | 11 | [The page finds your boards](tasks/11-find-boards.md), taken out of 07 on 24 December 2026 | 05, 06 | in review | agent |
 | 13 | [First things first](tasks/13-first-things-first.md): what runs now shows at once, older releases when somebody opens them | 05, 09 | in review | agent |
 | 14 | [How far a release is](tasks/14-progress.md): a bar from the click to the result, and one link to GitHub | 05, 13 | in review | agent |
-| 17 | [A quiet matrix](tasks/17-quiet-matrix.md): while an app deploys, its cell shows only the bar | 14 | in review | agent |
-| A | Write the real configuration, outside this repository. Opening the board and comparing five apps with GitHub is done together with E, because the local server is gone | 02, 03 | waiting | owner |
-| E | [Put the page on Cloudflare Pages](hosting.md). Rename the App to `releaseship`, replace the callback for 127.0.0.1 by `https://releaseship.dev/`, and make a new client secret that goes straight into Cloudflare; delete the old one ([how](github-app.md#the-app-people-sign-in-with)). An owner of the organization installs it and puts the configuration, with `"dryRun": true` once 04 is there, into the repository with the workflow, on the default branch or on a trial branch that the address names. Sign in and compare the same five apps | 06, A | waiting | owner |
-| B | [Trial run](trial.md#1-the-dry-run-nothing-is-deployed) with `"dryRun": true`: approve two apps in an order, read the run in GitHub | 05, E | waiting | owner |
-| C | [Proof on real clusters](trial.md#2-the-switch-from-now-on-it-is-real), at one real customer who is never named here, from a trial branch of the infrastructure repository and with one small app: a version goes from test to production, a broken one is refused, a rollback with a block. Everything started from the board, after a dry run there | B | waiting | owner |
+| 17 | [A quiet matrix](tasks/17-quiet-matrix.md): while an app deploys, its cell shows only the bar | 14 | done | agent |
+| 18 | [Release to more than one environment](tasks/18-several-environments.md): the rules, the screen, the demo | 17 | ready | agent |
+| 19 | [A demo that people can play with](tasks/19-demo.md): commits, stories, a configuration change. Also the link in the README | 18 | waiting | agent |
+| 20 | [The live board releases to more than one environment](tasks/20-live-environments.md) | 18 | waiting | agent |
+| 21 | [A skill that sets a project up](tasks/21-setup-skill.md), the check of a board file, and the prompt in the README | 08 | waiting | agent |
+| A | Write the real configuration, outside this repository. Opening the board and comparing five apps with GitHub is done together with E, because the local server is gone | 02, 03 | done | owner |
+| E | [Put the page on Cloudflare Pages](hosting.md). Rename the App to `releaseship`, replace the callback for 127.0.0.1 by `https://releaseship.dev/`, and make a new client secret that goes straight into Cloudflare; delete the old one ([how](github-app.md#the-app-people-sign-in-with)). An owner of the organization installs it and puts the configuration, with `"dryRun": true` once 04 is there, into the repository with the workflow, on the default branch or on a trial branch that the address names. Sign in and compare the same five apps | 06, A | done | owner |
+| B | [Trial run](trial.md#1-the-dry-run-nothing-is-deployed) with `"dryRun": true`: approve two apps in an order, read the run in GitHub | 05, E | done | owner |
+| C | [Proof on real clusters](trial.md#2-the-switch-from-now-on-it-is-real), at one real customer who is never named here, from a trial branch of the infrastructure repository and with one small app: a version goes from test to production, a broken one is refused, a rollback with a block. Everything started from the board, after a dry run there | B | done | owner |
 | D | Decide whether the board may be used for production | C | waiting | owner |
 | F | [Security test](tasks/07-hosted.md#the-security-test) of the public board, by somebody who did not build it | 07 | waiting | owner |
 | G | Open the board to strangers, after [everything it needs](tasks/07-hosted.md#before-it-opens) | 08, D, F | waiting | owner |
+| H | Try the template once for real: a copy of `examples/harbor-shop/` in a private repository that is thrown away afterwards, with a throwaway cluster. A dry run, a release to Stage and to Production, a broken version, a rollback with a block | 20, 08 | waiting | owner |
 
 02 and 03 can run at the same time: they share only `src/contract.ts` and `src/model.ts`, which 01 finishes.
 06 needs both, because it moves the reading into the page. It comes before 04, so that releases are tested with the
 token that stays. 09 and 04 can run at the same time. Numbers follow the order of planning, not of building.
 
-08 has no brief yet. It is written after C, from what the trial showed ([decision 32](decisions.md)).
+18 comes first and alone, because everything else uses its contract. Then 19 and 20 can run at the same time: 19 changes `src/demo/` and adds a card, 20
+changes `src/github/` and `src/live/`. Both add to `src/contract.ts`, so the second one to be merged takes over the first. 08 can be written beside 20 and is
+merged after it. 21 can be drafted beside 08, and its test needs the finished 08.
 
 ```mermaid
 flowchart LR
@@ -82,7 +90,11 @@ flowchart LR
   A --> E
   T05 --> B[B Trial run]
   E --> B --> C[C Real clusters] --> D[D Production]
+  T17[17 Quiet matrix] --> T18[18 Several environments] --> T19[19 Demo to play with] --> T08
+  T18 --> T20[20 Live board] --> T08
   C --> T08[08 Template] --> G
+  T08 --> T21[21 Setup skill]
+  T08 --> H[H Template for real]
   C --> T07[07 Public board] --> F[F Security test] --> G[G Open to strangers]
   D --> G
 ```

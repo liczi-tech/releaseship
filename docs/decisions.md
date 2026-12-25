@@ -171,3 +171,33 @@ follows from them and stands unless the owner changes it.
     The steps would not help either: the job of an app has one long step for almost the whole time.
     **A part is full only when something proved it.** *Rejected:* moving on after a usual time, because then the bar says something
     that nobody knows, just when a release hangs.
+
+## Several environments, the demo, and setting up
+
+38. **The demo page comes first, and examples live in this repository** (18, 19, 08), decided by the owner on 25 December 2026. The template of decision 32 is
+    the folder `examples/harbor-shop/`, with the shop of the demo, and this repository gets a skill that sets a project up (21). *Rejected:* a repository of its own for examples,
+    which would be one more thing to keep; a demo with a played Argo CD.
+
+**Proposed, not confirmed by the owner.** The tasks are written for these. Each stands unless the owner changes it.
+
+39. **One choice "Release to" for the whole board** (18), kept in the address, with the last environment as the default. Each environment has a list of its own, so one
+    list never mixes them, and the button names where it goes. One workflow run then has one environment, and an order has one meaning.
+    **The price:** a person can overlook the choice. So the place of a click is named at the column, the list, the button and the dialog.
+    *Rejected:* a button in each cell. It says best what it changes, but at 1280 px a cell has 84 px, which the version fills; and the first tick would silently decide
+    the environment of the list, or the list would need parts. Also rejected: one list that is emptied by a change, because what a stopped run gives back would have no place.
+40. **The target says which environments its workflow releases to** (18, 20): `"environments": ["test", "stage", "prod"]`. Missing means the last one, and the start is the same as
+    before. So a board that only *shows* more environments never sends an input its workflow does not declare. *Rejected:* releasing to every environment that is in the file, which
+    would break such a board with a 422; a workflow for each environment, until somebody needs it.
+41. **A block counts for every environment** (18). It says that a version is bad, and the file of blocked versions stays as it is. **The price:** a version that is bad only on Stage has to
+    be unblocked before it goes to Production. *Rejected:* an environment in each entry, which every workflow of today would ignore.
+42. **The history of every environment is read, not only of the chosen one** (20). It is read already, because the files and results come together; four environments instead of two cost
+    2 to 6 requests more per read, and changing the choice costs none. *Rejected:* reading at the change, which would show "Loading" just when somebody compares.
+43. **A configuration change is a version with the tag "Configuration only"** (tasks 19 and 20), found by folder as migrations are (decision 19). The tag is written only when it is proven that nothing else changed.
+    *Rejected:* a second kind of version beside the image, because Git, the gate, the rollback and the block all work with one; showing changes that leave the version as it is, which
+    nobody could release or roll back.
+44. **The stories of the demo come from its source** (19), as an optional part of the seam, and their ticks from what is on the board. Nothing happens in the demo without a click. *Rejected:* a tour that
+    points at buttons, which breaks with every change of the screen; commits that arrive by themselves.
+45. **The script of the template reads the board file** (08). So apps, files and gates stand in one place, and people change the file and not the script. It is written in Python without packages, because our
+    proven one is, and `npm run check` needs Python 3 from then on. *Rejected:* a script with the names inside, as in our own.
+46. **The skill fetches this repository instead of carrying copies** (21): documents, template and the check come from one commit, which its plan names. **The price:** it needs the network, and access to this
+    repository. *Rejected:* copies in `references/`, which get old; an npm package, which is one more thing to publish and to trust.
