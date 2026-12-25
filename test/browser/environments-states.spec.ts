@@ -5,9 +5,9 @@ const main = (page: Page) => page.getByRole('main');
 const list = (page: Page) => page.getByRole('complementary');
 const row = (page: Page, name: string) => page.getByRole('row').filter({ has: page.getByRole('link', { name, exact: true }) });
 const pick = (page: Page, name: string) => page.getByRole('checkbox', { name: new RegExp(`^Add ${name} `) });
-const choice = (page: Page, name: string) => page.getByRole('group', { name: 'Release to' }).getByRole('button', { name, exact: true });
-/** The address changes first, and then the page. */
-const choose = async (page: Page, name: string) => { await choice(page, name).click(); await expect(choice(page, name)).toHaveAttribute('aria-pressed', 'true'); };
+const choice = (page: Page, name: string) => page.getByRole('group', { name: 'Release to' }).getByRole('radio', { name, exact: true });
+/** A person clicks on what stands around the radio button. The address changes first, and then the page. */
+const choose = async (page: Page, name: string) => { await choice(page, name).locator('..').click(); await expect(choice(page, name)).toBeChecked(); };
 const bars = (within: Locator) => within.getByRole('img', { name: /^Part / });
 const open = (page: Page, state: string, at = '#/') => page.goto(`?row=${state}${at}`);
 const asked = (page: Page) => page.evaluate(() => window.script.asked.map((r) => `${r.env}: ${r.items.map((i) => i.app).join()}`));
@@ -95,7 +95,7 @@ test('the choice changes between the click and the start: what was approved for 
   await pick(page, 'Checkout').check();
   await pick(page, 'Catalog').check();
   await approve(page).evaluate((button: HTMLButtonElement) => { button.click(); location.hash = '#/'; });
-  await expect(choice(page, 'Production')).toHaveAttribute('aria-pressed', 'true');
+  await expect(choice(page, 'Production')).toBeChecked();
   await expect.poll(() => asked(page)).toEqual(['stage: checkout,catalog']);
 });
 
@@ -129,6 +129,7 @@ test('the end of a trial empties the list of every environment', async ({ page }
 
 test('an app stands in the group of the chosen environment, whichever was chosen before', async ({ page }) => {
   await open(page, 'four-gap', '#/?to=test');
+  await page.getByRole('combobox', { name: 'Order of the apps' }).selectOption('status');
   await expect(row(page, 'Checkout')).toBeVisible();
   await choose(page, 'Production');
   const ready = page.locator('tbody').filter({ has: page.getByRole('rowheader', { name: /^Ready for Production/ }) });

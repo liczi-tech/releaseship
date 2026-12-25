@@ -105,12 +105,17 @@ const stays = (before: Record<string, string>, now: Record<string, string>, step
   expect(moved.map(([name, place]) => `${name}: ${place} -> ${now[name]}`), step).toEqual([]);
 };
 
+/** The apps of which the page says that nothing waits. Test and production of Delivery run the same version, and the first part says that already. */
+const nothingWaits = (page: Page) => page.getByRole('row').filter({ hasText: 'Nothing waits' }).locator('.app-link').allInnerTexts();
+/** The light ones look at the list by name, and the dark ones at the groups. */
+const group = (page: Page) => page.getByRole('combobox', { name: 'Order of the apps' }).selectOption('status');
 for (const [width, scheme] of [[1280, 'light'], [1280, 'dark'], [360, 'light'], [360, 'dark']] as const) {
   for (const newest of [false, true]) test(`the dashboard, ${width} px, ${scheme}, ${newest ? 'the newest' : 'the oldest'} answer first: nothing moves, and nothing is claimed`, async ({ page, slow }) => {
     await page.emulateMedia({ colorScheme: scheme });
     await page.setViewportSize({ width, height: 800 });
     await expect(main(page)).toContainText('Reading what runs now…');
     await slow.first();
+    if (scheme === 'dark') await group(page);
     const link = row(page, 'Wishlist').getByRole('link', { name: 'Wishlist', exact: true });
     await link.focus();
     const before = await places(page);
@@ -118,7 +123,8 @@ for (const [width, scheme] of [[1280, 'light'], [1280, 'dark'], [360, 'light'], 
     do {
       const text = (await main(page).innerText()).replace(/\s+/g, ' ');
       const waits = /Loading/.test(text);
-      expect(text).not.toMatch(/Nothing waits|0 waiting|0 releases|No changes|Changes unknown|not checked|could not/);
+      expect(text).not.toMatch(/0 waiting|0 releases|No changes|Changes unknown|not checked|could not/);
+      expect(await nothingWaits(page)).toEqual(['Delivery']);
       if (waits) {
         expect(text).not.toContain('Ready for');
         expect(text).not.toMatch(/(Ready for Production|Needs attention|Up to date|this board) ?\d/); // no count
@@ -132,7 +138,7 @@ for (const [width, scheme] of [[1280, 'light'], [1280, 'dark'], [360, 'light'], 
     expect(steps).toBeGreaterThan(4);
     await loaded(page);
     await expect(page.getByRole('checkbox', { name: /^Add / })).toHaveCount(4); // all, Catalog, Checkout and Wishlist
-    await expect(main(page)).toContainText('Ready for Production3');
+    if (scheme === 'dark') await expect(main(page)).toContainText('Ready for Production3');
     await expect(row(page, 'Search')).toContainText('is blocked');
     await expect(page.locator('#live')).toHaveText('What waits is there.');
     stays(before, await places(page), 'the end');
@@ -238,11 +244,12 @@ test('attack: a click on everything that looks like a release while parts are mi
   await expect(page.getByRole('complementary', { name: /^To deploy/ })).toContainText('Database migration');
 });
 
-for (const [part, what] of [['Paths', '1 releaseCould not be read'], ['Versions', 'Not knownCould not be read'], ['History|compare|Code', 'Not knownCould not be read']] as const) {
+for (const [part, what] of [['Paths', '1 release Could not be read'], ['Versions', 'Not known Could not be read'], ['History|compare|Code', 'Not known Could not be read']] as const) {
   test(`when ${part} fails, the rest of the board stays, the page says what is missing, and "Read again" brings it`, async ({ page, slow }) => {
     slow.shop.expected.push(/status of 502/);
     slow.shop.shop.page = 1; // the code does not come with one page
     await slow.first();
+    await group(page);
     const versions = await row(page, 'Checkout').getByRole('cell').nth(2).innerText();
     while (await slow.next({ fail: new RegExp(part) }));
     await loaded(page);
@@ -251,7 +258,8 @@ for (const [part, what] of [['Paths', '1 releaseCould not be read'], ['Versions'
     await expect(page.getByRole('checkbox')).toHaveCount(0);
     await expect(main(page)).toContainText('GitHub did not give everything about ');
     await expect(main(page)).toContainText('Could not check what is ready for Production');
-    expect(await main(page).innerText()).not.toMatch(/Nothing waits|0 releases|No changes|No database migration/);
+    expect(await main(page).innerText()).not.toMatch(/0 releases|No changes|No database migration/);
+    expect(await nothingWaits(page)).toEqual(['Delivery']);
     await open(page, '#/apps/checkout');
     await expect(page.locator('.title .btn')).toHaveText('Could not be read');
     await open(page, '#/');
@@ -281,6 +289,7 @@ const Late = (name: string) => `Late-${name}`;
 
 surprised('results that come late and are bad: nothing moves, no number and no title is wrong, and the next read sorts and keeps the focus', async ({ page, slow }) => {
   await slow.first();
+  await group(page);
   const link = row(page, Late('test')).getByRole('link', { name: Late('test'), exact: true });
   await link.focus();
   const before = await places(page);

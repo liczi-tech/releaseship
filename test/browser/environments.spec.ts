@@ -22,21 +22,22 @@ const pick = (page: Page, name: string) => page.getByRole('checkbox', { name: ne
 const approve = (page: Page) => panel(page).getByRole('button', { name: /^Approve and deploy/ });
 /** The line of one app in what was approved, for one environment. */
 const approved = (page: Page, name: string, env: string) => panel(page).getByRole('listitem').filter({ has: page.getByRole('link', { name, exact: true }) }).filter({ hasText: `on ${env}` });
-const choice = (page: Page, name: string) => page.getByRole('group', { name: 'Release to' }).getByRole('button', { name, exact: true });
-/** The address changes first, and then the page. */
-const choose = async (page: Page, name: string) => { await choice(page, name).click(); await expect(choice(page, name)).toHaveAttribute('aria-pressed', 'true'); };
-const chosen = (page: Page) => page.getByRole('group', { name: 'Release to' }).locator('[aria-pressed="true"]');
+const choice = (page: Page, name: string) => page.getByRole('group', { name: 'Release to' }).getByRole('radio', { name, exact: true });
+/** A person clicks on what stands around the radio button. The address changes first, and then the page. */
+const choose = async (page: Page, name: string) => { await choice(page, name).locator('..').click(); await expect(choice(page, name)).toBeChecked(); };
+const chosen = (page: Page) => page.getByRole('group', { name: 'Release to' }).getByRole('radio', { checked: true });
 const order = (page: Page) => panel(page).locator('[data-app]').evaluateAll((rows) => rows.map((r) => (r as HTMLElement).dataset.app));
 const failNext = (page: Page) => page.getByRole('checkbox', { name: 'Make the next deployment fail' }).check();
 
 test('one app goes to Test, then Stage, then Production, and after each step only that environment has changed', async ({ page }) => {
   await page.goto('#/');
+  await page.getByRole('combobox', { name: 'Order of the apps' }).selectOption('status');
   await expect.poll(() => versions(page, 'Catalog')).toEqual(['1.15.0', '1.14.1', '1.14.1', '1.13.0']);
   const others = () => Promise.all(['Checkout', 'Storefront', 'Search'].map((name) => versions(page, name)));
   const before = await others();
   for (const [env, now] of [['Test', ['1.15.0', '1.15.0', '1.14.1', '1.13.0']], ['Stage', ['1.15.0', '1.15.0', '1.15.0', '1.13.0']], ['Production', ['1.15.0', '1.15.0', '1.15.0', '1.15.0']]] as const) {
     await choose(page, env);
-    await expect(page.getByRole('columnheader', { name: new RegExp(`^${env} Release to`) })).toBeVisible();
+    await expect(page.getByRole('columnheader', { name: env, exact: true })).toHaveText(new RegExp(`^${env}Release here`));
     await expect(page.getByRole('columnheader', { name: `Waiting for ${env}` })).toBeVisible();
     await expect(page.getByRole('rowheader', { name: new RegExp(`^Ready for ${env}`) })).toBeVisible();
     await pick(page, 'Catalog').check();
@@ -133,7 +134,7 @@ test('a dialog stays with its environment while the choice changes behind it', a
   await page.getByRole('button', { name: 'Roll back Checkout to 2.7.0' }).click();
   const dialog = page.getByRole('dialog');
   await page.goBack();
-  await expect(chosen(page)).toHaveText('Production');
+  await expect(chosen(page)).toHaveAccessibleName('Production');
   await expect(dialog).toHaveAccessibleName('Roll back Checkout on Stage');
   await expect(dialog).toContainText('Stage now2.8.1');
   await dialog.getByRole('button', { name: 'Roll back to 2.7.0' }).click();
@@ -146,7 +147,7 @@ test('a dialog stays with its environment while the choice changes behind it', a
 
 test('the address: every link keeps the choice, Back undoes it, and one that cannot be released to is the last', async ({ page }) => {
   await page.goto('#/');
-  await expect(chosen(page)).toHaveText('Production');
+  await expect(chosen(page)).toHaveAccessibleName('Production');
   await choose(page, 'Stage');
   await expect(page).toHaveURL(/#\/\?to=stage$/);
   await expect(choice(page, 'Stage')).toBeFocused();
@@ -156,12 +157,12 @@ test('the address: every link keeps the choice, Back undoes it, and one that can
   expect(links.filter((href) => !href.endsWith('?to=stage'))).toEqual([]);
   await appLink(appRow(page, 'Checkout'), 'Checkout').click();
   await expect(page).toHaveURL(/#\/apps\/checkout\?to=stage$/);
-  await expect(chosen(page)).toHaveText('Stage');
+  await expect(chosen(page)).toHaveAccessibleName('Stage');
   await choose(page, 'Test');
   await expect(choice(page, 'Test')).toBeFocused();
   await expect(page.getByRole('columnheader')).toHaveText(['Release', 'Dev', 'Test']);
   await page.goBack();
-  await expect(chosen(page)).toHaveText('Stage');
+  await expect(chosen(page)).toHaveAccessibleName('Stage');
   await expect(page.getByRole('columnheader')).toHaveText(['Release', 'Test', 'Stage']);
   await page.getByRole('link', { name: 'Deployments' }).click();
   await expect(main(page)).toContainText('What went to Stage, and who sent it');
@@ -173,7 +174,7 @@ test('the address: every link keeps the choice, Back undoes it, and one that can
   for (const wrong of ['dev', 'nowhere', '', '%', 'STAGE']) {
     await page.goto('about:blank');
     await page.goto(`#/apps/checkout?to=${wrong}`);
-    await expect(chosen(page), wrong).toHaveText('Production');
+    await expect(chosen(page), wrong).toHaveAccessibleName('Production');
     await expect(page.getByRole('columnheader').last(), wrong).toHaveText('Production');
   }
 });
@@ -181,7 +182,7 @@ test('the address: every link keeps the choice, Back undoes it, and one that can
 test('the way of an app: the pipeline, then what waits for a person before each environment', async ({ page }) => {
   await page.goto('#/apps/checkout?to=stage');
   const way = page.getByRole('list', { name: 'The way to Production' });
-  await expect(way.getByRole('listitem')).toHaveText([/^Build2\.9\.0/, 'Automatic', /^Dev2\.9\.0/, 'Manual', /^Test2\.9\.0/, 'Manual, 1 waiting', /^Stage2\.8\.1.*Roll back…$/, 'Manual, 4 waiting', /^Production2\.6\.0/]);
+  await expect(way.getByRole('listitem')).toHaveText([/^Build2\.9\.0/, 'Automatic', /^Dev2\.9\.0/, 'Manual', /^Test2\.9\.0/, 'Manual, 1 waiting', /^Stage2\.8\.1.*Roll back…Release here$/, 'Manual, 4 waiting', /^Production2\.6\.0.*Release here$/]);
   const boxes = async () => (await Promise.all((await way.locator('.stage').all()).map((s) => s.boundingBox()))).map((b) => b!);
   const wide = await boxes();
   expect(new Set(wide.map((b) => Math.round(b.y))).size, 'one row at 1280 px').toBe(1);
@@ -192,6 +193,7 @@ test('the way of an app: the pipeline, then what waits for a person before each 
   await page.goto('#/apps/website?to=stage');
   await expect(releaseRow(page, '2.8.0').getByRole('button')).toHaveCount(0);
   await page.goto('#/?to=stage');
+  await page.getByRole('combobox', { name: 'Order of the apps' }).selectOption('status');
   await expect(appRow(page, 'Website')).toContainText('Deployed to Stage by the pipeline');
   await expect(page.getByRole('rowheader', { name: /^Not released from this board/ })).toBeVisible();
 });
@@ -219,14 +221,14 @@ test('no version and no bar is wider than its cell, and the page does not scroll
     }
     await choose(page, 'Stage');
     await pick(page, 'Checkout').check();
-    if (width < 1180) await panel(page).getByRole('button', { name: 'Review' }).click();
+    if (width <= 1260) await panel(page).getByRole('button', { name: 'Review' }).click();
     await approve(page).click();
     await expect(page.locator('.matrix .progress')).toBeVisible();
     expect(await out(), `with a run at ${width} px`).toEqual([]);
     await expect(page.locator('.matrix .progress')).toHaveCount(0);
     for (const path of ['#/apps/checkout?to=stage', '#/deployments?to=stage']) {
       await page.goto(path);
-      await expect(chosen(page)).toHaveText('Stage');
+      await expect(chosen(page)).toHaveAccessibleName('Stage');
       expect(await sideways(), `${path} at ${width} px`).toBeLessThanOrEqual(0);
     }
   }
@@ -239,9 +241,9 @@ test('with the keyboard alone: choose Stage, tick an app, approve. The screen re
     for (let i = 0; i < 80 && !(await goal.evaluate((el) => el === document.activeElement).catch(() => false)); i += 1) await page.keyboard.press('Tab');
     await expect(goal).toBeFocused();
   };
-  await tabTo(choice(page, 'Stage'));
-  await page.keyboard.press('Enter');
-  await expect(choice(page, 'Stage')).toHaveAttribute('aria-pressed', 'true');
+  await tabTo(choice(page, 'Production')); // one stop for all of them, and the arrow keys choose
+  await page.keyboard.press('ArrowLeft');
+  await expect(choice(page, 'Stage')).toBeChecked();
   await expect(choice(page, 'Stage')).toBeFocused();
   await tabTo(pick(page, 'Checkout'));
   await page.keyboard.press('Space');

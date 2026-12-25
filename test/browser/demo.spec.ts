@@ -44,13 +44,28 @@ async function dragOver(page: Page, name: string, other: string) {
 }
 
 test.describe('dashboard', () => {
-  test('sorts the apps into four groups', async ({ page }) => {
+  test('sorts the apps by name, and by status into four groups when somebody chooses that; the device remembers it', async ({ page }) => {
     await page.goto('#/');
     await expect(page.getByRole('heading', { level: 1 })).toHaveText('Harbor Shop');
-    const names = await page.getByRole('row').getByRole('rowheader').allInnerTexts();
-    expect(names.map((n) => n.split('\n')[0]?.replace(/\s+/g, ' ').trim())).toEqual([
-      'Ready for Production6', 'Catalog', 'Checkout', 'Reports', 'Storefront', 'Website', 'Event bus',
-      'Needs attention2', 'Inventory', 'Payments', 'Up to date1', 'Search', 'Not shipped to Production1', 'Playground']);
+    const names = async () => (await page.getByRole('row').getByRole('rowheader').allInnerTexts()).map((n) => n.split('\n')[0]?.replace(/\s+/g, ' ').trim());
+    expect(await names()).toEqual(['Catalog', 'Checkout', 'Event bus', 'Inventory', 'Payments', 'Playground', 'Reports', 'Search', 'Storefront', 'Website']);
+    const sort = page.getByRole('combobox', { name: 'Order of the apps' });
+    await pick(page, 'Checkout').check();
+    await appRow(page, 'Checkout').getByRole('button', { name: /^4 releases/ }).click();
+    const groups = ['Ready for Production6', 'Catalog', 'Checkout', 'Event bus', 'Reports', 'Storefront', 'Website',
+      'Needs attention2', 'Inventory', 'Payments', 'Up to date1', 'Search', 'Not shipped to Production1', 'Playground'];
+    await sort.focus();
+    await sort.selectOption('status');
+    expect(await names()).toEqual(groups);
+    await expect(sort).toBeFocused();
+    await expect(pick(page, 'Checkout')).toBeChecked();
+    await expect(appRow(page, 'Checkout').getByRole('button', { name: /^4 releases/ })).toHaveAttribute('aria-expanded', 'true');
+    await page.reload();
+    await expect(sort).toHaveValue('status');
+    expect(await names()).toEqual(groups);
+    await page.evaluate(() => localStorage.setItem('order', 'broken'));
+    await page.reload();
+    await expect(sort).toHaveValue('name');
     await expect(appRow(page, 'Checkout')).toContainText('2.8.1');
     await expect(appRow(page, 'Checkout')).toContainText('2.6.0');
     await expect(appRow(page, 'Payments')).toContainText('5.1.1 is not healthy on Stage');
@@ -104,7 +119,7 @@ test.describe('the list', () => {
     await expect(pick(page, 'Catalog')).not.toBeChecked();
     await pick(page, 'Website').uncheck();
     await expect(approve(page)).toHaveText('Approve and deploy 4 apps to Production');
-    expect(await order(page)).toEqual(['checkout', 'reports', 'storefront', 'event-bus']);
+    expect(await order(page)).toEqual(['checkout', 'event-bus', 'reports', 'storefront']);
   });
 
   test('a release can be added and removed on the page of its app', async ({ page }) => {
@@ -184,6 +199,7 @@ test.describe('approving', () => {
     await expect(approved(page, 'Catalog')).toContainText('Runs on Production');
     await expect(approved(page, 'Checkout')).toContainText('Runs on Production');
     await expect(panel(page).getByRole('heading', { name: 'Finished' })).toBeVisible();
+    await page.getByRole('combobox', { name: 'Order of the apps' }).selectOption('status');
     await expect(page.getByRole('rowheader', { name: /^Up to date/ })).toHaveText('Up to date3');
     await panel(page).getByRole('button', { name: 'Clear' }).click();
     await expect(panel(page)).toContainText('Nothing chosen yet');
@@ -253,7 +269,8 @@ test.describe('rollback', () => {
     await dialog.getByRole('textbox', { name: 'Reason for blocking' }).fill('Stock is wrong');
     await dialog.getByRole('button', { name: 'Roll back to 2.4.0' }).click();
     await expect(dialog).toBeHidden();
-    await expect(releaseRow(page, '2.4.0')).toContainText('The workflow is working on it. Nothing new in Git yet');
+    await expect(approved(page, 'Checkout')).toContainText('The workflow is working on it. Nothing new in Git yet');
+    await expect(releaseRow(page, '2.4.0').getByRole('img', { name: 'Part 3 of 5: Written to Git' })).toBeVisible(); // the words are in the list
     await expect(releaseRow(page, '2.4.0')).toContainText('Running now');
     await expect(releaseRow(page, '2.6.0')).toContainText('Blocked');
     await expect(releaseRow(page, '2.6.0')).toContainText('Stock is wrong');
@@ -340,5 +357,48 @@ test.describe('the page', () => {
       await expect(theme(name)).toHaveAttribute('aria-pressed', 'true');
       expect(await paper(), `${name} after a reload`).toBe(colour);
     }
+  });
+});
+
+test('the arrow of a list is as far from the border as the text, and the longest text does not touch it', async ({ page }) => {
+  await page.goto('#/deployments');
+  for (const width of [1280, 360]) {
+    await page.setViewportSize({ width, height: 740 });
+    const { start, end, gap } = await page.getByRole('combobox', { name: 'App' }).evaluate((list: HTMLSelectElement) => {
+      const [box, arrow, style] = [list.getBoundingClientRect(), list.parentElement!.querySelector('path')!.getBoundingClientRect(), getComputedStyle(list)];
+      const pen = document.createElement('canvas').getContext('2d')!;
+      pen.font = `${style.fontWeight} ${style.fontSize} ${style.fontFamily}`;
+      const start = parseFloat(style.paddingLeft) + parseFloat(style.borderLeftWidth);
+      return { start, end: box.right - arrow.right, gap: arrow.left - box.left - start - Math.max(...[...list.options].map((o) => pen.measureText(o.text).width)) };
+    });
+    expect(Math.abs(end - start)).toBeLessThan(1.5); // the line of the arrow is 1.7 wide
+    expect(gap).toBeGreaterThanOrEqual(8);
+  }
+});
+
+test.describe('the way between the sign-in and the demo', () => {
+  test('"Open demo" works where nobody can sign in, by keyboard, and leads back', async ({ page }) => {
+    for (const address of ['/', '/?board=harbor-shop/infra']) {
+      await page.goto(address);
+      const signIn = page.getByRole('button', { name: 'Sign in with GitHub' });
+      await signIn.focus();
+      await page.keyboard.press('Tab');
+      const demo = page.getByRole('link', { name: 'Open demo' });
+      await expect(demo).toBeFocused();
+      await expect(demo).toHaveAttribute('href', '/demo');
+      expect((await demo.boundingBox())!.width).toBe((await signIn.boundingBox())!.width);
+      await expect(page.getByRole('heading')).toHaveText(['ReleaseShip']); // and not "or"
+      await page.keyboard.press('Enter');
+      await expect(page).toHaveURL(/\/demo$/);
+      await expect(appRow(page, 'Checkout')).toBeVisible();
+      await page.getByRole('link', { name: 'Back to the sign-in' }).click();
+      await expect(signIn).toBeVisible();
+    }
+  });
+
+  test('the single file has no page to go back to', { tag: '@main' }, async ({ page }, { project }) => {
+    await page.goto('#/');
+    await expect(appRow(page, 'Checkout')).toBeVisible();
+    await expect(page.getByRole('link', { name: 'Back to the sign-in' })).toHaveCount(project.name === 'file' ? 0 : 1);
   });
 });
