@@ -256,6 +256,32 @@ test('runs: a second attempt is the same run, with its newest jobs', async () =>
   assert.deepEqual((await w.show()).map((r) => r.status), ['done']);
 });
 
+test('runs: an older answer that comes late does not open a run again that has ended, nor its job', async () => {
+  const going = { status: 'in_progress', conclusion: null };
+  const w = gitHub([{ run: run(), jobs: [planned, job('checkout', going)] }]); // GitHub says so of the run first
+  assert.equal((await w.show())[0]!.status, 'running');
+  w.all = [{ run: run(going), jobs: [planned, job('checkout')] }];
+  assert.equal((await w.show())[0]!.status, 'done');
+});
+
+test('runs: a job that GitHub shows only as long as nobody knows its apps does not keep the run open', async () => {
+  const w = gitHub([{ run: run({ status: 'in_progress', conclusion: null }), jobs: [planned, job('matrix.release.app', { status: 'queued', conclusion: null, steps: [] })] }]);
+  await w.show();
+  w.all = [{ run: run(), jobs: [planned, job('checkout')] }];
+  assert.equal((await w.show())[0]!.status, 'done');
+});
+
+test('runs: a result since the run began counts more than what a read says that has only an older one', async () => {
+  const going = { status: 'in_progress', conclusion: null };
+  const w = gitHub([{ run: run(going), jobs: [planned, job('checkout', going)] }]);
+  const good = deployed('checkout', 'done', { url: 'x', reportedAt: '2026-12-23T23:06:30Z' });
+  assert.deepEqual((await w.show([good])).map((r) => [r.items[0]!.part, r.items[0]!.result]), [[4, 'done']]);
+  w.all = [{ run: run(), jobs: [planned, job('checkout')] }];
+  assert.deepEqual((await w.show([deployed('checkout', 'failed', { at: '2026-12-01T00:00:00Z' })])).map((r) => [r.status, ...states(r)]), [['done', 'checkout done']]);
+  // Without one, an older failure still leaves it open.
+  assert.equal((await one({}, [planned, job('checkout')], [deployed('checkout', 'failed', { at: '2026-12-01T00:00:00Z' })])).status, 'unknown');
+});
+
 test('runs: only what is active or has just ended is looked up, and what ended once', async () => {
   const old = { run: run({ id: 900, created_at: '2026-12-23T20:00:00Z', updated_at: '2026-12-23T20:05:00Z' }), jobs: [planned, job('checkout')] };
   const w = gitHub([{ run: run(), jobs: [planned, job('checkout')] }, old]);

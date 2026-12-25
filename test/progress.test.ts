@@ -4,7 +4,7 @@ import test, { type TestContext } from 'node:test';
 import assert from 'node:assert/strict';
 import type { RunItem } from '../src/contract.ts';
 import { holdBack } from './fake-github.ts';
-import { file, INFRA, kustomization, readyShop } from './fixtures/harbor-shop.ts';
+import { file, image, INFRA, kustomization, readyShop } from './fixtures/harbor-shop.ts';
 import { HOUR, settled, tabs } from './live-page.ts';
 
 const SECOND = 1_000;
@@ -389,4 +389,144 @@ test('progress: the time counts from the click, also when the clock of the compu
   assert.equal(Date.parse(w.run().since!), click);
   await w.step(6);
   assert.deepEqual([w.say(), w.item().took], ['done 4 done', 50 * SECOND], 'and what it took is told by GitHub alone');
+});
+
+// ---- each of these is a way to a wrong "Healthy", or to a bar that goes back
+const iso = (time: number) => new Date(time).toISOString();
+/** Somebody else starts one app in GitHub. */
+const byHubert = (w: Shop, dryRun = false) => {
+  const { now, next } = w.commits;
+  w.github.dispatch(INFRA, 'promote.yml', { ref: 'main', inputs: { app: 'checkout', several: `checkout@${next}`, in_order: 'false', seen: `checkout@${now}`, block: '', dry_run: String(dryRun) } }, w.github.people.hubert!);
+  return w.github.runs.at(-1)!;
+};
+
+test('attack: somebody else releases the same version while this run still checks its list', async (t) => {
+  const w = await shopOf(t);
+  const other = byHubert(w);
+  w.github.step(2, [other]);
+  const mine = byHubert(w);
+  await w.pass(60 * SECOND);
+  w.github.step(1, [mine]); // its `plan` runs on
+  for (let i = 0; i < 5; i++) { w.github.step(1, [other]); await w.pass(10 * SECOND); }
+  await w.pass(60 * SECOND);
+  assert.deepEqual([w.run().id, w.say()], [String(mine.id), 'waiting 1'], 'Git has it, and it is healthy, but not by this run');
+  assert.equal(w.source.getSnapshot()!.runs[1]!.items[0]!.result, 'done');
+});
+
+test('attack: after the good result Argo CD begins once more: the bar does not go back, and it is not healthy any more', async (t) => {
+  const w = await shopOf(t);
+  await w.deploy();
+  await w.step(UNTIL_JOB + 3);
+  assert.equal(w.say(), 'running 4 done');
+  const { took } = w.item();
+  const tip = w.infra.commit({ at: iso(w.clock.now), files: { 'README.md': 'x' } });
+  w.infra.status(tip, 'argocd/prod/checkout', 'PENDING', iso(w.clock.now));
+  await w.pass(10 * SECOND);
+  assert.deepEqual([w.say(), w.item().took], ['running 4 running', undefined]);
+  w.infra.status(tip, 'argocd/prod/checkout', 'FAILURE', iso(w.clock.now));
+  await w.pass(10 * SECOND);
+  assert.equal(w.say(), 'running 4 failed');
+  w.infra.status(tip, 'argocd/prod/checkout', 'SUCCESS', iso(w.clock.now));
+  await w.pass(10 * SECOND);
+  assert.equal(w.say(), 'running 4 done');
+  assert.ok(w.item().took! > took!, 'it counts since it is good');
+  const since = w.item().took;
+  w.infra.status(tip, 'argocd/prod/checkout', 'SUCCESS', iso(w.clock.now)); // said again
+  await w.step();
+  assert.deepEqual([w.say(), w.item().took], ['done 4 done', since]);
+});
+
+test('attack: Git had the version before, and only other lines of the file changed since the run began', async (t) => {
+  const w = await shopOf(t);
+  w.set('prod', w.commits.next, ['checkout'], 'FAILURE');
+  await w.pass(60 * SECOND);
+  await w.release({ items: [{ app: 'checkout', from: w.commits.next, to: w.commits.next }], inOrder: false, block: null });
+  await w.step(UNTIL_JOB);
+  for (let i = 0; i < 6; i++) w.infra.commit({ at: iso(w.clock.now), files: { [file('prod', 'checkout')]: kustomization({ checkout: `sha-${w.commits.next}` }, `namePrefix: a${i}-\n`) } });
+  await w.pass(10 * SECOND);
+  assert.equal(w.say(), 'running 2', 'the oldest of the few edits that were read is not when it was written');
+});
+
+test('attack: a merge hides that a commit with a good result had another version', async (t) => {
+  const w = await shopOf(t);
+  await w.deploy();
+  await w.step(UNTIL_JOB + 1);
+  assert.equal(w.say(), 'running 3');
+  const [path, at] = [file('prod', 'checkout'), iso(w.clock.now)];
+  const release = w.infra.branches.main!;
+  const text = w.infra.commits.get(release)!.files[path]!;
+  const side = w.infra.commit({ branch: 'side', parents: [w.infra.commits.get(release)!.parents[0]!], at, files: { 'README.md': 'x' } });
+  const undone = w.infra.commit({ parents: [release, side], at, files: { [path]: kustomization({ checkout: `sha-${w.commits.now}` }) } });
+  w.infra.status(undone, 'argocd/prod/checkout', 'SUCCESS', at); // the old version runs well
+  w.infra.commit({ parents: [undone, release], at, files: { [path]: text } });
+  await w.pass(10 * SECOND);
+  assert.equal(w.say(), 'running 3');
+  await w.pass(60 * SECOND);
+  assert.equal(w.say(), 'running 3', 'and the whole read looks into the file');
+});
+
+test('attack: GitHub gives only a part of the answer', async (t) => {
+  const w = await shopOf(t);
+  await w.deploy();
+  await w.step(UNTIL_JOB);
+  let whole = false;
+  w.github.instead = async (what, body) => {
+    if (!what.endsWith('Progress') || whole) return undefined;
+    whole = true;
+    const answer = await (await w.github.fetch('https://api.github.com/graphql', { method: 'POST', body: JSON.stringify(body) })).json();
+    whole = false;
+    return Response.json({ ...answer, errors: [{ type: 'SERVICE_UNAVAILABLE', path: ['r0', 'ref', 'target', 'history'] }] });
+  };
+  w.github.step(3);
+  await w.pass(10 * SECOND);
+  assert.equal(w.say(), 'running 2');
+  w.github.instead = () => undefined;
+  await w.pass(10 * SECOND);
+  assert.equal(w.say(), 'running 4 done');
+});
+
+test('attack: a trial that the workflow does not obey has no result, and Git is not asked about it', async (t) => {
+  const w = await shopOf(t);
+  const run = byHubert(w, true);
+  run.inputs.dry_run = 'false';
+  await w.pass(60 * SECOND);
+  await w.step(UNTIL_JOB + 3);
+  assert.deepEqual([w.run().dryRun, w.say()], [true, 'running 2']);
+  assert.equal(w.github.seen.some((x) => x.endsWith('Progress')), false);
+  await w.step();
+  await w.pass(60 * SECOND);
+  assert.equal(w.say(), 'unknown 2');
+});
+
+test('progress: a job without a word about its failure costs no request more', async (t) => {
+  const w = await shopOf(t);
+  await w.deploy('catalog', 'checkout');
+  await w.step(UNTIL_JOB);
+  Object.assign(w.github.runs[0]!.jobs.find((j) => j.name === 'catalog')!, { status: 'completed', conclusion: 'failure', annotations: [] });
+  await w.pass(10 * SECOND);
+  w.asked();
+  for (let i = 0; i < 4; i++) { await w.pass(10 * SECOND); const now = w.asked(); assert.equal(now.length, 3, now.join()); }
+});
+
+test('progress: production in another repository, on another branch, and an app that is not there', async (t) => {
+  const shop = readyShop();
+  shop.github.slow = true;
+  const [checkout, mailer] = [shop.config.apps[1]!, shop.config.apps[2]!];
+  mailer.versions.prod = { repo: 'harbor-shop/prod', branch: 'live', file: 'mailer.yaml', image: image('mailer') };
+  const prod = shop.github.repo('harbor-shop/prod');
+  prod.commit({ branch: 'live', files: { 'mailer.yaml': kustomization({ mailer: `sha-${shop.commits.now}` }) } });
+  const w = tabs(t, shop)();
+  await w.signedIn();
+  // This workflow writes elsewhere, so the two are played by hand.
+  const at = () => iso(w.clock.now);
+  w.github.dispatch(INFRA, 'promote.yml', { ref: 'main', inputs: { app: 'mailer', several: `mailer@${shop.commits.next}, checkout@${shop.commits.next}`, in_order: 'false', seen: '', block: '', dry_run: 'false' } }, w.github.people.hubert!);
+  const job = (id: number, name: string, status: string) => ({ id, name, status, conclusion: status === 'completed' ? 'success' : null, started_at: at(), completed_at: null, steps: [], annotations: [] });
+  Object.assign(w.github.runs[0]!, { status: 'in_progress', jobs: [job(1, 'plan', 'completed'), job(2, 'mailer', 'in_progress'), job(3, checkout.id, 'in_progress')] });
+  await w.pass(60 * SECOND);
+  const wrote = prod.commit({ branch: 'live', at: at(), files: { 'mailer.yaml': kustomization({ mailer: `sha-${shop.commits.next}` }) } });
+  prod.status(wrote, 'argocd/prod/mailer', 'SUCCESS', at());
+  const asked = w.github.seen.length;
+  await w.pass(10 * SECOND);
+  assert.equal(w.github.seen.slice(asked).filter((x) => x.endsWith('Progress')).length, 1, 'one request for both places');
+  assert.deepEqual(w.source.getSnapshot()!.runs[0]!.items.map((i) => [i.app, i.part, i.result]), [['mailer', 4, 'done'], ['checkout', 2, undefined]]);
 });
