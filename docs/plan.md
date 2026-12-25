@@ -47,7 +47,7 @@ Status is one of: ready, waiting, in progress, in review, done.
 | 07 | [One public board for everybody](tasks/07-hosted.md), two pull requests | C | waiting | agent |
 | 08 | [The release workflow and the Argo CD settings](tasks/08-template.md) as a complete example in `examples/harbor-shop/` | C, 19, 20, 22b | waiting | agent |
 | 09 | [Fewer requests for the first read](tasks/09-fewer-requests.md) | 06 | done | agent |
-| 10 | Release apps whose production version is a release number and not a commit, with several images in one app, and one app that runs for two customers and goes out to each apart. Has no brief yet | C | waiting | agent |
+| 10 | [One version in several places, and several images in one place](tasks/10-shared-versions.md): the same number for each place, results under another name, older versions with a number. Part 1, the rules, comes with 22a | 22b | waiting | agent |
 | 11 | [The page finds your boards](tasks/11-find-boards.md), taken out of 07 on 24 December 2026 | 05, 06 | in review | agent |
 | 13 | [First things first](tasks/13-first-things-first.md): what runs now shows at once, older releases when somebody opens them | 05, 09 | in review | agent |
 | 14 | [How far a release is](tasks/14-progress.md): a bar from the click to the result, and one link to GitHub | 05, 13 | in review | agent |

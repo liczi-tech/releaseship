@@ -27,6 +27,7 @@ and its texts.
   environments it is `"prod"`, and `environments` is not needed. Missing: no numbers, and nothing changes.
 - **`tagPrefix`**, in an app: what stands before the number in the name of the tag. `v` when missing. Letters, digits, `.`, `_`, `-` and `/`, at most 60, and it makes a valid tag.
 - Two apps with numbers and the same `repo` need different prefixes. Otherwise `v1.5.0` would be the number of both, so it is a mistake in the file.
+  The exception is one code in several places, which shares its numbers: build it with part 1 of [10](10-shared-versions.md#part-1-rules-with-22a), because it changes the check of the file, the list and `numbers`.
 - **The tag stands in the `repo` of the app,** on the commit that its version names. For an app without code of its own (Proxy, Kafka) that is the repository with its files, as today.
 - `validateFoundConfig` refuses `numbersFrom` until part 2, as it does with `environments` in 18. A page that does not know it would start releases without a number.
 
