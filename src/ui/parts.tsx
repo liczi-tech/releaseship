@@ -138,7 +138,7 @@ export function Progress({ run, item }: { run: Run; item: RunItem }) {
   const waits = item.state === 'waiting' && item.part === 2 && !run.dryRun;
   return (
     <>
-      {over ? `Last seen: ${text}` : item.took !== undefined ? `${text}, ${lasting(item.took)}` : <>{text}<Elapsed since={run.since ?? run.at} after={text.endsWith('…') ? ' ' : ', '} /></>}{run.attempt ? `. Try ${run.attempt}` : null}
+      {over ? `Last seen: ${text}` : item.took !== undefined ? <>{text}, <span className="time">{lasting(item.took)}</span></> : <>{text}<Elapsed since={run.since ?? run.at} after={text.endsWith('…') ? ' ' : ', '} /></>}{run.attempt ? `. Try ${run.attempt}` : null}
       <Way run={run} item={item} look={item.result === 'failed' ? 'bad' : over || waits ? 'still' : 'now'} />
       {hint && !over ? <span className="hint">{hint}</span> : null}
     </>
