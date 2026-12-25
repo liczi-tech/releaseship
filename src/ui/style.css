@@ -210,7 +210,7 @@ thead > tr > .pick { padding-block: 0; vertical-align: bottom; }
 .tick { display: grid; place-items: center; width: 44px; height: 44px; }
 .tick span, .no-tick { display: none; }
 @media (min-width: 640px) { .btn.phone { display: none; } }
-.card:has(> .matrix), :has(> .flow.choice) { container-type: inline-size; }
+.card:has(> .matrix), :has(> .flow) { container-type: inline-size; }
 @media (min-width: 640px) {
   /* The environments share what is left, and it is most of it. What waits gets as much as two of them at most. */
   .col-pick { width: 44px; }
@@ -223,7 +223,7 @@ thead > tr > .pick { padding-block: 0; vertical-align: bottom; }
   .matrix thead .sub { min-height: 38px; }
   .matrix .app { display: grid; }
   .app > *, .matrix .cell:not(.words) .top { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-  .app > .sub { font-size: 12px; line-height: 15px; white-space: normal; }
+  .app > .sub { overflow: visible; font-size: 12px; line-height: 15px; white-space: normal; } /* two lines may stand out below */
   /* What waits is a zone of its own beside the environments: a line and a quiet surface, from the head to the last row. They lie over it, so a chosen row still shows. */
   .matrix thead th:last-child { position: relative; }
   .matrix thead th:last-child::before { content: ""; position: absolute; z-index: 1; inset: 0 0 auto; height: 99999px; border-left: 1px solid var(--edge); background: var(--zone); pointer-events: none; }
@@ -243,9 +243,11 @@ tr:has(+ .more) > :not(.what) { border-bottom: 1px solid var(--edge); }
 .more td { padding-top: 0; }
 /* "Release here" in the head of a column and on a card. The whole head or card takes the click, except on what is chosen already. */
 .goes { display: flex; align-items: center; width: fit-content; height: 30px; font-size: 12px; line-height: 13px; white-space: nowrap; color: var(--quiet); }
-label.goes { margin-left: -6px; padding: 0 13px; border: 1px solid var(--edge); border-radius: 6px; font-weight: 600; color: var(--link); }
-/* The words are in the middle, and the check mark is in the room at their left without taking any. */
-label.goes .check { width: 10px; height: 10px; margin-left: -10px; translate: -1.5px; stroke-width: 2.4; }
+/* The words are in the middle, and the check mark is in the room at their left without taking any. Where a column is narrow or the letters are wide, that room gives way, so the button stays 4 px inside. */
+label.goes { --room: 13px; display: grid; grid-template-columns: minmax(0, var(--room)) auto minmax(0, var(--room)); margin-inline: -6px; border: 1px solid var(--edge); border-radius: 6px; font-weight: 600; color: var(--link); }
+label.goes .check { width: 10px; height: 10px; justify-self: center; translate: -2.5px; stroke-width: 2.4; } /* in the middle between the words and the edge of the blue, which is the whole head */
+.stage label.goes { --room: 15px; }
+.stage label.goes .check { translate: -.5px; } /* here it is the button */
 label.goes:not(.on) .check { visibility: hidden; }
 label.goes:not(.on)::after { content: ""; position: absolute; inset: 0; }
 :is(.free, .stage):hover > label.goes:not(.on) { border-color: var(--link); background: var(--card); }
@@ -319,7 +321,7 @@ button.news:hover { background: var(--hover); }
 .many th, .many td:not(.pick) { padding-inline: 8px; }
 /* The box has the height of a version and one line, so the versions of a row stand in one line. A second line of words stands out below it, and the row has room for that. */
 .many .cell, .many .cell.going { display: flex; flex-wrap: wrap; align-content: flex-start; gap: 0 6px; height: 36px; }
-.many .app:not(:has(.long)) { height: 36px; align-content: start; }
+.many .app:not(:has(.long)) { height: 36px; align-content: start; grid-auto-rows: max-content; }
 .many .cell:has(.way) { height: auto; }
 .many .cell .grow { display: contents; }
 .many .cell .top { max-width: 100%; line-height: 20px; }
@@ -332,21 +334,22 @@ button.news:hover { background: var(--hover); }
 .many thead th { overflow-wrap: anywhere; }
 .many .mark { width: 20px; height: 20px; }
 @container (min-width: 800px) { .many th, .many td:not(.pick) { padding-inline: 14px; } }
-/* Where a column has the least room. */
-@container (min-width: 600px) and (max-width: 799.9px) {
-  .many thead .top { font-size: 13px; line-height: 20px; }
-  .many thead .sub { min-height: 57px; }
-  .many .app-link, .many .cell:not(.words) .top { font-size: 14px; }
-  .many .goes, .flow.many .goes { font-size: 11px; }
-  label.goes { padding: 0 10.5px; }
-  label.goes .check { width: 9px; height: 9px; margin-left: -9px; translate: -.75px; }
-  thead label.goes { margin-left: -4px; }
-  .many .news { gap: 6px; width: calc(100% + 16px); margin-inline: -8px; padding-inline: 8px; font-size: 14px; }
-}
-@container (min-width: 600px) and (max-width: 639.9px) {
-  .many .app-link { font-size: 13px; }
-  label.goes { padding: 0 8.25px; }
-  label.goes .check { width: 8px; height: 8px; margin-left: -8px; translate: -.1px; }
+/* Where a column has the least room. The width of the page says whether there are columns: a scrollbar takes its part of the table, and not of that. */
+@media (min-width: 640px) {
+  @container (max-width: 799.9px) {
+    .many thead .top { font-size: 13px; line-height: 20px; }
+    .many thead .sub { min-height: 57px; }
+    .many .app-link, .many .cell:not(.words) .top { font-size: 14px; }
+    .many .goes, .flow.many .goes { font-size: 11px; }
+    label.goes .check { width: 9px; height: 9px; }
+    thead label.goes { --room: 10.5px; margin-inline: -4px; }
+    .stage label.goes { margin-right: -6px; }
+    .many .news { gap: 6px; width: calc(100% + 16px); margin-inline: -8px; padding-inline: 8px; font-size: 14px; }
+  }
+  @container (max-width: 639.9px) {
+    .many .app-link { font-size: 13px; }
+    label.goes .check { width: 8px; height: 8px; }
+  }
 }
 
 /* ---- the list to approve */
@@ -482,8 +485,10 @@ dialog h2 { font-size: 21px; }
   .review { display: block; }
   .list:not(.open) .list-body, .list:not(.open) .list-foot { display: none; }
 }
-@media (min-width: 640px) and (max-width: 680px) { .flow.many .grow > .sub { min-height: 57px; } } /* three lines */
-@media (min-width: 640px) and (max-width: 700px), (min-width: 1261px) and (max-width: 1300px) { .flow.many.choice .btn { padding-inline: 5px; font-size: 14px; } }
+@media (min-width: 640px) {
+  @container (max-width: 665px) { .flow.many .grow > .sub { min-height: 57px; } } /* three lines */
+  @container (max-width: 670px) { .flow.many.choice .btn { padding-inline: 5px; font-size: 14px; } }
+}
 @media (max-width: 900px) {
   body { display: block; }
   .side { position: static; height: auto; display: grid; grid-template-columns: auto 1fr; align-items: center; gap: 6px 16px; padding: 10px 16px; border-right: 0; border-bottom: 1px solid var(--line); }
@@ -524,7 +529,7 @@ dialog h2 { font-size: 21px; }
   thead tr { display: flex; flex-wrap: wrap; }
   thead tr > :not(.free, .goal, :has(.tick, .no-tick)), thead .sub { position: absolute; width: 1px; height: 1px; padding: 0; overflow: hidden; clip-path: inset(50%); }
   .choice thead tr > :is(.free, .goal) { flex: 1; display: grid; justify-items: center; padding: 8px 0; }
-  .choice thead label.goes { margin: 2px 0; }
+  .choice thead label.goes { margin: 2px 4px; }
   thead tr > .pick { order: 1; flex: 1 0 100%; }
   thead .tick { display: flex; gap: 10px; width: auto; padding-left: 14px; font-weight: 600; }
   thead .tick span { display: inline; }
