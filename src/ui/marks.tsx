@@ -46,7 +46,7 @@ export function Waiting({ text, small = false }: { text: string; small?: boolean
   useEffect(() => {
     let timers: ReturnType<typeof setTimeout>[] = [];
     // The page does not ask GitHub while nobody looks at it, so that time does not count.
-    const count = () => { timers.forEach(clearTimeout); timers = document.hidden ? [] : [SOON, LONG].map((ms) => setTimeout(setAfter, ms, ms)); };
+    const count = () => { timers.forEach(clearTimeout); timers = document.hidden ? [] : [SOON, LONG].map((ms) => setTimeout(() => setAfter((n) => Math.max(n, ms)), ms)); };
     count();
     document.addEventListener('visibilitychange', count);
     return () => { timers.forEach(clearTimeout); document.removeEventListener('visibilitychange', count); };

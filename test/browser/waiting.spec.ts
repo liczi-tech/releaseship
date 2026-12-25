@@ -260,6 +260,18 @@ test('a tab that nobody looks at does not count', async ({ page, slow }) => {
   await expect(waiting(page)).not.toContainText(SLOW);
 });
 
+test('what it said once it does not take back when somebody looks at the tab again', async ({ page, slow }) => {
+  await signedIn(page, slow);
+  slow.held.hold(/graphql/);
+  await page.reload();
+  await waits(page, 'Reading what runs now…');
+  await slow.pass(10_000);
+  await waits(page, SLOW);
+  for (const hidden of [true, false]) await page.evaluate((h) => { Object.defineProperty(document, 'hidden', { value: h, configurable: true }); document.dispatchEvent(new Event('visibilitychange')); }, hidden);
+  await slow.pass(3_000);
+  await expect(spoken(page)).toHaveText(SLOW);
+});
+
 test('GitHub never answers: after 20 seconds the page gives up, and says so', async ({ page, slow }) => {
   await signedIn(page, slow);
   slow.held.hold(/graphql/);

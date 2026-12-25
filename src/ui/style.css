@@ -106,6 +106,7 @@ footer { display: none; } /* only on a narrow page */
 .waiting.small { gap: 10px; min-height: 120px; font-size: 13px; }
 .waiting.small .logo { height: 22px; }
 .boards .waiting { min-height: 180px; }
+.alone .waiting { min-height: 0; }
 .waiting.first { position: relative; }
 .waiting .late { position: absolute; inset: 100% 16px auto; animation: appear .15s 10s backwards; } /* below, so that the logo stands where the next one does */
 .alone { grid-column: 1 / -1; grid-template-columns: minmax(0, 1fr); align-content: center; max-width: none; min-height: 100vh; }
