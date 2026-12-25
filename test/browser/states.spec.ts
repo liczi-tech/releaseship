@@ -198,11 +198,10 @@ test.describe('what is not known', () => {
 
   test('a run that goes on: the part it is in, and one link to GitHub', async ({ page }) => {
     await dashboard(page, 'running');
-    for (const place of [row(page, 'Checkout'), panel(page)]) {
-      await expect(place.getByRole('link', { name: 'Open in GitHub' })).toHaveAttribute('href', RUN);
-      await expect(mark(place, 'Deploying')).toBeVisible();
-      await expect(place).toContainText('The workflow is working on it. Nothing new in Git yet');
-    }
+    for (const place of [row(page, 'Checkout'), panel(page)]) await expect(mark(place, 'Deploying')).toBeVisible();
+    await expect(page.getByRole('link', { name: 'Open in GitHub' })).toHaveAttribute('href', RUN); // the only one, and in the list
+    await expect(panel(page).getByRole('link', { name: 'Open in GitHub' })).toBeVisible();
+    await expect(panel(page)).toContainText('The workflow is working on it. Nothing new in Git yet');
     await expect(page.locator('body')).not.toContainText(/Argo CD deploys|Healthy after/);
     await expect(pick(page, 'Checkout')).toHaveCount(0);
   });
@@ -1195,7 +1194,7 @@ test.describe('how far a run is', () => {
     for (const open of [dashboard, checkout]) {
       await open(page, 'running'); // for one minute until now
       if (width === 360) await panel(page).getByRole('button', { name: /^(Show|Review)$/ }).click();
-      const places = [open === dashboard ? row(page, 'Checkout') : stage(page, 'Production'), panel(page)];
+      const places = open === dashboard ? [panel(page)] : [stage(page, 'Production'), panel(page)];
       for (const place of places) {
         await expect(place).toContainText('The workflow is working on it. Nothing new in Git yet, 1 min');
         await expect(place).not.toContainText('Tests and builds');
@@ -1243,8 +1242,8 @@ test.describe('how far a run is', () => {
   });
 
   test('the focus stays on the link when the app goes on', async ({ page }) => {
-    await dashboard(page, 'part-1');
-    for (const place of [row(page, 'Checkout'), panel(page)]) {
+    await checkout(page, 'part-1');
+    for (const place of [stage(page, 'Production'), panel(page)]) {
       await show(page, 'part-1');
       await place.getByRole('link', { name: 'Open in GitHub: Checkout' }).focus();
       for (const state of ['running', ...(place === panel(page) ? ['part-done'] : [])]) {
@@ -1263,7 +1262,7 @@ test.describe('how far a run is', () => {
     await pick(page, 'Checkout').check();
     await page.evaluate(() => { window.script.answers = [{ runId: null }]; });
     await approve(page).click();
-    await expect(row(page, 'Checkout')).toContainText('Requested, but GitHub has not shown the run yet');
+    await expect(bar(row(page, 'Checkout'))).toHaveAccessibleName('Part 1 of 5: Requested');
     await page.clock.fastForward(3 * 60 * 60_000);
     await show(page, 'live');
     for (const place of [row(page, 'Checkout'), panel(page)]) {
@@ -1278,9 +1277,11 @@ test.describe('how far a run is', () => {
     await pick(page, 'Checkout').check();
     await page.evaluate(() => { window.script.answers = [{ runId: null }]; });
     await approve(page).click();
-    await expect(row(page, 'Checkout')).toContainText('Requested, but GitHub has not shown the run yet');
     await expect(bar(row(page, 'Checkout'))).toHaveAccessibleName('Part 1 of 5: Requested');
+    await expect(panel(page)).toContainText('Sent: Checkout. Waiting for GitHub to show the run.');
     await expect(bar(panel(page))).toHaveAccessibleName('Part 1 of 5: Requested');
+    await page.evaluate(() => { location.hash = '#/apps/checkout'; });
+    await expect(stage(page, 'Production')).toContainText('Requested, but GitHub has not shown the run yet');
   });
 
   test('two workflows: the bars of both begin at the click, and the one that is refused goes', async ({ page }) => {
@@ -1289,7 +1290,10 @@ test.describe('how far a run is', () => {
     await pick(page, 'Checkout').check();
     await approve(page).click();
     await expect.poll(async () => (await asked(page)).length).toBe(1);
-    for (const name of ['Search', 'Checkout']) await expect(row(page, name)).toContainText('Checking and requesting…');
+    for (const name of ['Search', 'Checkout']) {
+      await expect(bar(row(page, name))).toHaveAccessibleName('Part 1 of 5: Requested');
+      await expect(panel(page).locator(`[data-app=${name.toLowerCase()}]`)).toContainText('Checking and requesting…');
+    }
     await page.evaluate(() => { window.script.answers = [{ refuse: { code: 'moved', text: 'Something changed.' } }]; window.script.answer({ runId: 'run-7' }); });
     await expect(panel(page)).toContainText('Something changed.');
     await expect(bar(row(page, 'Checkout'))).toHaveCount(0);
@@ -1304,5 +1308,103 @@ test.describe('how far a run is', () => {
     await page.evaluate(() => window.script.answer({ break: 'Failed to fetch' }));
     await expect(panel(page)).toContainText('No answer came back for Checkout 2.8.1');
     await expect(bar(page)).toHaveCount(0);
+  });
+});
+
+test.describe('the matrix while an app deploys', () => {
+  const bar = (within: Page | Locator) => within.getByRole('img', { name: /^(Part \d of \d|\d of \d parts)/ });
+  const production = (page: Page, name = 'Checkout') => row(page, name).getByRole('cell').nth(2);
+  const WIDTHS = [1280, 360];
+
+  test('the cell has the mark, the version and the bar, and the list has all the words', async ({ page }) => {
+    for (const [state, app, sign, version, name, words] of [
+      ['part-1', 'Checkout', 'Waiting', '2.6.0', 'Part 2 of 5: Pipeline checks', 'Pipeline checks, 1 min'],
+      ['running', 'Checkout', 'Deploying', '2.8.1', 'Part 3 of 5: Written to Git', 'The workflow is working on it. Nothing new in Git yet, 1 min'],
+      ['order-running', 'Catalog', 'Waiting', '1.2.0', 'Part 3 of 5: Written to Git', 'Waits for Checkout, 1 min'],
+      ['part-3', 'Checkout', 'Deploying', '2.8.1', 'Part 4 of 5: Argo CD deploys', 'No news yet. A few minutes are normal.'],
+      ['part-3-failed', 'Checkout', 'Deploying', '2.8.1', 'Part 4 of 5: Argo CD deploys, failed', 'Argo CD reports a failure, 1 min'],
+      ['part-4', 'Checkout', 'Deploying', '2.8.1', '4 of 5 parts are done', 'Healthy, and the workflow is ending, 5 min 5 s'],
+      ['part-4-failed', 'Checkout', 'Deploying', '2.8.1', '4 of 5 parts are done, failed', 'Argo CD reports a failure, 1 min'],
+      ['second-try', 'Checkout', 'Waiting', '2.6.0', 'Part 2 of 5: Pipeline checks', 'Try 2'],
+      ['trial-checks', 'Checkout', 'Waiting', '2.6.0', 'Part 2 of 3: Pipeline checks', 'Pipeline checks, 1 min'],
+    ] as const) {
+      await page.goto('about:blank');
+      await dashboard(page, state); // as after a reload
+      await expect(production(page, app), state).toHaveText(version);
+      await expect(mark(production(page, app), sign), state).toBeVisible();
+      await expect(bar(production(page, app)), state).toHaveAccessibleName(name);
+      await expect(production(page, app).getByRole('link'), state).toHaveCount(0);
+      const line = panel(page).getByRole('listitem').filter({ has: page.getByRole('link', { name: app, exact: true }) });
+      await expect(line, state).toContainText(words);
+      await expect(line.getByRole('link', { name: `Open in GitHub: ${app}` }), state).toBeVisible();
+    }
+  });
+
+  test('the words stay where a bar alone would hide that something is wrong or not known', async ({ page }) => {
+    for (const [state, words, name] of [
+      ['item-lost', 'Not known how it went. Look in GitHub before you start it again.', 'Part 3 of 5: Written to Git, not known'],
+      ['trial-disobeyed', 'The workflow runs this app', '2 of 3 parts are done'],
+    ] as const) {
+      await page.goto('about:blank');
+      await dashboard(page, state);
+      await expect(production(page), state).toContainText(words);
+      await expect(bar(production(page)), state).toHaveAccessibleName(name);
+      await expect(production(page).getByRole('link', { name: 'Open in GitHub: Checkout' }), state).toHaveAttribute('href', RUN);
+    }
+    await show(page, 'run-failed'); // the run ended
+    await expect(production(page)).toHaveText('Not known2.8.1 failed');
+    await show(page, 'running');
+    await expect(production(page)).toHaveText('2.8.1');
+    await page.evaluate(() => window.script.problem({ code: 'signed-out', text: 'Your sign-in has ended.' })); // nobody looks any more
+    await expect(production(page)).toContainText('Last seen: The workflow is working on it. Nothing new in Git yet');
+  });
+
+  test('a failure while the run goes on can be told without colour', async ({ page }) => {
+    /** The height of each part. */
+    const parts = () => production(page).locator('.progress > span').evaluateAll((all) => all.map((el) => el.getBoundingClientRect().height));
+    await dashboard(page, 'part-3-syncing');
+    await expect(bar(production(page))).toBeVisible();
+    expect(await parts()).toEqual([6, 6, 6, 6, 6]);
+    await show(page, 'part-3-failed');
+    await expect(bar(production(page))).toHaveAccessibleName(/, failed$/);
+    expect(await parts()).toEqual([6, 6, 6, 12, 6]);
+    // Where the system has colours of its own, the bar has no words beside it that would do.
+    await page.emulateMedia({ forcedColors: 'active' });
+    const colours = await production(page).locator('.progress > span').evaluateAll((all) => all.map((el) => getComputedStyle(el).backgroundColor));
+    expect(new Set(colours).size, colours.join()).toBe(3); // done, failed, still to come
+  });
+
+  for (const width of WIDTHS) test(`the row keeps its height from the start to the end of a run, at ${width} px`, async ({ page }) => {
+    await page.setViewportSize({ width, height: 800 });
+    await dashboard(page, 'live');
+    const height = async () => (await row(page, 'Checkout').boundingBox())!.height;
+    const before = await height();
+    const during: number[] = [];
+    for (const state of ['part-1', 'running', 'part-3', 'part-3-syncing', 'part-3-failed', 'part-4', 'part-4-again', 'second-try']) {
+      await show(page, state);
+      await expect(bar(production(page)), state).toBeVisible();
+      during.push(await height());
+    }
+    expect(new Set(during).size, during.join()).toBe(1);
+    expect(Math.abs(during[0]! - before)).toBeLessThanOrEqual(1);
+    await show(page, 'part-done');
+    await expect(bar(production(page))).toHaveCount(0);
+    expect(await height()).toBe(before);
+  });
+
+  for (const width of WIDTHS) test(`the list tells about a run of somebody else, and about a new one after it was cleared, at ${width} px`, async ({ page }) => {
+    await page.setViewportSize({ width, height: 800 });
+    const open = async () => { if (width === 360) await panel(page).getByRole('button', { name: 'Show' }).click(); };
+    await dashboard(page, 'elsewhere-running');
+    await expect(bar(production(page, 'Catalog'))).toBeVisible();
+    await open();
+    await expect(panel(page)).toContainText('The workflow is working on it. Nothing new in Git yet, 1 min');
+    await show(page, 'part-done');
+    await panel(page).getByRole('button', { name: 'Clear' }).click();
+    await expect(page.locator('body')).not.toContainText('Runs on Production');
+    await show(page, 'running');
+    await expect(bar(production(page))).toBeVisible();
+    await open();
+    await expect(panel(page)).toContainText('The workflow is working on it. Nothing new in Git yet, 1 min');
   });
 });

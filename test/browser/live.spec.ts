@@ -860,14 +860,18 @@ for (const [width, colorScheme] of [[1280, 'light'], [1280, 'dark'], [360, 'ligh
     if (width === 360) await panel(page).getByRole('button', { name: 'Review' }).click();
     const held = holdBack(github, /dispatches$/);
     await approve(page).click();
-    /** The same words, bar and link in the table, in the list and on the page of the app. */
+    /** The same bar in the table, in the list and on the page of the app. The table leaves the words and the link to the other two. */
     const everywhere = async (text: string, part: string, link: string | RegExp | null) => {
       for (const hash of ['#/', '#/apps/checkout']) {
         await go(page, hash);
         await expect(page.getByRole('heading', { level: 1 })).toHaveText(hash === '#/' ? 'Harbor Shop' : 'Checkout');
         if (width === 360) await panel(page).getByRole('button', { name: /^(Show|Review)$/ }).click(); // another page closes it
-        const places = [hash === '#/' ? cell(page, 'Checkout', 'Production') : page.getByRole('list', { name: 'The way to Production' }), panel(page)];
-        for (const place of places) {
+        if (hash === '#/') {
+          await expect(cell(page, 'Checkout', 'Production')).toHaveText(/^[0-9a-f]{7}$/);
+          await expect(bar(cell(page, 'Checkout', 'Production'))).toHaveAccessibleName(part);
+          await expect(cell(page, 'Checkout', 'Production').getByRole('link')).toHaveCount(0);
+        }
+        for (const place of hash === '#/' ? [panel(page)] : [page.getByRole('list', { name: 'The way to Production' }), panel(page)]) {
           await expect(place).toContainText(text);
           await expect(bar(place)).toHaveAccessibleName(part);
           const to = place.getByRole('link', { name: 'Open in GitHub' });
@@ -895,15 +899,17 @@ for (const [width, colorScheme] of [[1280, 'light'], [1280, 'dark'], [360, 'ligh
     await everywhere('No news yet. A few minutes are normal.', 'Part 4 of 5: Argo CD deploys', job);
     github.step();
     await pass(10_000);
-    await expect(cell(page, 'Checkout', 'Production')).not.toContainText('No news');
     await everywhere('Argo CD deploys', 'Part 4 of 5: Argo CD deploys', job);
+    if (width === 360) await panel(page).getByRole('button', { name: 'Show' }).click();
+    await expect(approved(page, 'Checkout')).not.toContainText('No news');
     // The time runs without a request.
     const asked = github.seen.length;
-    const time = async () => /, (\d+) s/.exec(await cell(page, 'Checkout', 'Production').innerText())?.[1];
+    const time = async () => /, (\d+) s/.exec((await approved(page, 'Checkout').textContent())!)?.[1];
     const before = Number(await time());
     await page.clock.runFor(3_000);
     expect(Number(await time()) - before).toBeGreaterThanOrEqual(2);
     expect(github.seen.length).toBe(asked);
+    if (width === 360) await panel(page).getByRole('button', { name: 'Close' }).click();
     github.step();
     await pass(10_000);
     await everywhere('Healthy, and the workflow is ending', '4 of 5 parts are done', job);
@@ -927,7 +933,8 @@ ready('refused after the click: the bar goes, and the reason stands there', asyn
   set('prod', before, ['checkout']);
   const held = holdBack(github, /Results$/);
   await approve(page).click();
-  await expect(cell(page, 'Checkout', 'Production')).toContainText('Checking and requesting…');
+  await expect(bar(cell(page, 'Checkout', 'Production'))).toBeVisible();
+  await expect(panel(page).locator('[data-app=checkout]')).toContainText('Checking and requesting…');
   await expect(bar(panel(page).locator('[data-app=checkout]'))).toBeVisible();
   held.hold(/^$/);
   held.go(/Results$/);

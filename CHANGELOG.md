@@ -73,3 +73,4 @@ Format: [Keep a Changelog](https://keepachangelog.com/).
 - A run that ended without an error, but for which Argo CD reported nothing, does not say "Runs on Production" any more.
 - While the workflow prepares a version, the page says "The workflow is working on it. Nothing new in Git yet" and not "Writing to Git".
   After two minutes it adds that tests and builds can take a while.
+- While an app deploys, the matrix shows only its bar. The words, the time and the link are in the list and on the page of the app.

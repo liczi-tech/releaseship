@@ -118,7 +118,7 @@ export function partNow(run: Run, item: RunItem, nameOf: (app: AppId) => string)
 
 /** `now` moves. `still`: it waits, or nobody looks any more. `lost`: nobody knows how it went on. */
 type Look = 'now' | 'still' | 'bad' | 'lost';
-/** One segment per part, each with its shape: the words beside it say the same. `at` is the number of full ones. */
+/** One segment per part, each with its shape: in the matrix no words stand beside it. `at` is the number of full ones. */
 export const Bar = ({ at, look, trial = false }: { at: number; look: Look; trial?: boolean }) => {
   const parts = trial ? TRIAL_PARTS : PARTS;
   const left = parts.length - at;
@@ -136,17 +136,20 @@ export const Way = ({ run, item, at = item.part, look }: { run: Run; item: RunIt
   return <span className="way"><Bar at={at} look={look} trial={run.dryRun} />{item.url ?? run.url ? <Outside href={item.url ?? run.url} data-key={`github-${item.app}`} aria-label={`Open in GitHub: ${name}`}>Open in GitHub</Outside> : null}</span>;
 };
 
-/** How far an app is, while its run goes on. */
-export function Progress({ run, item }: { run: Run; item: RunItem }) {
+/** How far an app is, while its run goes on. `barOnly` is for the matrix, and keeps the words where the bar would hide that something is wrong or not known. */
+export function Progress({ run, item, barOnly = false }: { run: Run; item: RunItem; barOnly?: boolean }) {
   const { config, over } = useBoard();
   if (item.state === 'unknown') return <>{NO_ANSWER}<Way run={run} item={item} look="lost" /></>;
   const since = run.since ?? run.at;
   const { text, hint, late = -Infinity } = partNow(run, item, (id) => config.apps.find((a) => a.id === id)?.name ?? id);
   const waits = item.state === 'waiting' && item.part === 2 && !run.dryRun;
+  const look = item.result === 'failed' ? 'bad' : over || waits ? 'still' : 'now';
+  const disobeys = run.dryRun && item.state === 'running'; // a trial runs no app
+  if (barOnly && !over && !disobeys) return <Bar at={item.part} look={look} trial={run.dryRun} />;
   return (
     <>
       {over ? `Last seen: ${text}` : item.took !== undefined ? <>{text}, <span className="time">{lasting(item.took)}</span></> : <>{text}<Elapsed since={since} after={text.endsWith('…') ? ' ' : ', '} /></>}{run.attempt ? `. Try ${run.attempt}` : null}
-      <Way run={run} item={item} look={item.result === 'failed' ? 'bad' : over || waits ? 'still' : 'now'} />
+      <Way run={run} item={item} look={look} />
       {hint && !over ? <Hint since={since} late={late}>{hint}</Hint> : null}
     </>
   );
@@ -154,8 +157,8 @@ export function Progress({ run, item }: { run: Run; item: RunItem }) {
 export const RunMark = ({ item }: { item: RunItem }) => (item.state === 'unknown' ? <Mark kind="none" name="No result" />
   : item.state === 'waiting' ? <Mark kind="none" name="Waiting" />
   : item.mode === 'rollback' ? <Mark kind="back" tone="run" name="Rolling back" /> : <Mark kind="run" name="Deploying" />);
-export const RunCell = ({ run, item }: { run: Run; item: RunItem }) => (
-  <Cell tone="going" mark={<RunMark item={item} />} top={item.to === null ? 'Version not known' : <Ver app={item.app} v={item.to} />} sub={<Progress run={run} item={item} />} />
+export const RunCell = ({ run, item, barOnly }: { run: Run; item: RunItem; barOnly?: boolean }) => (
+  <Cell tone="going" mark={<RunMark item={item} />} top={item.to === null ? 'Version not known' : <Ver app={item.app} v={item.to} />} sub={<Progress run={run} item={item} barOnly={barOnly} />} />
 );
 
 /** What a release brings. Changes that cannot be told are never shown as none. The title can become another one with them, so it has one line, and the list of changes has all of a long one. */

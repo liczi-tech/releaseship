@@ -219,7 +219,7 @@ button.news:hover { background: var(--hover); }
 .coming { margin-top: 6px; }
 .both { display: grid; justify-items: start; gap: 10px; }
 .both > :first-child { justify-self: stretch; }
-.cell.going { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 4px 11px; } /* a narrow column has no room for all of it beside the mark */
+.cell.going { display: grid; grid-template-columns: auto minmax(0, 1fr); align-content: center; gap: 4px 11px; } /* a narrow column has no room for all of it beside the mark */
 .cell.going .grow { display: contents; }
 .cell.going .sub { grid-column: 1 / -1; }
 /* Each part has a shape of its own: full, half full, dotted (it waits), hollow (nobody knows) or thick (it failed). */
@@ -231,6 +231,8 @@ button.news:hover { background: var(--hover); }
 .progress .still { background: repeating-linear-gradient(90deg, var(--link) 0 3px, transparent 3px 6px); }
 .progress .lost { background: none; box-shadow: inset 0 0 0 1px var(--quiet); }
 .progress .bad { height: 12px; background: var(--bad-text); }
+/* A bar without words, in the matrix. It fits into the height that the row has anyway, and is there also where the system takes the colours away. */
+.cell.going .sub > .progress { display: flex; margin-top: -4px; forced-color-adjust: none; }
 
 /* ---- the list to approve */
 .list { position: sticky; top: 26px; display: flex; flex-direction: column; max-height: calc(100vh - 52px); }
