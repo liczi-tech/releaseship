@@ -51,8 +51,26 @@ const live = (): Snapshot => ({
 
 export const LONG = `Refused: checkout: ${'sha-9f31c2e0a41d7f3c08e5f717ac9d26d0f7aa3be1 is not healthy on test, '.repeat(23)}${'k8s/test/checkout/'.repeat(4)}. Look again`;
 const checkout = (s: Snapshot) => s.config.apps[0]!;
+/** Four environments, and the workflow of Checkout and Catalog releases to three. Checkout waits for Stage with 2.8.1 and for Production with 2.8.0. */
+function four(s: Snapshot) {
+  const { config, apps } = s;
+  config.environments = [{ id: 'dev', name: 'Dev' }, { id: 'test', name: 'Test' }, { id: 'stage', name: 'Stage' }, { id: 'prod', name: 'Production' }];
+  Object.assign(config.targets.cluster!, { environments: ['test', 'stage', 'prod'] });
+  for (const a of config.apps) {
+    a.versions = { ...a.versions, dev: infra('dev', a.id), stage: infra('stage', a.id) };
+    const { test, prod } = apps[a.id]!;
+    apps[a.id] = { dev: test!, test: test!, stage: { ...test!, version: a.id === 'checkout' ? V['2.8.0'] : prod!.version }, prod: prod! };
+  }
+  s.deployments.unshift({ id: 'f', app: 'checkout', env: 'stage', from: V['2.6.0'], to: V['2.8.0'], by: 'Tom', at: before(1400), mode: 'deploy', status: 'done', url: null });
+}
 const ROWS: Record<string, (s: Snapshot) => void> = {
   live: () => {},
+  four,
+  // More environments, and nobody said that the workflow releases to them.
+  'four-last': (s) => { four(s); delete (s.config.targets.cluster as { environments?: string[] }).environments; s.deployments.shift(); for (const r of s.releases.checkout!) r.tested = { stage: r.label === '2.8.0' ? 'healthy' : 'unknown' }; },
+  'four-trial': (s) => { four(s); s.dryRun = true; },
+  // Somebody else started a run whose name does not say where it goes.
+  'four-unplaced': (s) => { four(s); s.runs = [run({ env: null, startedBy: 'elsewhere', items: [item({ from: null, mode: null })] })]; },
   'no-place': (s) => { delete s.apps.checkout!.prod; s.gaps.push({ app: 'checkout', env: 'prod', what: 'version', text: 'Version not readable: GitHub has no file k8s/prod/checkout/kustomization.yaml.' }); },
   unknown: (s) => { s.apps.checkout!.prod!.health = 'unknown'; },
   syncing: (s) => { s.apps.checkout!.prod = { version: V['2.8.1'], health: 'syncing', at: before(1) }; },

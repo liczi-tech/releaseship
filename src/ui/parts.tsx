@@ -42,7 +42,18 @@ export const LookInGitHub = ({ app }: { app: App }) => {
 };
 
 /** `data-key` tells the page which link was used, so Back can return the focus to it. */
-export const AppLink = ({ app, at }: { app: App; at: string }) => <a className="app-link" href={`#/apps/${encodeURIComponent(app.id)}`} data-key={at}>{app.name}</a>;
+export const AppLink = ({ app, at }: { app: App; at: string }) => <a className="app-link" href={useBoard().link(`/apps/${encodeURIComponent(app.id)}`)} data-key={at}>{app.name}</a>;
+
+/** Where everything on the page releases to. Only when there is more than one environment for that. */
+export function ReleaseTo() {
+  const { goals, goal, pickGoal } = useBoard();
+  if (goals.length < 2) return null;
+  return (
+    <div className="release-to" role="group" aria-labelledby="release-to"><span id="release-to">Release to</span>
+      <div className="themes">{goals.map((env) => <button key={env.id} type="button" aria-pressed={env === goal} onClick={() => pickGoal(env.id)}>{env.name}</button>)}</div>
+    </div>
+  );
+}
 
 /** A version as people read it. The full one is in the title. */
 export function Ver({ app, v }: { app: AppId; v: Version }) {
@@ -66,8 +77,8 @@ export function healthOf(here: Place | undefined): { kind: MarkKind; name: strin
 
 /** Why this version can be released although nothing is known about it now. */
 export function CountsFromBefore({ app, v, className = 'sub' }: { app: App; v: Version; className?: string }) {
-  const { config, snapshot } = useBoard();
-  const gate = config.environments.find((e) => e.id === gateEnv(config, app));
+  const { config, snapshot, goal } = useBoard();
+  const gate = config.environments.find((e) => e.id === gateEnv(config, app, goal.id));
   const there = gate && snapshot.apps[app.id]?.[gate.id];
   if (app.gate === 'none' || !there?.confirmedAt || there.version !== v) return null;
   return <p className={className}><Ver app={app.id} v={v} /> was healthy on {gate!.name} before, as reported {ago(there.confirmedAt)}, and that result counts for the release.</p>;
@@ -219,14 +230,15 @@ export function BackButton({ app, version, pick = false }: { app: App; version: 
 
 /** The same thing by hand. The board is only a second way in, so it can always show the first one. */
 export function ManualSteps({ items, inOrder = false }: { items: Pick<PlanItem, 'app' | 'to'>[]; inOrder?: boolean }) {
-  const steps = githubSteps(useBoard().config, items, inOrder);
+  const { config, goal } = useBoard();
+  const steps = githubSteps(config, items, inOrder, goal.id);
   return (
     <>
       {steps.map((step) => {
         const [where, what] = 'tag' in step ? [`Push this tag to ${step.repo}`, step.tag]
           : 'commit' in step ? [`Push a new tag that starts with ${step.prefix} to ${step.repo}, on this commit`, step.commit]
             : [`${step.repo}, Actions, ${step.workflow}, Run workflow${step.branch === 'main' ? '' : ` on ${step.branch}`}`, step.several];
-        return <div key={where + what} className="by-hand"><div className="sub">{where}</div><code>{what}</code>{'inOrder' in step && step.inOrder ? <div className="sub">and tick “One after another”</div> : null}</div>;
+        return <div key={where + what} className="by-hand"><div className="sub">{where}</div><code>{what}</code>{'environment' in step ? <div className="sub">with the environment <strong>{step.environment}</strong></div> : null}{'inOrder' in step && step.inOrder ? <div className="sub">and tick “One after another”</div> : null}</div>;
       })}
       {inOrder && steps.length > 1 ? <p className="sub">These do not wait for each other. Start each one when the one before it is done.</p> : null}
     </>

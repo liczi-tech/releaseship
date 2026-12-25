@@ -74,3 +74,8 @@ Format: [Keep a Changelog](https://keepachangelog.com/).
 - While the workflow prepares a version, the page says "The workflow is working on it. Nothing new in Git yet" and not "Writing to Git".
   After two minutes it adds that tests and builds can take a while.
 - While an app deploys, the matrix shows only its bar. The words, the time and the link are in the list and on the page of the app.
+- Release to more than one environment, in the demo: a choice "Release to" above the matrix, with a list and an order of its own for each
+  environment. Button, dialog, runs and results name the environment. A target says in `environments` where its workflow releases to. A real
+  board refuses that field for now, and works as before.
+- Why a version cannot go out is said with the names from your file, such as "is not healthy on Stage".
+- A board with more than two environments has narrow columns that fit, and says that builds before the last two are not visible.

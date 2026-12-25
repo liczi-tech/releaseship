@@ -1,10 +1,10 @@
-// Every app in one list, each line on its own: what went to production, and who sent it.
+// Every app in one list, each line on its own: what went to the chosen environment, and who sent it.
 import { useState } from 'react';
 import type { App, AppId, Deployment } from '../contract.ts';
 import { wayBack } from '../model.ts';
 import { useBoard } from './context.ts';
 import { Mark, type MarkKind } from './marks.tsx';
-import { ago, AppLink, BackButton, Cell, Progress, Older, RunMark, sentence, Ver } from './parts.tsx';
+import { ago, AppLink, BackButton, Cell, Progress, Older, ReleaseTo, RunMark, sentence, Ver } from './parts.tsx';
 
 const VERB = { deploy: 'Deployed', rollback: 'Rolled back', redeploy: 'Synced again' };
 
@@ -18,10 +18,10 @@ function look(d: Deployment): { kind: MarkKind; text: string } {
 }
 
 function Line({ d, app }: { d: Deployment; app: App }) {
-  const { config, snapshot, last, mayGoBack, label } = useBoard();
-  const here = snapshot.apps[app.id]?.[last.id];
-  const live = d.status === 'done' && here?.version === d.to && !here.wanted && here.health !== 'syncing' && here.health !== 'unknown' && snapshot.deployments.find((x) => x.app === d.app) === d;
-  const back = live && mayGoBack(app) ? wayBack(config, app, snapshot) : undefined;
+  const { config, snapshot, goal, mayGoBack, label } = useBoard();
+  const here = snapshot.apps[app.id]?.[goal.id];
+  const live = d.status === 'done' && here?.version === d.to && !here.wanted && here.health !== 'syncing' && here.health !== 'unknown' && snapshot.deployments.find((x) => x.app === d.app && x.env === d.env) === d;
+  const back = live && mayGoBack(app) ? wayBack(config, app, snapshot, goal.id) : undefined;
   const { kind, text } = look(d);
   return (
     <li>
@@ -33,23 +33,25 @@ function Line({ d, app }: { d: Deployment; app: App }) {
   );
 }
 
-export function Deployments({ about, setAbout }: { about: AppId; setAbout: (app: AppId) => void }) {
-  const { config, snapshot, last, current } = useBoard();
+export function Deployments({ about: asked, setAbout }: { about: AppId; setAbout: (app: AppId) => void }) {
+  const { config, snapshot, goal, current } = useBoard();
   const [rows, setRows] = useState(FEW);
-  const apps = config.apps.filter((a) => last.id in a.versions);
+  const apps = config.apps.filter((a) => goal.id in a.versions);
+  const about = apps.some((a) => a.id === asked) ? asked : ''; // not every app is on each environment
   const shown = apps.filter((a) => !about || a.id === about);
-  const missing = shown.filter((a) => snapshot.gaps.some((g) => g.app === a.id && g.env === last.id && g.what === 'history' && g.unread));
+  const missing = shown.filter((a) => snapshot.gaps.some((g) => g.app === a.id && g.env === goal.id && g.what === 'history' && g.unread));
   // An older one of another app can still belong in between, so there is no list before all of them are there.
   const loading = shown.some((a) => snapshot.unread?.[a.id] === 'loading');
-  const lines = loading ? [] : snapshot.deployments.flatMap((d) => { const app = shown.find((a) => a.id === d.app); return app ? [<Line key={d.id} d={d} app={app} />] : []; });
-  const written = (app: AppId) => snapshot.deployments.some((d) => d.app === app && d.status === 'running');
+  const lines = loading ? [] : snapshot.deployments.flatMap((d) => { const app = d.env === goal.id && shown.find((a) => a.id === d.app); return app ? [<Line key={d.id} d={d} app={app} />] : []; });
+  const written = (app: AppId) => snapshot.deployments.some((d) => d.app === app && d.env === goal.id && d.status === 'running');
   return (
     <>
-      <div className="title"><div><h1 id="page-title" tabIndex={-1}>Deployments</h1><p className="sub">What went to {last.name}, and who sent it</p></div>
+      <div className="title"><div><h1 id="page-title" tabIndex={-1}>Deployments</h1><p className="sub">What went to {goal.name}, and who sent it</p></div>
         <select aria-label="App" value={about} onChange={(e) => setAbout(e.target.value)}>
           <option value="">All apps</option>{apps.map((a) => <option key={a.id} value={a.id}>{a.name}</option>)}
         </select>
       </div>
+      <ReleaseTo />
       <ol className="card log">
         {shown.map((app) => {
           const now = current(app);

@@ -1,7 +1,9 @@
-import test from 'node:test';
+import test, { type TestContext } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import type { App, BoardConfig, EnvId, ReleaseRequest, Run, RunItem, Snapshot, Target } from '../src/contract.ts';
+import { Refused, type App, type BoardConfig, type EnvId, type ReleaseRequest, type Run, type RunItem, type Snapshot, type Target } from '../src/contract.ts';
+import * as shop from '../src/demo/data.ts';
+import { createDemoSource, finishDeployment } from '../src/demo/source.ts';
 import { appStatus, checkFresh, checkRequest, checkSeen, earlierVersions, fateOf, gateEnv, githubSteps, neededRows, planList, releaseAction, releaseEnvs, unreadTo, validateConfig, validateFoundConfig, wayBack, type Facts, type LostStart } from '../src/model.ts';
 import * as two from './fixtures/two-environments.ts';
 
@@ -255,4 +257,105 @@ test('by hand in GitHub: a workflow that knows several environments is told whic
   delete (silent.targets.cluster as Pin).environments;
   assert.deepEqual(githubSteps(silent, items, false, 'stage'), []);
   assert.deepEqual(githubSteps(silent, items.slice(0, 1), false), [promote]);
+});
+
+// ---- the demo, which plays all of them
+const START = Date.parse('2026-12-23T12:00:00Z');
+function demo(t: TestContext) {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  let time = START;
+  const source = createDemoSource({ now: () => time });
+  const now = () => source.getSnapshot()!;
+  const versionOf = (id: string) => Object.fromEntries(Object.entries(now().apps[id]!).map(([env, p]) => [env, p.wanted ? `${p.version}, not ${p.wanted}` : p.version]));
+  return {
+    source, now, versionOf,
+    wait: (phases = 3) => { for (let i = 0; i < phases; i += 1) { time += 1300; t.mock.timers.tick(1300); } },
+    send: (env: EnvId, items: ReleaseRequest['items'], more: Partial<ReleaseRequest> = {}) => source.release({ env, items, inOrder: false, block: null, ...more }, now()),
+    can: (id: string, version: string, env: EnvId) => releaseAction(now().config, now().config.apps.find((a) => a.id === id)!, now(), version, env),
+  };
+}
+const says = (text: string) => (e: unknown) => { assert.ok(e instanceof Refused); assert.equal(e.message, text); return true; };
+
+test('the demo: a valid file, something waits for each environment, and Production shows what it showed with two', () => {
+  assert.deepEqual(validateConfig(shop.config), []);
+  assert.deepEqual(releaseEnvs(shop.config).map((e) => e.name), ['Test', 'Stage', 'Production']);
+  const [s, before] = [createDemoSource().getSnapshot()!, createDemoSource({ data: two }).getSnapshot()!];
+  const kinds = (env: EnvId) => Object.fromEntries(shop.config.apps.map((a) => [a.id, appStatus(shop.config, a, s, env)]));
+  for (const env of ['test', 'stage', 'prod']) assert.ok(Object.values(kinds(env)).filter((st) => st.kind === 'ready').length >= 2, env);
+  for (const [i, old] of two.config.apps.entries()) {
+    const here = s.config.apps[i]!;
+    assert.deepEqual(appStatus(s.config, here, s), appStatus(before.config, old, before), old.id);
+    for (const { version } of before.releases[old.id]!) assert.deepEqual(releaseAction(s.config, here, s, version), releaseAction(before.config, old, before, version), `${old.id} ${version}`);
+  }
+});
+
+test('the demo tells one story on each environment: what runs there is what its last deployment brought', () => {
+  const { config, state } = shop;
+  for (const env of ['test', 'stage', 'prod']) for (const a of config.apps) {
+    if (!(env in a.versions) || gateEnv(config, a, env) === null && env !== 'prod') continue;
+    const mine = state.deployments.filter((d) => d.app === a.id && d.env === env && d.status === 'done');
+    assert.deepEqual([mine[0]!.to, mine[0]!.ago], [state.apps[a.id]![env]!.version, state.apps[a.id]![env]!.ago], `${a.id} on ${env}`);
+    mine.slice(1).forEach((d, i) => assert.equal(mine[i]!.from, d.to, `${a.id} on ${env}`));
+  }
+  assert.deepEqual(state.deployments.map((d) => d.ago), state.deployments.map((d) => d.ago).sort((a, b) => a - b), 'newest first');
+  assert.equal(new Set(state.deployments.map((d) => d.id)).size, state.deployments.length);
+});
+
+test('the demo: one app goes to Test, Stage and Production, and each time only that environment changes', async (t) => {
+  const { send, wait, versionOf, now, can } = demo(t);
+  assert.deepEqual(versionOf('catalog'), { dev: '1.15.0', test: '1.14.1', stage: '1.14.1', prod: '1.13.0' });
+  assert.deepEqual([can('catalog', '1.15.0', 'stage').why, can('catalog', '1.15.0', 'prod').why], ['not-tested', 'not-tested']);
+  await send('test', [{ app: 'catalog', from: '1.14.1', to: '1.15.0' }]);
+  assert.equal(now().runs[0]!.env, 'test');
+  wait();
+  assert.deepEqual(versionOf('catalog'), { dev: '1.15.0', test: '1.15.0', stage: '1.14.1', prod: '1.13.0' });
+  await send('stage', [{ app: 'catalog', from: '1.14.1', to: '1.15.0' }]);
+  wait();
+  assert.deepEqual(versionOf('catalog'), { dev: '1.15.0', test: '1.15.0', stage: '1.15.0', prod: '1.13.0' });
+  await send('prod', [{ app: 'catalog', from: '1.13.0', to: '1.15.0' }]);
+  wait();
+  assert.deepEqual(versionOf('catalog'), { dev: '1.15.0', test: '1.15.0', stage: '1.15.0', prod: '1.15.0' });
+  assert.deepEqual(now().deployments.slice(0, 3).map((d) => [d.env, d.from, d.to]), [['prod', '1.13.0', '1.15.0'], ['stage', '1.14.1', '1.15.0'], ['test', '1.14.1', '1.15.0']]);
+});
+
+test('the demo: one app in two runs to two environments, and a second one to the same is refused', async (t) => {
+  const { send, wait, versionOf } = demo(t);
+  await send('stage', [{ app: 'checkout', from: '2.8.1', to: '2.9.0' }]);
+  await send('prod', [{ app: 'checkout', from: '2.6.0', to: '2.8.1' }]);
+  await assert.rejects(send('stage', [{ app: 'checkout', from: '2.8.1', to: '2.9.0' }]), says('Checkout is still deploying. Wait until it is done.'));
+  wait();
+  assert.deepEqual(versionOf('checkout'), { dev: '2.9.0', test: '2.9.0', stage: '2.9.0', prod: '2.8.1' });
+});
+
+test('the demo: a rollback on Stage with a block stops Production, and a failure there does too', async (t) => {
+  const { send, wait, versionOf, source, now, can } = demo(t);
+  await send('stage', [{ app: 'checkout', from: '2.8.1', to: '2.8.0' }], { block: 'Refunds fail' });
+  wait();
+  assert.deepEqual(now().blocked, { 'checkout@2.8.1': 'Refunds fail' });
+  await assert.rejects(send('prod', [{ app: 'checkout', from: '2.6.0', to: '2.8.1' }]), says('Checkout 2.8.1 is blocked. Unblock it first, or pick another version.'));
+  source.failNext!(true);
+  await send('stage', [{ app: 'storefront', from: '6.3.1', to: '6.4.0' }]);
+  wait();
+  assert.equal(versionOf('storefront').stage, '6.3.1, not 6.4.0');
+  await send('stage', [{ app: 'storefront', from: '6.4.0', to: '6.3.1' }]);
+  wait();
+  source.unblock!('storefront', '6.4.0');
+  assert.deepEqual([can('storefront', '6.4.0', 'prod').action, can('storefront', '6.3.1', 'prod').action], [null, 'deploy']);
+});
+
+test('the demo: a version that skipped Stage does not go to Production, although Stage has a newer one', () => {
+  const s = createDemoSource().getSnapshot()!;
+  const skipped = { ...s, deployments: s.deployments.filter((d) => !(d.app === 'checkout' && d.env === 'stage' && d.to === '2.8.0')) };
+  const after = finishDeployment(skipped, { app: 'checkout', env: 'stage', to: '2.9.0', by: 'You', at: s.readAt }, true);
+  assert.equal(releaseAction(after.config, after.config.apps.find((a) => a.id === 'checkout')!, after, '2.8.0').why, 'unconfirmed');
+});
+
+test('the demo refuses what is not released from the board', async (t) => {
+  const { send, now } = demo(t);
+  const before = now();
+  await assert.rejects(send('dev', [{ app: 'checkout', from: '2.9.0', to: '2.8.1' }]), says('Checkout 2.8.1 is deployed to Dev by the pipeline.'));
+  await assert.rejects(send('stage', [{ app: 'website', from: '2.8.0', to: '2.7.0' }]), says('Website 2.7.0 is deployed to Stage by the pipeline.'));
+  await assert.rejects(send('stage', [{ app: 'reports', from: '0.7.0', to: '0.8.1' }]), says('Reports does not go to Stage.'));
+  await assert.rejects(send('stage', [{ app: 'checkout', from: '2.6.0', to: '2.9.0' }]), says('Git now asks for Checkout 2.8.1. Look at the board again before you release.'));
+  assert.equal(now(), before);
 });

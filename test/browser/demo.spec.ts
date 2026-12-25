@@ -53,7 +53,7 @@ test.describe('dashboard', () => {
       'Needs attention2', 'Inventory', 'Payments', 'Up to date1', 'Search', 'Not shipped to Production1', 'Playground']);
     await expect(appRow(page, 'Checkout')).toContainText('2.8.1');
     await expect(appRow(page, 'Checkout')).toContainText('2.6.0');
-    await expect(appRow(page, 'Payments')).toContainText('5.1.1 is not healthy on Test');
+    await expect(appRow(page, 'Payments')).toContainText('5.1.1 is not healthy on Stage');
     await expect(appRow(page, 'Inventory')).toContainText('The cluster differs from Git');
     await expect(appRow(page, 'Reports')).toContainText('No test environment');
     await expect(pick(page, 'Payments')).toHaveCount(0);
@@ -94,16 +94,16 @@ test.describe('the list', () => {
     await page.goto('#/');
     await expect(panel(page)).toContainText('Nothing chosen yet');
     await pick(page, 'Checkout').check();
-    await expect(approve(page)).toHaveText('Approve and deploy 1 app');
+    await expect(approve(page)).toHaveText('Approve and deploy 1 app to Production');
     const all = page.getByRole('checkbox', { name: 'Add everything that is ready to the list' });
     await expect(all).toHaveJSProperty('indeterminate', true);
     await all.check();
-    await expect(approve(page)).toHaveText('Approve and deploy 6 apps');
+    await expect(approve(page)).toHaveText('Approve and deploy 6 apps to Production');
     await panel(page).getByRole('button', { name: 'Remove Catalog' }).click();
-    await expect(approve(page)).toHaveText('Approve and deploy 5 apps');
+    await expect(approve(page)).toHaveText('Approve and deploy 5 apps to Production');
     await expect(pick(page, 'Catalog')).not.toBeChecked();
     await pick(page, 'Website').uncheck();
-    await expect(approve(page)).toHaveText('Approve and deploy 4 apps');
+    await expect(approve(page)).toHaveText('Approve and deploy 4 apps to Production');
     expect(await order(page)).toEqual(['checkout', 'reports', 'storefront', 'event-bus']);
   });
 
@@ -202,9 +202,9 @@ test.describe('approving', () => {
     await expect(approved(page, 'Catalog')).toContainText('Runs on Production');
     await expect(approved(page, 'Storefront')).toContainText('Waits for Checkout');
     await expect(approved(page, 'Checkout')).toContainText('Failed. 2.6.0 still runs.');
-    await expect(panel(page)).toContainText('1 app after it did not start and is back in the list.');
+    await expect(panel(page)).toContainText('1 app after it did not start and is back in the list for Production.');
     expect(await order(page)).toEqual(['storefront']);
-    await expect(approve(page)).toHaveText('Approve and deploy 1 app');
+    await expect(approve(page)).toHaveText('Approve and deploy 1 app to Production');
     await expect(appRow(page, 'Storefront')).toContainText('6.2.0'); // nothing started
     await expect(pick(page, 'Storefront')).toBeChecked();
   });

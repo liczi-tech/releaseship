@@ -30,6 +30,8 @@
   --warn: light-dark(#b06a00, #a86a0a);
   --warn-text: light-dark(#7a4a00, #ffc56b);
   --warn-soft: light-dark(#fff1d6, #38301f);
+  /* Lies over whatever is below it, so a chosen row still shows in it. */
+  --goal: light-dark(rgb(31 79 214 / .07), rgb(138 180 255 / .1));
   --shade: light-dark(rgb(1 37 63 / .16), rgb(0 0 0 / .5));
   --r: 10px;
 }
@@ -87,6 +89,11 @@ input[type="checkbox"] { width: 18px; height: 18px; flex: none; accent-color: li
 .themes button { min-height: 30px; padding: 0 8px; border: 0; border-radius: 7px; background: none; font-size: 13px; font-weight: 500; }
 .themes button[aria-pressed="true"] { background: var(--card); box-shadow: 0 1px 3px var(--shade); }
 .themes button:disabled { color: var(--quiet); cursor: default; }
+/* What a click on this page changes. The pressed one has the colour of the button that starts it. */
+.release-to { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 12px; font-weight: 600; }
+.release-to .themes { grid-template-columns: none; grid-auto-flow: column; }
+.release-to .themes button { min-height: 34px; padding: 0 16px; font-size: 14px; }
+.release-to .themes button[aria-pressed="true"] { background: var(--blue); color: #fff; font-weight: 600; }
 .who { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 0 8px; padding: 0 10px; font-size: 13px; color: var(--quiet); overflow-wrap: anywhere; }
 .who strong { color: var(--text); }
 .who .link { padding: 0; }
@@ -195,6 +202,10 @@ thead.roomy .sub { min-height: 57px; }
 .now { background: light-dark(#f2faf6, #0d2b33); }
 .more { border-top: 0; }
 .more td { padding-top: 0; }
+td.goal, th.goal, .stage.goal { background: var(--goal); }
+.stage.goal { border-color: var(--link); }
+th.goal { box-shadow: inset 0 3px 0 var(--blue); }
+.goes { display: block; font-size: 12px; font-weight: 600; color: var(--link); }
 .app-link { font-weight: 600; text-decoration: none; }
 .app-link:hover { color: var(--link); text-decoration: underline; text-underline-offset: 4px; }
 .cell { display: flex; align-items: center; gap: 11px; min-width: 0; }
@@ -234,6 +245,17 @@ button.news:hover { background: var(--hover); }
 /* A bar without words, in the matrix. It fits into the height that the row has anyway, and is there also where the system takes the colours away. */
 .cell.going .sub > .progress { display: flex; margin-top: -4px; forced-color-adjust: none; }
 
+/* More than two environments: the mark is small, and what stands under it has the whole cell. What does not fit beside the mark goes below it. */
+.many th, .many td:not(.pick) { padding-inline: 8px; }
+.matrix.many thead th:nth-child(2) { width: 17%; }
+.matrix.many thead th:last-child { width: 25%; }
+.many .cell, .many .cell.going { display: flex; flex-wrap: wrap; gap: 0 6px; }
+.many .cell .grow { display: contents; }
+.many .cell .top { max-width: 100%; }
+.many .cell .sub { flex-basis: 100%; min-width: 0; font-size: 12px; } /* "2 hours ago" in one line, and a bar is not wider than its cell */
+.many thead th { padding-right: 0; overflow-wrap: anywhere; }
+.many .mark { width: 20px; height: 20px; }
+
 /* ---- the list to approve */
 .list { position: sticky; top: 26px; display: flex; flex-direction: column; max-height: calc(100vh - 52px); }
 .list-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 16px 18px 12px; }
@@ -259,7 +281,7 @@ button.news:hover { background: var(--hover); }
 .themes.two { grid-template-columns: 1fr 1fr; }
 .themes.two button { min-height: 36px; }
 .list-foot { display: grid; gap: 10px; padding: 16px 18px 18px; border-top: 1px solid var(--line); }
-.list-foot .btn { min-height: 46px; }
+.list-foot .btn { min-height: 46px; padding: 0 8px; white-space: normal; }
 .list-foot summary { padding: 4px 0; color: var(--link); font-size: 14px; font-weight: 500; cursor: pointer; }
 .list-foot details { max-height: 24vh; overflow-y: auto; }
 .by-hand { display: grid; gap: 4px; padding-top: 8px; }
@@ -284,6 +306,15 @@ button.news:hover { background: var(--hover); }
 .wire i { position: absolute; top: -2px; left: 0; width: 34px; height: 6px; border-radius: 3px; background: linear-gradient(90deg, transparent, var(--light)); opacity: 0; }
 .wire.back i { background: linear-gradient(270deg, transparent, var(--light)); }
 .wire i + i { animation-delay: -.65s; }
+/* Four stations or more: the words of a line stand above the station that it leads to. */
+.flow.many { display: flex; padding-top: 24px; }
+.flow.many .stage { flex: 1 1 0; min-width: 0; gap: 8px; padding: 12px 10px; }
+.flow.many .stage.goal { flex-grow: 1.4; }
+.flow.many .wire { flex: 0 0 16px; }
+.flow.many .wire .label { position: absolute; left: 100%; bottom: 100%; width: auto; height: auto; margin: 0 0 4px; overflow: visible; clip-path: none; }
+.flow.many .mark { width: 24px; height: 24px; }
+.flow.many .version { font-size: 18px; }
+.flow.many .btn { order: 1; margin-left: 0; }
 .versions thead th:first-child { width: 44%; }
 .versions thead th:last-child { width: 35%; }
 .with-action { display: flex; align-items: center; justify-content: space-between; gap: 8px 12px; flex-wrap: wrap; }
@@ -405,6 +436,9 @@ dialog h2 { font-size: 21px; }
   .releases li .sub { grid-column: 2; }
   .versions tbody tr { grid-template-columns: 1fr 1.5fr; }
   .flow, .flow.stages-2 { grid-template-columns: minmax(0, 1fr); }
+  .flow.many { display: grid; padding-top: 0; }
+  .flow.many .stage { padding: 14px; }
+  .flow.many .wire .label { position: static; margin: 0 0 0 40px; }
   .stage { flex-wrap: nowrap; align-items: center; min-height: 0; }
   .stage .grow { order: 0; flex-basis: 0; }
   .wire { height: 30px; }

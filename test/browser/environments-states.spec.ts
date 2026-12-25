@@ -1,0 +1,110 @@
+// A live source that releases to more than one environment, played by states.tsx: what only a test can bring about.
+import { expect, test, type Locator, type Page } from '@playwright/test';
+
+const main = (page: Page) => page.getByRole('main');
+const list = (page: Page) => page.getByRole('complementary');
+const row = (page: Page, name: string) => page.getByRole('row').filter({ has: page.getByRole('link', { name, exact: true }) });
+const pick = (page: Page, name: string) => page.getByRole('checkbox', { name: new RegExp(`^Add ${name} `) });
+const choice = (page: Page, name: string) => page.getByRole('group', { name: 'Release to' }).getByRole('button', { name, exact: true });
+/** The address changes first, and then the page. */
+const choose = async (page: Page, name: string) => { await choice(page, name).click(); await expect(choice(page, name)).toHaveAttribute('aria-pressed', 'true'); };
+const bars = (within: Locator) => within.getByRole('img', { name: /^Part / });
+const open = (page: Page, state: string, at = '#/') => page.goto(`?row=${state}${at}`);
+const asked = (page: Page) => page.evaluate(() => window.script.asked.map((r) => `${r.env}: ${r.items.map((i) => i.app).join()}`));
+const approve = (page: Page) => list(page).getByRole('button', { name: /^Approve/ });
+
+test('a board that releases only to the last environment has no choice, and no text or address about one', async ({ page }) => {
+  for (const at of ['#/', '#/apps/checkout', '#/deployments', '#/?to=test', '#/apps/checkout?to=test']) {
+    await page.goto('about:blank');
+    await open(page, 'live', at);
+    await expect(page.locator('#page-title')).toBeVisible();
+    await expect(page.getByRole('group', { name: 'Release to' })).toHaveCount(0);
+    await expect(page.locator('body')).not.toContainText('Release to');
+    await expect(page.locator('.goal, .many, a[href*="to="]')).toHaveCount(0);
+    await expect(list(page).getByRole('heading', { level: 2 })).toHaveText('To deploy0');
+  }
+});
+
+test('four environments of which one is released to: no choice, and the way does not call the others automatic', async ({ page }) => {
+  await open(page, 'four-last', '#/apps/checkout?to=stage');
+  await expect(page.getByRole('group', { name: 'Release to' })).toHaveCount(0);
+  await expect(page.getByRole('list', { name: 'The way to Production' }).getByRole('listitem')).toHaveText([/^Build/, 'Automatic', /^Dev/, 'Another way', /^Test/, 'Another way', /^Stage/, 'Manual, 1 waiting', /^Production/]);
+  await expect(page.getByRole('columnheader')).toHaveText(['Release', 'Stage', 'Production']);
+  // When it reached the first environment is not when it reached Stage, and nothing is said that nobody read.
+  await expect(page.getByRole('row').filter({ hasText: 'Update the base image' })).toContainText('Not knownNo result reported');
+  await page.getByRole('link', { name: 'Dashboard' }).last().click();
+  await expect(page.getByRole('columnheader')).toHaveText([/^App/, /^Dev/, /^Test/, /^Stage/, /^Production/, 'Waiting for Production']);
+  await expect(page.locator('body')).not.toContainText('Release to');
+  await pick(page, 'Checkout').check();
+  await approve(page).click();
+  await expect.poll(() => asked(page)).toEqual(['prod: checkout']);
+});
+
+test('a run whose environment nobody knows: the app is busy everywhere, no column says that it deploys there, and a rollback can start', async ({ page }) => {
+  await open(page, 'four-unplaced', '#/?to=stage');
+  for (const env of ['Stage', 'Production']) {
+    await choose(page, env);
+    await expect(row(page, 'Checkout')).toContainText('In a run, environment not known');
+    await expect(bars(row(page, 'Checkout'))).toHaveCount(0);
+    await expect(pick(page, 'Checkout')).toHaveCount(0);
+    if (env === 'Stage') await expect(pick(page, 'Catalog')).toBeEnabled(); // nothing of it waits for Production
+  }
+  await expect(list(page)).toContainText('2.8.1, environment not known');
+  await row(page, 'Checkout').getByRole('link', { name: 'Checkout' }).click();
+  await expect(main(page)).toContainText('Checkout is in a run, and nobody can tell on which environment.');
+  await expect(page.getByRole('button', { name: 'Add to the list: Checkout 2.8.0' })).toBeDisabled();
+  await expect(page.getByRole('button', { name: 'Roll back Checkout', exact: true })).toBeEnabled();
+});
+
+test('a refusal for Stage that comes while Production is on the screen says that it is for Stage', async ({ page }) => {
+  await open(page, 'four', '#/?to=stage');
+  await pick(page, 'Checkout').check();
+  await approve(page).click();
+  await expect.poll(() => asked(page)).toEqual(['stage: checkout']);
+  await choose(page, 'Production');
+  await pick(page, 'Checkout').check();
+  await page.evaluate(() => window.script.answer({ refuse: { code: 'moved', app: 'checkout', text: 'Git now asks for Checkout 2.7.0.' } }));
+  await expect(list(page)).toContainText('Stage: Git now asks for Checkout 2.7.0.');
+  await expect(list(page).locator('[data-app="checkout"]')).not.toContainText('Git now asks');
+  await choose(page, 'Stage');
+  await expect(list(page).locator('[data-app="checkout"]')).toContainText('Git now asks for Checkout 2.7.0.');
+  await expect(list(page)).not.toContainText('Stage: Git');
+});
+
+test('a start for Stage without an answer holds the app on Stage, and not on Production', async ({ page }) => {
+  await open(page, 'four', '#/?to=stage');
+  await pick(page, 'Checkout').check();
+  await approve(page).click();
+  await page.evaluate(() => window.script.answer({ break: 'gone' }));
+  await expect(list(page)).toContainText('No answer came back for Checkout 2.8.1 on Stage, so it may have started.');
+  await expect(pick(page, 'Checkout')).toHaveCount(0);
+  await choose(page, 'Production');
+  await pick(page, 'Checkout').check();
+  await approve(page).click();
+  await expect.poll(() => asked(page)).toEqual(['stage: checkout', 'prod: checkout']);
+  await page.evaluate(() => window.script.answer({ runId: null }));
+  await expect(list(page)).toContainText('Sent: Checkout on Production.');
+  await list(page).getByRole('button', { name: 'Allow another try: Checkout on Stage' }).click();
+  await expect(page.locator('#live')).toHaveText('Checkout can be released again to Stage');
+  await choose(page, 'Stage');
+  await expect(pick(page, 'Checkout')).toBeEnabled();
+});
+
+test('the choice changes between the click and the start: what was approved for Stage goes to Stage', async ({ page }) => {
+  await open(page, 'four', '#/?to=stage');
+  await pick(page, 'Checkout').check();
+  await pick(page, 'Catalog').check();
+  await approve(page).evaluate((button: HTMLButtonElement) => { button.click(); location.hash = '#/'; });
+  await expect(choice(page, 'Production')).toHaveAttribute('aria-pressed', 'true');
+  await expect.poll(() => asked(page)).toEqual(['stage: checkout,catalog']);
+});
+
+test('the end of a trial empties the list of every environment', async ({ page }) => {
+  await open(page, 'four-trial', '#/?to=stage');
+  await pick(page, 'Checkout').check();
+  await choose(page, 'Production');
+  await pick(page, 'Checkout').check();
+  await page.evaluate(() => window.script.show('four'));
+  await expect(list(page)).toContainText('The trial is over');
+  for (const env of ['Stage', 'Production']) { await choose(page, env); await expect(approve(page)).toHaveCount(0); }
+});

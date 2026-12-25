@@ -1,17 +1,26 @@
 // The simulated source: invented data, and deployments that take three phases and can be made to fail.
-import { Refused, type AppId, type EnvId, type Part, type Place, type Problem, type ProblemCode, type ReleaseRequest, type Run, type RunItem, type Snapshot, type Source, type Version } from '../contract.ts';
-import { deployMode, envName, releaseAction, whyNot } from '../model.ts';
+import { Refused, type AppId, type EnvId, type Part, type Place, type Problem, type ProblemCode, type Release, type ReleaseRequest, type Run, type RunItem, type Snapshot, type Source, type Version } from '../contract.ts';
+import { deployMode, envName, lastEnv, releaseAction, whyNot } from '../model.ts';
 import * as shop from './data.ts';
 
 type DemoData = Pick<typeof shop, 'config' | 'state'>;
 const PHASES = 3;
 const iso = (time: number) => new Date(time).toISOString();
 
+/** The releases of an app with their newest result on each environment before the last one that a person releases to. The deployments tell it. */
+function withResults({ config, deployments, releases }: Pick<Snapshot, 'config' | 'deployments' | 'releases'>, app: AppId): Release[] {
+  const mine = deployments.filter((d) => d.app === app && d.env !== lastEnv(config));
+  const envs = [...new Set(mine.map((d) => d.env))];
+  if (envs.length === 0) return releases[app]!;
+  const result = (env: EnvId, version: Version) => { const last = mine.find((d) => d.env === env && d.to === version); return !last ? 'unknown' : last.status === 'done' ? 'healthy' : 'failed'; };
+  return releases[app]!.map((r) => ({ ...r, tested: Object.fromEntries(envs.map((env) => [env, result(env, r.version)])) }));
+}
+
 /** The invented state, with dates counted back from `time` instead of ages. */
 function firstSnapshot({ config, state }: DemoData, time: number): Snapshot {
   const at = (ago: number) => iso(time - ago * 60_000);
   const each = <A, B>(of: Record<string, A>, change: (a: A) => B) => Object.fromEntries(Object.entries(of).map(([k, v]) => [k, change(v)]));
-  return {
+  const first: Snapshot = {
     kind: 'demo', config, readAt: iso(time), dryRun: false,
     can: { targets: ['pin', 'tag'], unblock: true, orderAcrossTargets: true, rollbackWhileRunning: false },
     releases: each(state.releases, (list) => list.map(({ sha, ago, migration = false, ...r }) => ({ ...r, label: r.version, commit: sha, at: at(ago), migration }))),
@@ -19,6 +28,7 @@ function firstSnapshot({ config, state }: DemoData, time: number): Snapshot {
     deployments: state.deployments.map(({ id, ago, ...d }) => ({ ...d, id: String(id), at: at(ago), url: null })),
     blocked: { ...state.blocked }, runs: [], gaps: [],
   };
+  return { ...first, releases: Object.fromEntries(Object.keys(first.releases).map((app) => [app, withResults(first, app)])) };
 }
 
 /** Writes down how a deployment ended. A failed one leaves the old version running while Git asks for the new one. */
@@ -27,11 +37,12 @@ export function finishDeployment(s: Snapshot, { app, env, to, by, at }: { app: A
   const from = here.wanted ?? here.version;
   const { wanted: _, sync: __, ...settled } = here;
   const after: Place = !ok ? (to === here.version ? here : { ...here, wanted: to }) : to === here.version ? settled : { version: to, at, health: 'healthy' };
-  return {
+  const next: Snapshot = {
     ...s,
     apps: { ...s.apps, [app]: { ...s.apps[app], [env]: after } },
     deployments: [{ id: String(s.deployments.length + 1000), app, env, from, to, by, at, mode: deployMode(s.releases[app], from, to), status: ok ? 'done' : 'failed', url: null }, ...s.deployments],
   };
+  return { ...next, releases: { ...s.releases, [app]: withResults(next, app) } };
 }
 
 const isOpen = (i: RunItem) => i.state === 'waiting' || i.state === 'running';

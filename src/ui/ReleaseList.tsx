@@ -1,10 +1,13 @@
 // The list to approve, its order, and what became of the approved runs.
 import { useEffect, useLayoutEffect, useRef, useState, type PointerEvent as Pressed } from 'react';
-import type { App, AppId, Problem, Release, Run, RunItem, Version } from '../contract.ts';
+import type { App, AppId, EnvId, Problem, Release, Run, RunItem, Version } from '../contract.ts';
 import { moveBefore, releaseAction, splitByTarget, type PlanItem } from '../model.ts';
 import { useBoard } from './context.ts';
 import { Cross, Dots, Mark, Up, type MarkKind } from './marks.tsx';
 import { AppLink, Bar, Count, CountsFromBefore, lasting, LookInGitHub, ManualSteps, Migration, Move, NO_ANSWER, Outside, plural, Progress, RunMark, uncheckedMigrations, Unready, Ver, Way } from './parts.tsx';
+
+/** What a start said, and which environment it was for. Without one it is about the whole board. */
+export type Refusal = Problem & { env?: EnvId };
 
 interface Props {
   /** The runs to tell about, newest first. */
@@ -12,10 +15,10 @@ interface Props {
   /** Starts that GitHub accepted, but whose run is not visible yet. */
   sent: { url: string | null; apps: AppId[]; run: Run }[];
   /** Apps whose last start got no answer, or whose run never showed up. */
-  held: { app: AppId; to: Version; run?: string }[];
+  held: { app: AppId; env: EnvId; to: Version; run?: string }[];
   /** The person allows another start of a held app. */
-  allow: (app: AppId) => void;
-  refusals: Problem[];
+  allow: (app: AppId, env: EnvId) => void;
+  refusals: Refusal[];
   inOrder: boolean;
   setInOrder: (on: boolean) => void;
   open: boolean;
@@ -28,14 +31,18 @@ interface Props {
 }
 type Item = PlanItem<Release>;
 
-const Refusal = ({ problem }: { problem: Problem }) => <p className="advice warn" data-refusal={problem.code} tabIndex={-1}>{problem.text}</p>;
+const Refused = ({ problem: { code, text, env } }: { problem: Refusal }) => {
+  const { goal, at } = useBoard();
+  return <p className="advice warn" data-refusal={code} tabIndex={-1}>{env === undefined || env === goal.id ? '' : `${at(env).goal.name}: `}{text}</p>;
+};
 /** A start without an answer. It has the focus like a refusal, and says what another try can do. */
-function Held({ app, to, accepted, allow }: { app: App; to: Version; /** GitHub named its run. */ accepted: boolean; allow: () => void }) {
-  const what = <>{app.name} <Ver app={app.id} v={to} /></>;
+function Held({ app, env, to, accepted, allow }: { app: App; env: EnvId; to: Version; /** GitHub named its run. */ accepted: boolean; allow: () => void }) {
+  const on = useBoard().named(env);
+  const what = <>{app.name} <Ver app={app.id} v={to} />{on}</>;
   return (
     <div className="advice warn" data-refusal="maybe-started" tabIndex={-1}>
       <p>{accepted ? <>GitHub took the start of {what}, but shows no run of it</> : <>No answer came back for {what}</>}, so it may have started. <LookInGitHub app={app} />. If it did start and you allow another try, it can be deployed twice.</p>
-      <p><button className="btn quiet" aria-label={`Allow another try: ${app.name}`} onClick={allow}>Allow another try</button></p>
+      <p><button className="btn quiet" aria-label={`Allow another try: ${app.name}${on}`} onClick={allow}>Allow another try</button></p>
     </div>
   );
 }
@@ -100,8 +107,10 @@ function useDrag(drop: (id: AppId, before: AppId | null) => void) {
 
 /** How one app of a run went. */
 function RunLine({ run, item, app }: { run: Run; item: RunItem; app: App }) {
-  const { snapshot, last, ask, mayAsk, unreadTo } = useBoard();
-  const here = snapshot.apps[app.id]?.[last.id];
+  const board = useBoard();
+  /** Of the run, whichever is chosen. */
+  const { snapshot, goal, named, ask, mayAsk, unreadTo } = run.env === null ? board : board.at(run.env);
+  const here = run.env === null ? undefined : snapshot.apps[app.id]?.[goal.id];
   const open = item.state === 'waiting' || item.state === 'running';
   // Nobody knows how an unknown run ended, so its open steps are not known either.
   const state = run.status === 'unknown' && open ? 'unknown' : item.state;
@@ -112,12 +121,12 @@ function RunLine({ run, item, app }: { run: Run; item: RunItem; app: App }) {
   return (
     <li>
       {state === 'running' || state === 'waiting' ? <RunMark item={item} /> : <Mark kind={kind} name={name} />}
-      <div className="grow"><AppLink app={app} at={`run-${app.id}`} /><div className="sub"><Move app={app.id} from={item.from} to={item.to} /></div>
+      <div className="grow"><AppLink app={app} at={`run-${app.id}`} /><div className="sub"><Move app={app.id} from={item.from} to={item.to} />{named(run.env)}</div>
         <div className={`sub ${state === 'failed' ? 'alarm' : ''}`}>
           {state === 'running' || state === 'waiting' ? <Progress run={run} item={item} /> : (
             <>
-              {state === 'failed' ? <>Failed.{failedNow ? here.version === null ? ' What runs now is not known.' : <> <Ver app={app.id} v={here.version} /> still runs.</> : null}</>
-                : healthy ? `Healthy${item.took === undefined || !lasting(item.took) ? '' : ` after ${lasting(item.took)}`}. Runs on ${last.name}`
+              {state === 'failed' ? <>Failed.{failedNow && here ? here.version === null ? ' What runs now is not known.' : <> <Ver app={app.id} v={here.version} /> still runs.</> : null}</>
+                : healthy ? `Healthy${item.took === undefined || !lasting(item.took) ? '' : ` after ${lasting(item.took)}`}. ${run.env === null ? 'Nobody knows on which environment' : `Runs on ${goal.name}`}`
                   : state === 'done' ? run.dryRun ? 'Nothing was deployed' : item.result === 'running' ? 'The run ended, and Argo CD still deploys this version.' : 'The run ended without an error, but Argo CD reported nothing for this version since it began.'
                     : NO_ANSWER}
               <Way run={run} item={item} {...(healthy ? { at: 5 as const, look: 'now' as const } : { look: state === 'failed' ? 'bad' as const : state === 'done' && item.result === 'running' ? 'still' as const : 'lost' as const })} />
@@ -126,19 +135,20 @@ function RunLine({ run, item, app }: { run: Run; item: RunItem; app: App }) {
         </div>
         {item.notes?.map((text) => <p key={text} className="sub lines">{text}</p>)}
       </div>
-      {!failedNow || here.version === null || !mayAsk(app) ? null : unreadTo(app, here.version) === 'loading' ? <Unready app={app} unread="loading" look="quiet" />
-        : releaseAction(snapshot.config, app, snapshot, here.version).action ? <button className="btn quiet" aria-label={`Put back… ${app.name}`} onClick={() => ask(app, here.version!)}>Put back…</button> : null}
+      {!failedNow || !here || here.version === null || !mayAsk(app) ? null : unreadTo(app, here.version) === 'loading' ? <Unready app={app} unread="loading" look="quiet" />
+        : releaseAction(snapshot.config, app, snapshot, here.version, goal.id).action ? <button className="btn quiet" aria-label={`Put back… ${app.name}${named(run.env)}`} onClick={() => ask(app, here.version!)}>Put back…</button> : null}
     </li>
   );
 }
 
 /** What there is to say about a run as a whole. */
 function RunNote({ run, back }: { run: Run; back: number }) {
+  const { named } = useBoard();
   const link = run.url ? <p><Outside href={run.url} aria-label="Open in GitHub: the whole run">Open in GitHub</Outside></p> : null;
   const trial = run.dryRun && run.status === 'done';
-  const returned = back ? `${plural(back, 'app')} ${run.status === 'refused' || trial ? '' : 'after it did not start and '}${back === 1 ? 'is' : 'are'} back in the list.` : null;
+  const returned = back ? `${plural(back, 'app')} ${run.status === 'refused' || trial ? '' : 'after it did not start and '}${back === 1 ? 'is' : 'are'} back in the list${named(run.env, 'for')}.` : null;
   if (trial) return <div className="advice"><p>{TRIAL}</p><Bar trial at={3} look="now" />{link}{returned ? <p>{returned}</p> : null}</div>;
-  if (run.status === 'refused') return <div className="advice warn"><p className="top">The workflow refused the list</p><Bar trial={run.dryRun} at={1} look="bad" />{run.refusal.map((text) => <p key={text}>{text}</p>)}{link}{returned ? <p>{returned}</p> : null}</div>;
+  if (run.status === 'refused') return <div className="advice warn"><p className="top">The workflow refused the list{named(run.env, 'for')}</p><Bar trial={run.dryRun} at={1} look="bad" />{run.refusal.map((text) => <p key={text}>{text}</p>)}{link}{returned ? <p>{returned}</p> : null}</div>;
   const told = (...states: RunItem['state'][]) => run.items.some((i) => states.includes(i.state));
   const stopped = run.items.find((i) => i.state === 'not-started');
   if (run.status === 'unknown' && !told('waiting', 'running', 'unknown')) return <div className="advice warn"><p>{stopped ? 'The run ended before every app had started.' : NO_ANSWER}</p>{stopped ? <Bar trial={run.dryRun} at={stopped.part} look="still" /> : null}{link}{returned ? <p>{returned}</p> : null}</div>;
@@ -147,7 +157,7 @@ function RunNote({ run, back }: { run: Run; back: number }) {
 }
 
 export function ReleaseList({ inOrder, setInOrder, open, setOpen, sending, approve, allow, clear, say, ...news }: Props) {
-  const { config, snapshot, last, list, plan, setList, choose, unreadTo, again, current } = useBoard();
+  const { config, snapshot, goal, at, named, list, plan, setList, choose, unreadTo, again, current } = useBoard();
   /** The bar of an app while its start has no answer yet. */
   const askedFor = (app: App) => { const now = current(app); return now?.item.part === 0 && !now.run.url ? <div className="sub"><Progress {...now} /></div> : null; };
   /** Chosen before, and since then something about it could not be read. */
@@ -155,7 +165,7 @@ export function ReleaseList({ inOrder, setInOrder, open, setOpen, sending, appro
   const apart = !snapshot.can.orderAcrossTargets && splitByTarget(config, plan.map((i) => ({ app: i.app.id }))).length > 1;
   const ordered = inOrder && !apart;
   const answers = useRef<HTMLDivElement>(null);
-  const read = useRef<Problem[]>([]);
+  const read = useRef<Refusal[]>([]);
   useLayoutEffect(() => {
     const fresh = news.refusals.find((p) => !read.current.includes(p));
     read.current = news.refusals;
@@ -186,16 +196,16 @@ export function ReleaseList({ inOrder, setInOrder, open, setOpen, sending, appro
     if (!held && to >= 0 && to < ids.length) moveItem(id, step < 0 ? ids[to]! : ids[to + 1] ?? null);
   }
 
-  // An app is told about once, by its newest run.
-  const told = new Set<AppId>();
+  // An app is told about once for each environment, by its newest run.
+  const told = new Set<string>();
   const story = runs.map((run) => ({
     run,
-    back: run.items.filter((i) => i.state === 'not-started' && plan.some((p) => p.app.id === i.app && p.to === i.to)).length,
-    lines: run.status === 'refused' ? [] : run.items.filter((i) => i.state !== 'not-started' && !told.has(i.app) && told.add(i.app)),
+    back: run.items.filter((i) => i.state === 'not-started' && run.env !== null && at(run.env).plan.some((p) => p.app.id === i.app && p.to === i.to)).length,
+    lines: run.status === 'refused' ? [] : run.items.filter((i) => i.state !== 'not-started' && !told.has(JSON.stringify([run.env, i.app])) && told.add(JSON.stringify([run.env, i.app]))),
   }));
   const going = runs.some((r) => r.status === 'running');
   const plain = sent.length === 0 && unanswered.length === 0 && runs.length > 0 && runs.every((r) => (r.status === 'done' || r.status === 'failed') && r.items.every((i) => i.state !== 'unknown'));
-  const inRow = (p: Problem) => rows.some((i) => i.app.id === p.app);
+  const inRow = (p: Refusal) => p.env === goal.id && rows.some((i) => i.app.id === p.app);
   const general = refusals.filter((p) => !inRow(p));
   const over = runs.length > 0 || sent.length > 0 || general.length > 0;
   const busy = over || unanswered.length > 0;
@@ -203,15 +213,15 @@ export function ReleaseList({ inOrder, setInOrder, open, setOpen, sending, appro
 
   return (
     <aside className={`list card${open ? ' open' : ''}${rows.length || busy || unread.length ? '' : ' empty'}`} aria-labelledby="list-title">
-      <div className="list-head"><h2 id="list-title" tabIndex={-1}>To deploy<Count n={plan.length} /></h2>
+      <div className="list-head"><h2 id="list-title" tabIndex={-1}>To deploy{named(goal.id, 'to')}<Count n={plan.length} /></h2>
         <button className="btn line review" aria-expanded={open} onClick={() => setOpen(!open)}>{open ? 'Close' : plan.length ? 'Review' : 'Show'}</button></div>
       <div className="list-body" ref={answers}>
         {busy ? (
           <section>
             <div className="list-sub"><h3>{going ? 'Deploying' : plain ? 'Finished' : 'Last runs'}</h3>{going || !clear || !over ? null : <button className="link" onClick={clear}>Clear</button>}</div>
-            {general.map((p, i) => <Refusal key={i} problem={p} />)}
-            {unanswered.map(({ app: id, to, run }) => { const app = config.apps.find((a) => a.id === id); return app ? <Held key={id} app={app} to={to} accepted={run !== undefined} allow={() => allow(id)} /> : null; })}
-            {sent.map((s) => <p key={s.apps.join()} className="advice">Sent: {s.apps.map((id) => config.apps.find((a) => a.id === id)?.name).join(', ')}. <Outside href={s.url}>Waiting for GitHub to show the run.</Outside> <Bar at={0} look={s.run.items.some((i) => i.state === 'unknown') ? 'lost' : 'now'} trial={s.run.dryRun} /></p>)}
+            {general.map((p, i) => <Refused key={i} problem={p} />)}
+            {unanswered.map(({ app: id, env, to, run }) => { const app = config.apps.find((a) => a.id === id); return app ? <Held key={`${env} ${id}`} app={app} env={env} to={to} accepted={run !== undefined} allow={() => allow(id, env)} /> : null; })}
+            {sent.map((s) => <p key={`${s.run.env} ${s.apps.join()}`} className="advice">Sent: {s.apps.map((id) => config.apps.find((a) => a.id === id)?.name).join(', ')}{named(s.run.env)}. <Outside href={s.url}>Waiting for GitHub to show the run.</Outside> <Bar at={0} look={s.run.items.some((i) => i.state === 'unknown') ? 'lost' : 'now'} trial={s.run.dryRun} /></p>)}
             {story.map(({ run, lines, back }) => (
               <div key={run.id}>
                 {lines.length ? <ul>{lines.map((item) => {
@@ -238,20 +248,20 @@ export function ReleaseList({ inOrder, setInOrder, open, setOpen, sending, appro
                   <div className="sub">{uncheckedMigrations(releases)}</div>
                   <CountsFromBefore app={app} v={to} />
                   {askedFor(app)}
-                  {refusals.filter((p) => p.app === app.id).map((p, n) => <Refusal key={n} problem={p} />)}
+                  {refusals.filter((p) => inRow(p) && p.app === app.id).map((p, n) => <Refused key={n} problem={p} />)}
                 </div>
                 {rows.length > 1 && i > 0 ? <button className="remove" aria-label={`Move ${app.name} up`} title="Move up" onClick={() => moveBy(app.id, -1)}><Up /></button> : null}
                 <button className="remove" aria-label={`Remove ${app.name}`} title="Remove" onClick={() => choose(app, null)}><Cross /></button>
               </li>
             ))}
           </ol>
-        ) : busy || unread.length ? null : <p className="sub">Nothing chosen yet. Add apps here, then approve them together. Nothing goes to {last.name} before that.</p>}
+        ) : busy || unread.length ? null : <p className="sub">Nothing chosen yet. Add apps here, then approve them together. Nothing goes to {goal.name} before that.</p>}
         {unread.length ? <div className="advice warn"><p>Not everything about {unread.map((a) => a.name).join(', ')} could be read, so it does not go out with this list.</p><button className="btn quiet" onClick={again}>Read again</button></div> : null}
       </div>
       {plan.length ? (
         <div className="list-foot">
           {plan.length > 1 ? <div className="themes two" role="group" aria-label="How to deploy">{orderButton(false, 'All at once')}{orderButton(true, 'In this order')}</div> : null}
-          <button className="btn primary" disabled={sending || held !== null} onClick={approve}>Approve and deploy {plural(plan.length, 'app')}</button>
+          <button className="btn primary" disabled={sending || held !== null} onClick={approve}>Approve and deploy {plural(plan.length, 'app')}{named(goal.id, 'to')}</button>
           {plan.length > 1 ? <p className="sub">{apart ? 'Different workflows release these apps, so they cannot wait for each other. If one fails, the others carry on.'
             : inOrder ? 'Each app starts when the one above it is healthy. If one fails, the rest does not start.' : 'All start together. If one fails, the others carry on. Drag to set an order.'}</p> : null}
           <details><summary>Do it in GitHub instead</summary><ManualSteps items={plan} inOrder={ordered} /></details>

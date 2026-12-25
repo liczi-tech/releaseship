@@ -203,6 +203,24 @@ steps, and dropped it: services of a monorepo ship when they are ready, not toge
 The list on the board only collects choices, one version per app. Approving it starts one deployment per
 app, side by side. An app that fails does not stop or undo the others.
 
+### Which environment
+
+A target says where its workflow releases to ([configuration](configuration.md#more-than-one-environment)). When that is more than one
+environment, one choice "Release to" stands above the matrix ([decision 39](decisions.md)). Only the demo has that until
+[task 20](tasks/20-live-environments.md): the live page refuses the field, and releases to the last environment as before.
+
+- **The choice is in the address** (`#/?to=stage`), so every link keeps it and Back undoes it. Without it, or with one that cannot be released
+  to, it is the last environment.
+- **Each environment has a list and an order of its own.** One start is for one environment, and what its run did not start goes back to the
+  list of that environment, whichever is on the screen.
+- **Every rule takes the environment.** The gate is the environment of the app before it. "Ran there" and "changed since you looked" count only
+  deployments to it. A block belongs to the version and counts for all.
+- **The first environment of an app belongs to the pipeline,** so nobody releases there. An app that has only the last one is released there.
+- **An app in a run is busy on the environment of that run.** When nobody can tell which it is, the app is busy on all of them, no column
+  shows the run, and only a rollback can start.
+- **What a click changes is bound to one environment in the code** (`at` in `src/ui/context.ts`): a button beside a run, and an open dialog,
+  keep theirs while another one is chosen.
+
 ### In an order
 
 Sometimes a topic or a backend has to be there before the app that uses it. Dragging an app in the list
