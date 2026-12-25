@@ -21,27 +21,40 @@ The versions are invented. This part stands above what was written before: where
 
 **Two parts, each a pull request.** The owner wants to see first whether a sync is needed, also on a small platform with one cluster:
 
-- **23a, is a sync missing:** the table, the rules and the reading below, with `places` and `"sync": "by hand"`. It works with what a notifier reports today: `success`, `failure`, `pending`. **One place is a full board:** its column has the name of the
-  place, such as "Homelab", and the file needs nothing but `follow`. Above the table: "2 need a sync", or "Nothing waits for a sync in the 8 apps that report", and never "all is deployed".
-- **23b, versions and `OutOfSync`:** points 2 and 4, and the first line of the table in point 3. It needs a change in the notifier first.
+- **23a, is a sync missing, and which version:** the table, the rules and the reading below, with `places`, `"sync": "by hand"` and the version from Git (point 2). It works with what a notifier reports today: `success`, `failure`, `pending`.
+- **23b, what runs by the word of Argo CD, and `OutOfSync`:** the second half of point 2, point 4, and the first line of the table in point 3. It needs a change in the notifier first.
 
 Until 23b, "sync missing" is what follows from Git: a change waits and nobody confirmed it. With `"sync": "by hand"` it says "Sync missing" at once, without one "Not confirmed" after 15 minutes.
+
+**What 23a has to be good at.** The first real board has one place, "Homelab", with eight apps, and nothing else: no `environments`, `targets` or `apps`. All eight sync by themselves, so a missing sync is the exception that has to stand out.
+
+- **The answer first:** one sentence above the table, "2 need a sync" or "Nothing waits for a sync in the 8 apps that report", never "all is deployed". Then the table by name, each state with a mark and a word.
+- **Nothing unknown is green:** an app without `status`, a repository that did not answer, a result that never came.
+- **The time of a result is not the time of a sync.** The notifier reports every commit, also one that changed nothing for the app. So 23a says "In the cluster" with the newest change of this app and its date. The time of the last sync comes with 23b.
+- **The link of a row** is the `targetURL` of the status. It comes from outside: only `https:`, shown with its host, `rel="noreferrer"`. An address in a private network is normal, and the page does not call it.
+- The list of boards on the first page finds such a file and does not call it broken.
+- A board without `follow` stays as it is, also in the number of requests.
+- **Order:** rules and reading, then the screen on two fixture boards that open by an address without GitHub, one place and two places. The owner looks at it, and only then the long browser tests.
 
 **1. Places.** An entry may have `places` instead of `paths`, `branch`, `status` and `by`. Each place has these fields for itself, and a `name`. Two entries with the same names of places share the columns, at most 5. Without `places` an entry is as below, with one column "State".
 
 ```json
 { "id": "grafana", "name": "Grafana", "repo": "harbor-shop/platform", "image": "grafana/grafana",
   "places": [
-    { "name": "Test", "paths": ["k8s/test/monitoring"], "status": "argocd/follow/test/monitoring" },
-    { "name": "Production", "paths": ["k8s/prod/monitoring"], "status": "argocd/follow/prod/monitoring", "sync": "by hand" } ] }
+    { "name": "Test", "paths": ["k8s/test/monitoring"], "version": { "file": "k8s/test/monitoring/versions.yaml", "key": "grafana" },
+      "status": "argocd/follow/test/monitoring" },
+    { "name": "Production", "paths": ["k8s/prod/monitoring"], "version": { "file": "k8s/prod/monitoring/versions.yaml", "key": "grafana" },
+      "status": "argocd/follow/prod/monitoring", "sync": "by hand" } ] }
 ```
 
-**2. The version that runs comes from Argo CD, not from Git.** Looked up in a real platform repository: the version of a dashboard page and of a database stands in a file there, but Grafana comes inside a chart, and Git has only the version of the chart. Argo CD
-knows the images of the running resources (`status.summary.images` of the Application), so the notifier sends their tags, and `image` in the file says which one this row means. Two rows, such as Grafana and Prometheus, may share one Application and one status.
+**2. Every version is written in Git, and Argo CD confirms it.** Decided by the owner on 25 December 2026: "everything has to be described explicitly". A version that only follows from the version of a chart does not count as written.
+
+- `version` names a file and a key in each place: `"version": { "file": "k8s/prod/monitoring/versions.yaml", "key": "grafana" }`. An entry that shows a version needs it. Without it the page says "version not written in Git", as something to repair, and never guesses.
+- **What runs** is this key at the newest commit that Argo CD confirmed. **What a sync brings** is the key on the branch. Both come from Git, so 23a can show them: "12.3.0, sync missing, gets 12.4.1".
+- **From 23b Argo CD also reports the tag of the running image** (`status.summary.images` of the Application). `image` says which one this row means. If it differs from Git, the row says both: "Git says 12.4.1, 12.3.0 runs", amber. During a rollout two tags are normal.
 - A tag is shown without `v` in front and without a suffix of the build: `18.7-standard-trixie` is 18.7, and the whole tag is in the title. No tag, only a digest: its first 7 characters.
-- Two tags of one image at the same time, during a rollout: both, "12.3.0 and 12.4.1". Image not in the report: "version not reported", never a guess from Git.
-- `version`, optional in a place, names a file and a key (`"file": "k8s/prod/postgres/values.yaml", "key": "image"`). Only with it the page can say what a missing sync brings ("gets 18.8"). Without it: the number of changes.
 - Test and Production with different versions are normal. The page says "behind Test" in quiet words and never as a fault.
+- **The file must not become a second truth.** The check of the platform repository renders each app and refuses a version that differs from the render or is missing. The example of task 08 gets such a file and such a check. ReleaseShip only reads it.
 
 **3. Sync by hand.** The rules below take for granted that Argo CD syncs by itself. With `"sync": "by hand"` a merged change waits for a person, and that is not "not confirmed":
 
@@ -67,7 +80,7 @@ state=OutOfSync health=Healthy synced=2026-12-23T09:14Z images=grafana:12.3.0,pr
 
 **5. The page starts no sync.** It links to Argo CD. Not in this task: a button for it.
 
-**More tests by name:** test synced and production waits; a sync by hand on the same commit; differs from Git without a change; two versions during a rollout; an image that is not in the report; two rows on one status; a description that somebody else wrote; one place without `status`; more than 5 names of places.
+**More tests by name:** test synced and production waits; a sync by hand on the same commit; differs from Git without a change; two versions during a rollout; an image that is not in the report; no `version` in the file; a key that the file does not have; Git and Argo CD name different versions; two rows on one status; a description that somebody else wrote; one place without `status`; more than 5 names of places.
 
 **To look at:** the table above with three apps and both places, at 1280, 640 and 360 px. Rows are sorted by name like the apps, and "needs a look" is a filter.
 
