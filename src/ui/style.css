@@ -156,6 +156,7 @@ select:disabled { background: var(--hover); opacity: 1; cursor: default; }
 .select:has(:disabled), select:disabled { color: var(--quiet); }
 @media (forced-colors: active) { .select:has(:disabled) { color: GrayText; } }
 input[type="search"] { width: 240px; max-width: 100%; }
+.tools { display: flex; gap: 8px; }
 ::placeholder { color: var(--quiet); opacity: 1; }
 
 .mark { width: 32px; height: 32px; flex: none; }
@@ -199,7 +200,9 @@ thead .top, thead .sub, tbody th .top, tbody th > .sub, .change { display: block
 tbody tr { border-top: 1px solid var(--line); }
 .group > * { padding-block: 0; height: 45px; background: var(--head); font-size: 14px; font-weight: 600; }
 .pick { width: 50px; padding: 0 0 0 6px; }
+thead > tr > .pick { padding-block: 0; vertical-align: bottom; }
 .tick { display: grid; place-items: center; width: 44px; height: 44px; }
+.tick span { display: none; }
 .matrix thead th:nth-child(2) { width: 21%; }
 .matrix thead th:last-child { width: 33%; }
 /* Room for what a part that is still loading can say, so that the rows below stay where they are. */
@@ -468,15 +471,20 @@ dialog h2 { font-size: 21px; }
   .demo p { display: none; }
   .themes button, .release-to label { min-height: 40px; }
   main { padding-inline: 12px; }
-  .title input[type="search"], .title > .btn, .title .select { width: 100%; min-height: 44px; }
-  .title select { min-height: 44px; }
+  .tools, .title > .btn, .title > .select { width: 100%; }
+  .tools input[type="search"] { flex: 1; min-width: 0; }
+  .title :is(input, .btn, select) { min-height: 44px; }
   thead { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
-  /* There are no columns here, so the heads that can be chosen stand above the cards as one bar. */
-  .choice thead { position: static; display: block; width: auto; height: auto; clip-path: none; }
-  .choice thead tr { display: flex; }
-  .choice thead tr > :not(.free, .goal), .choice thead .sub { position: absolute; width: 1px; height: 1px; padding: 0; overflow: hidden; clip-path: inset(50%); }
+  /* There are no columns here, so the heads that can be chosen stand above the cards as one bar, and below them the tick for everything. */
+  .choice thead, thead:has(.tick) { position: static; display: block; width: auto; height: auto; clip-path: none; }
+  thead tr { display: flex; flex-wrap: wrap; }
+  thead tr > :not(.free, .goal, :has(.tick)), thead .sub { position: absolute; width: 1px; height: 1px; padding: 0; overflow: hidden; clip-path: inset(50%); }
   .choice thead tr > :is(.free, .goal) { flex: 1; display: grid; justify-items: center; padding: 8px 0; }
   .choice thead label.goes { margin: 2px 0; }
+  thead tr > .pick { order: 1; flex: 1 0 100%; }
+  thead .tick { display: flex; gap: 10px; width: auto; padding-left: 14px; font-weight: 600; }
+  thead .tick span { display: inline; }
+  .what:has(.none) { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
   .choice tbody tr:not(.group) > .pick { padding: 0; }
   .choice thead .arrow, .choice thead ::before { display: none; }
   td.goal { background: var(--goal); }
@@ -488,7 +496,7 @@ dialog h2 { font-size: 21px; }
   .group > * { height: auto; line-height: 44px; }
   .group > .pick { width: auto; }
   .group > .pick:empty { width: 10px; }
-  .matrix tr:not(.group) > .pick { position: absolute; right: 4px; top: 4px; width: 44px; }
+  .matrix tbody tr:not(.group) > .pick { position: absolute; right: 4px; top: 4px; width: 44px; }
   .more > .pick, .what:empty { display: none; }
   .more { padding-top: 0; }
   td[data-label]::before { content: attr(data-label); display: block; margin-bottom: 4px; font-size: 13px; color: var(--quiet); }

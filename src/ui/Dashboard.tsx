@@ -4,7 +4,8 @@ import type { App, AppId, Release, Snapshot } from '../contract.ts';
 import { appStatus, gateEnv, goesTo, headline, releasesBetween, type Status } from '../model.ts';
 import { useBoard, type Environment } from './context.ts';
 import { Arrow, Chevron, Mark } from './marks.tsx';
-import { AfterFailure, ago, AppLink, Cell, Count, healthOf, ManualSteps, Nothing, plural, Progress, ReleaseHere, RunCell, Ver, What } from './parts.tsx';
+import { byName, type Order } from './order.ts';
+import { AfterFailure, ago, AppLink, Cell, Count, healthOf, ManualSteps, Nothing, plural, Progress, ReleaseHere, RunCell, Select, Ver, What } from './parts.tsx';
 
 export const NOT_VISIBLE = 'New builds are not visible: this app has no test environment';
 /** Whether an app that the board cannot release goes out by tag. */
@@ -58,9 +59,9 @@ function EnvCell({ app, env, st }: { app: App; env: Environment; st: Status }) {
   return <Cell tone={tone} mark={mark} top={version} sub={kind === 'ok' ? ago(here.at) : name} />;
 }
 
-const Tick = ({ label, on, some = false, change, off = false, at }: { /** Finds it again when its row moves. */ at?: string; label: string; on: boolean; some?: boolean; change: (on: boolean) => void; off?: boolean }) => (
+const Tick = ({ label, text, on, some = false, change, off = false, at }: { /** Finds it again when its row moves. */ at?: string; label: string; /** Beside it, where no column says what it is for. */ text?: string; on: boolean; some?: boolean; change: (on: boolean) => void; off?: boolean }) => (
   <label className="tick"><input type="checkbox" data-key={at} aria-label={label} checked={on} disabled={off} onChange={(e) => change(e.target.checked)}
-    ref={(box) => { if (box) box.indeterminate = some && !on; }} /></label>
+    ref={(box) => { if (box) box.indeterminate = some && !on; }} />{text ? <span>{text}</span> : null}</label>
 );
 
 interface Row { app: App; st: Status }
@@ -74,8 +75,10 @@ function Waiting({ app, st, waiting, shown, toggle, wrong }: Row & { waiting: Re
     const reason = st.unread === 'loading' && st.kind === 'unread' ? 'Loading the changes…' : st.kind === 'unread' ? 'Could not be read' : st.kind === 'ready' ? headline(waiting)!.title : <Reason app={app} st={st} />;
     return <button className="news" data-key={`news-${app.id}`} aria-expanded={shown} aria-controls={`news-${app.id}`} onClick={toggle}>{words(plural(waiting.length, 'release'), reason, st.kind !== 'ready' && st.kind !== 'unread')}<Chevron /></button>;
   }
+  // The names of the groups say this too, but there are none when the apps are sorted by name.
+  if (st.kind === 'same' || st.kind === 'not-shipped') return <span className="sub none"><span aria-hidden="true">–</span><span className="sr">{st.kind === 'same' ? `Nothing waits for ${goal.name}` : `Not shipped to ${goal.name}`}</span></span>;
   if (st.guess === 'newest-unknown') return <span className="sub"><Reason app={app} st={{ kind: st.guess }} /></span>;
-  if (st.kind !== 'unread') return wrong && st.kind !== 'newest-unknown' ? <div className="news">{st.kind === 'same' ? words('Nothing', `Nothing waits for ${goal.name}`, false) : words('Not ready', <Reason app={app} st={st} />, true)}</div> : <span className={`sub ${toneOf(st)}`}><Reason app={app} st={st} /></span>;
+  if (st.kind !== 'unread') return wrong && st.kind !== 'newest-unknown' ? <div className="news">{words('Not ready', <Reason app={app} st={st} />, true)}</div> : <span className={`sub ${toneOf(st)}`}><Reason app={app} st={st} /></span>;
   // The versions of now tell already why it could not go out.
   const there = snapshot.apps[app.id]?.[gateEnv(config, app, goal.id) ?? goal.id];
   const to = there?.wanted ?? there?.version;
@@ -129,10 +132,10 @@ function EnvHead({ env }: { env: Environment }) {
   );
 }
 
-export function Dashboard({ find, setFind, open, toggle }: { find: string; setFind: (text: string) => void; open: Set<string>; toggle: (app: string) => void }) {
+export function Dashboard({ find, setFind, order, setOrder, open, toggle }: { find: string; setFind: (text: string) => void; order: Order; setOrder: (order: Order) => void; open: Set<string>; toggle: (app: string) => void }) {
   const { config, snapshot, goal, goals, list, setList, busy } = useBoard();
   const all: Row[] = config.apps.map((app) => ({ app, st: appStatus(config, app, snapshot, goal.id) }));
-  const shown = all.filter(({ app }) => app.name.toLowerCase().includes(find.trim().toLowerCase()));
+  const shown = all.filter(({ app }) => app.name.toLowerCase().includes(find.trim().toLowerCase())).sort((a, b) => byName(a.app, b.app));
   const groups: { id: string; name: string; has: (st: Status) => boolean }[] = [
     { id: 'ready', name: `Ready for ${goal.name}`, has: (st) => st.kind === 'ready' },
     { id: 'attention', name: 'Needs attention', has: NEEDS_A_LOOK },
@@ -157,35 +160,41 @@ export function Dashboard({ find, setFind, open, toggle }: { find: string; setFi
   const loading = all.some(({ app, st }) => st.unread === 'loading' || anyLoading(snapshot, app));
   /** Whether every app is known, and stands where it belongs. Only then a number is right. */
   const sorted = !loading && all.every(({ app, st }) => st.kind !== 'unread' && (of.get(app.id) ?? groupOf(st)) === groupOf(st));
+  /** Ticks what is ready in these rows. */
+  const tickAll = (rows: Row[]) => {
+    const free = rows.filter(({ app, st }) => st.kind === 'ready' && !busy(app));
+    if (free.length === 0 || loading) return null;
+    const on = free.filter(({ app }) => list.has(app.id)).length;
+    return <Tick label="Add everything that is ready to the list" text="Everything that is ready" on={on === free.length} some={on > 0} change={(yes) => setList((before) => {
+      const next = new Map(before);
+      for (const { app, st } of free) if (yes) next.set(app.id, before.get(app.id) ?? st.to!); else next.delete(app.id);
+      return next;
+    })} />;
+  };
+  const draw = (rows: Row[]) => rows.map((row) => <AppRow key={row.app.id} {...row} open={open.has(row.app.id)} toggle={() => toggle(row.app.id)}
+    roomy={roomy.has(row.app.id)} wrong={of.has(row.app.id) || roomy.has(row.app.id)} />);
   return (
     <>
       <div className="title"><h1 id="page-title" tabIndex={-1}>{config.title}</h1>
-        <input type="search" placeholder="Find an app" aria-label="Find an app" value={find} onChange={(e) => setFind(e.target.value)} />
+        <div className="tools"><input type="search" placeholder="Find an app" aria-label="Find an app" value={find} onChange={(e) => setFind(e.target.value)} />
+          <Select aria-label="Order of the apps" value={order} onChange={(e) => setOrder(e.target.value as Order)}><option value="name">Sort by name</option><option value="status">Group by status</option></Select></div>
       </div>
       <div className="card" {...(goals.length > 1 ? { role: 'group', 'aria-label': 'Release to' } : {})}>{shown.length === 0 ? <p className="pad sub">No app matches.</p> : (
         <table className={`matrix${config.environments.length > 2 ? ' many' : ''}${goals.length > 1 ? ' choice' : ''}`}>
-          <thead className={roomy.size ? 'roomy' : undefined}><tr><td className="pick" /><th scope="col"><span className="top">App</span></th>{config.environments.map((env) => <EnvHead key={env.id} env={env} />)}<th scope="col"><span className="top">Waiting for {goal.name}</span></th></tr></thead>
-          {groups.map(({ id, name }) => {
+          <thead className={roomy.size ? 'roomy' : undefined}><tr><td className="pick">{order === 'name' ? tickAll(shown) : null}</td><th scope="col"><span className="top">App</span></th>{config.environments.map((env) => <EnvHead key={env.id} env={env} />)}<th scope="col"><span className="top">Waiting for {goal.name}</span></th></tr></thead>
+          {order === 'name' ? <tbody>{draw(shown)}</tbody> : groups.map(({ id, name }) => {
             const mine = shown.filter(({ app, st }) => (of.get(app.id) ?? groupOf(st)) === id);
             if (mine.length === 0) return null;
             // Where an app stands before everything is read is a guess, and the title must not say more.
             const title = id !== 'ready' ? name : mine.some(({ st }) => st.unread === 'loading') ? `Checking what is ready for ${goal.name}`
               : mine.every(({ st }) => st.kind === 'ready') ? name : mine.every(({ st }) => st.kind === 'unread') ? `Could not check what is ready for ${goal.name}` : 'Look at each app';
-            const free = id === 'ready' ? mine.filter(({ app, st }) => st.kind === 'ready' && !busy(app)) : [];
-            const on = free.filter(({ app }) => list.has(app.id)).length;
-            const pickAll = (yes: boolean) => setList((before) => {
-              const next = new Map(before);
-              for (const { app, st } of free) if (yes) next.set(app.id, before.get(app.id) ?? st.to!); else next.delete(app.id);
-              return next;
-            });
             return (
               <tbody key={id}>
                 <tr className="group">
-                  <td className="pick">{free.length && !loading ? <Tick label="Add everything that is ready to the list" on={on === free.length} some={on > 0} change={pickAll} /> : null}</td>
+                  <td className="pick">{id === 'ready' ? tickAll(mine) : null}</td>
                   <th scope="rowgroup" colSpan={config.environments.length + 2}>{title}{loading ? <span className="sr">, still loading</span> : sorted ? <Count n={mine.length} /> : null}</th>
                 </tr>
-                {mine.map((row) => <AppRow key={row.app.id} {...row} open={open.has(row.app.id)} toggle={() => toggle(row.app.id)}
-                  roomy={roomy.has(row.app.id)} wrong={of.has(row.app.id) || roomy.has(row.app.id)} />)}
+                {draw(mine)}
               </tbody>
             );
           })}

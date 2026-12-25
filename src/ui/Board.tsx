@@ -9,6 +9,7 @@ import { address, BoardContext, type BoardView, type Page, type Question } from 
 import { Dashboard } from './Dashboard.tsx';
 import { Deployments } from './Deployments.tsx';
 import { Mark, Waiting } from './marks.tsx';
+import { keepOrder, readOrder } from './order.ts';
 import { ago, Maker, partNow } from './parts.tsx';
 import { ReleaseList, TRIAL, type Refusal } from './ReleaseList.tsx';
 import { SideBar } from './SideBar.tsx';
@@ -129,6 +130,7 @@ function BoardOf({ source, viewer }: { source: Source; viewer: Viewer | null }) 
   /** The environments whose list goes out in its order. */
   const [ordered, setOrdered] = useState(new Set<EnvId>());
   const [find, setFind] = useState('');
+  const [order, setOrder] = useState(() => readOrder(() => localStorage));
   const [about, setAbout] = useState('');
   const [open, setOpen] = useState(new Set<AppId>());
   const [sheet, setSheet] = useState(false);
@@ -470,7 +472,7 @@ function BoardOf({ source, viewer }: { source: Source; viewer: Viewer | null }) 
             {where}
             {app ? <AppPage key={app.id} app={app} from={route.page} arrived={arrived?.app === app.id ? arrived.env : null} />
               : page === 'deployments' ? <Deployments about={about} setAbout={setAbout} />
-                : <Dashboard find={find} setFind={setFind} open={open} toggle={(id) => setOpen((now) => { const next = new Set(now); if (!next.delete(id)) next.add(id); return next; })} />}
+                : <Dashboard find={find} setFind={setFind} order={order} setOrder={(to) => { keepOrder(() => localStorage, to); setOrder(to); }} open={open} toggle={(id) => setOpen((now) => { const next = new Set(now); if (!next.delete(id)) next.add(id); return next; })} />}
             {missing.length && !problem ? <div className="alert soft"><div className="grow"><p className="top">GitHub did not give everything about {missing.map((a) => a.name).join(', ')}</p><p>The rest of the board is right. The board tries again with the next read.</p></div>
               <button className="btn quiet" onClick={() => source.refresh()}>Read again</button></div> : null}
             {late.length ? <ul className="alert soft">{late.map((g) => <li key={g.text}>{g.text}</li>)}</ul> : null}
