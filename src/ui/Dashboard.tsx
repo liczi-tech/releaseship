@@ -73,7 +73,8 @@ function Waiting({ app, st, waiting, shown, toggle, wrong }: Row & { waiting: Re
   const words = (top: React.ReactNode, sub: React.ReactNode, why: boolean) => <span className="grow"><span className="top">{top}</span><span className={`sub ${why ? `why ${toneOf(st.guess ? { kind: st.guess } : st)}` : ''}`}>{sub}</span></span>;
   if (waiting.length > 0) {
     const reason = st.unread === 'loading' && st.kind === 'unread' ? 'Loading the changes…' : st.kind === 'unread' ? 'Could not be read' : st.kind === 'ready' ? headline(waiting)!.title : <Reason app={app} st={st} />;
-    return <button className="news" data-key={`news-${app.id}`} aria-expanded={shown} aria-controls={`news-${app.id}`} onClick={toggle}>{words(plural(waiting.length, 'release'), reason, st.kind !== 'ready' && st.kind !== 'unread')}<Chevron /></button>;
+    return <button className="news" data-key={`news-${app.id}`} aria-expanded={shown} aria-controls={`news-${app.id}`} onClick={toggle}>
+      <span className="grow waits"><strong aria-hidden="true">{waiting.length}</strong><span className="sr">{plural(waiting.length, 'release')}: </span><span className={`sub ${st.kind === 'ready' ? 'title-of' : st.kind === 'unread' ? '' : `why ${toneOf(st)}`}`}>{reason}</span></span><Chevron /></button>;
   }
   // The names of the groups say this too, but there are none when the apps are sorted by name.
   if (st.kind === 'same' || st.kind === 'not-shipped') return <span className="sub none"><span aria-hidden="true">–</span><span className="sr">{st.kind === 'same' ? `Nothing waits for ${goal.name}` : `Not shipped to ${goal.name}`}</span></span>;
