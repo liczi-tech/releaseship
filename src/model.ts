@@ -182,12 +182,12 @@ function startable(config: BoardConfig, app: App, state: Facts): boolean {
   return target !== undefined && (state.can?.targets.includes(target.type) ?? true);
 }
 
-/** What is missing of the releases between production and a version. */
+/** What is missing of production, or of the releases between it and a version. */
 export function unreadTo(config: BoardConfig, app: App, state: Facts, version: Version): Unread | undefined {
   const here = state.apps[app.id]?.[lastEnv(config)];
   const between = here && releasesBetween(state.releases[app.id] ?? [], wanted(here), version);
   const some = (unread: Unread) => between?.some((r) => r.unread === unread);
-  return state.unread?.[app.id] ?? (some('loading') ? 'loading' : some('failed') || (between?.length && state.unordered?.[app.id]) ? 'failed' : undefined);
+  return state.unread?.[app.id] ?? (some('loading') ? 'loading' : some('failed') || here?.unread || (between?.length && state.unordered?.[app.id]) ? 'failed' : undefined);
 }
 
 /** What can be done with one release on production, and if nothing, why. Nothing goes out while somebody could not see all that it brings. */

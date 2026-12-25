@@ -130,6 +130,7 @@ test('unread: a result that GitHub did not give is not a missing one, on test an
   const onTest = shop({ apps: { checkout: { test: place(V[0], lost), prod: place(V[2]) } } });
   onTest.releases.checkout![0]!.tested = 'unknown';
   assert.deepEqual([action(onTest, V[0]), status(onTest).kind, status(onTest).unread], [UNREAD, 'unread', 'failed']);
+  assert.deepEqual(action(shop({ apps: { checkout: { test: place(V[0]), prod: place(V[2], lost) } } }), V[0]), UNREAD, 'what runs now belongs to it');
   const onProduction = shop({ apps: { checkout: { test: place(V[2]), prod: place(V[2], lost) } } });
   assert.deepEqual([status(onProduction).kind, status(onProduction).guess], ['unread', 'same'], 'it may have failed');
 });

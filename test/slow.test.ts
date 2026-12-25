@@ -107,6 +107,9 @@ test('parts: each one can fail, the others stay, and the next read brings it', a
     const x = await slow(t, part, (shop) => { shop.shop.page = 1; });
     for (let left = 20; left && x.held.waiting().length; left--) { x.held.fail(/./); await settled(); }
     assert.deepEqual([x.status().kind, x.status().unread, x.snapshot()!.apps.checkout!.prod!.version, x.source.getProblem()], [kind, unread, x.commits.now, null]);
+    x.source.open!('checkout', 9);
+    await settled();
+    for (let left = 20; left && x.held.waiting().length; left--) { x.held.fail(/./); await settled(); }
     assert.equal(loading(x.snapshot()!.releases.checkout!.slice(0, 2) as unknown as Snapshot), false, 'it does not say loading for ever');
     assert.match(x.snapshot()!.gaps.map((g) => g.text).join(), /GitHub did not answer/);
     x.held.hold(/never/);
