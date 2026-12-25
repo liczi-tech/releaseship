@@ -32,15 +32,16 @@ interface Props {
 type Item = PlanItem<Release>;
 
 const Refused = ({ problem: { code, text, env } }: { problem: Refusal }) => {
-  const { goal, at } = useBoard();
-  return <p className="advice warn" data-refusal={code} tabIndex={-1}>{env === undefined || env === goal.id ? '' : `${at(env).goal.name}: `}{text}</p>;
+  const { goal, goals, at } = useBoard();
+  return <p className="advice warn" data-refusal={code} data-env={goals.length > 1 ? env : undefined} tabIndex={-1}>{env === undefined || env === goal.id ? '' : `${at(env).goal.name}: `}{text}</p>;
 };
 /** A start without an answer. It has the focus like a refusal, and says what another try can do. */
 function Held({ app, env, to, accepted, allow }: { app: App; env: EnvId; to: Version; /** GitHub named its run. */ accepted: boolean; allow: () => void }) {
-  const on = useBoard().named(env);
+  const { goals, named } = useBoard();
+  const on = named(env);
   const what = <>{app.name} <Ver app={app.id} v={to} />{on}</>;
   return (
-    <div className="advice warn" data-refusal="maybe-started" tabIndex={-1}>
+    <div className="advice warn" data-refusal="maybe-started" data-env={goals.length > 1 ? env : undefined} tabIndex={-1}>
       <p>{accepted ? <>GitHub took the start of {what}, but shows no run of it</> : <>No answer came back for {what}</>}, so it may have started. <LookInGitHub app={app} />. If it did start and you allow another try, it can be deployed twice.</p>
       <p><button className="btn quiet" aria-label={`Allow another try: ${app.name}${on}`} onClick={allow}>Allow another try</button></p>
     </div>
@@ -157,7 +158,7 @@ function RunNote({ run, back }: { run: Run; back: number }) {
 }
 
 export function ReleaseList({ inOrder, setInOrder, open, setOpen, sending, approve, allow, clear, say, ...news }: Props) {
-  const { config, snapshot, goal, at, named, list, plan, setList, choose, unreadTo, again, current } = useBoard();
+  const { config, snapshot, goal, goals, at, named, list, plan, setList, choose, unreadTo, again, current } = useBoard();
   /** The bar of an app while its start has no answer yet. */
   const askedFor = (app: App) => { const now = current(app); return now?.item.part === 0 && !now.run.url ? <div className="sub"><Progress {...now} /></div> : null; };
   /** Chosen before, and since then something about it could not be read. */
@@ -169,7 +170,7 @@ export function ReleaseList({ inOrder, setInOrder, open, setOpen, sending, appro
   useLayoutEffect(() => {
     const fresh = news.refusals.find((p) => !read.current.includes(p));
     read.current = news.refusals;
-    if (fresh) answers.current!.querySelector<HTMLElement>(`[data-refusal="${fresh.code}"]`)?.focus();
+    if (fresh) answers.current!.querySelector<HTMLElement>(`[data-refusal="${fresh.code}"]${goals.length > 1 && fresh.env ? `[data-env="${CSS.escape(fresh.env)}"]` : ''}`)?.focus();
   }, [news.refusals]);
 
   function moveItem(id: AppId, before: AppId | null) {
