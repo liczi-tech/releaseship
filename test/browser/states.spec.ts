@@ -201,7 +201,7 @@ test.describe('what is not known', () => {
     for (const place of [row(page, 'Checkout'), panel(page)]) {
       await expect(place.getByRole('link', { name: 'Open in GitHub' })).toHaveAttribute('href', RUN);
       await expect(mark(place, 'Deploying')).toBeVisible();
-      await expect(place).toContainText('Writing to Git');
+      await expect(place).toContainText('The workflow is working on it. Nothing new in Git yet');
     }
     await expect(page.locator('body')).not.toContainText(/Argo CD deploys|Healthy after/);
     await expect(pick(page, 'Checkout')).toHaveCount(0);
@@ -304,14 +304,14 @@ test.describe('what is not known', () => {
     await expect(row(page, 'Checkout').getByRole('checkbox')).toHaveCount(0);
     await checkout(page, 'item-lost');
     await expect(main(page).locator('.content')).toContainText('Not known how it went. Look in GitHub before you start it again.');
-    await expect(main(page).locator('.content')).not.toContainText(/Deploying|Writing to Git/);
+    await expect(main(page).locator('.content')).not.toContainText(/Deploying|Nothing new in Git/);
     await page.goto('?row=item-lost#/deployments');
     await expect(main(page).getByRole('listitem').filter({ hasText: 'Checkout 2.8.1' }).first()).toContainText('Not known how it went.');
   });
 
   test('while a run deploys, the new version is not the headline of Production', async ({ page }) => {
     await checkout(page, 'running-syncing');
-    await expect(stage(page, 'Production')).toContainText('ProductionDeployingTo 2.8.1. Writing to Git');
+    await expect(stage(page, 'Production')).toContainText('ProductionDeployingTo 2.8.1. The workflow is working on it. Nothing new in Git yet');
   });
 
   test('when nothing could be read yet: why, and a button to read again', async ({ page }) => {
@@ -1157,7 +1157,7 @@ test.describe('how far a run is', () => {
   test('each state has its words and its bar, and only a reported result is healthy', async ({ page }) => {
     for (const [state, words, name] of [
       ['part-1', 'Pipeline checks, 1 min', 'Part 2 of 5: Pipeline checks'],
-      ['running', 'Writing to Git, 1 min', 'Part 3 of 5: Written to Git'],
+      ['running', 'The workflow is working on it. Nothing new in Git yet, 1 min', 'Part 3 of 5: Written to Git'],
       ['part-3', 'No news yet. A few minutes are normal.', 'Part 4 of 5: Argo CD deploys'],
       ['part-3-syncing', 'Argo CD deploys, 1 min', 'Part 4 of 5: Argo CD deploys'],
       ['part-3-failed', 'Argo CD reports a failure, 1 min', 'Part 4 of 5: Argo CD deploys, failed'],
@@ -1189,10 +1189,30 @@ test.describe('how far a run is', () => {
     await expect(bar(list)).toHaveAccessibleName('2 of 3 parts are done');
   });
 
+  for (const width of [1280, 360]) test(`after two minutes without a version in Git a hint says why that can be, at ${width} px`, async ({ page }) => {
+    await page.setViewportSize({ width, height: 800 });
+    await page.clock.install();
+    for (const open of [dashboard, checkout]) {
+      await open(page, 'running'); // for one minute until now
+      if (width === 360) await panel(page).getByRole('button', { name: /^(Show|Review)$/ }).click();
+      const places = [open === dashboard ? row(page, 'Checkout') : stage(page, 'Production'), panel(page)];
+      for (const place of places) {
+        await expect(place).toContainText('The workflow is working on it. Nothing new in Git yet, 1 min');
+        await expect(place).not.toContainText('Tests and builds');
+      }
+      await page.clock.fastForward(61_000); // and nothing new comes
+      for (const place of places) await expect(place).toContainText('Tests and builds can take a while.');
+      expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(width);
+      await show(page, 'part-3');
+      for (const place of places) await expect(place).not.toContainText('Tests and builds');
+      await page.goto('about:blank');
+    }
+  });
+
   test('a clock that is behind shows no time, and no time below zero', async ({ page }) => {
     const list = await line(page, 'clock-behind');
-    await expect(list).toContainText('Writing to Git');
-    await expect(list).not.toContainText(/Writing to Git,|-\d/);
+    await expect(list).toContainText('The workflow is working on it. Nothing new in Git yet');
+    await expect(list).not.toContainText(/Nothing new in Git yet,|-\d/);
   });
 
   test('the present part moves, and with less motion it is half full and stands still', async ({ page }) => {
@@ -1211,7 +1231,7 @@ test.describe('how far a run is', () => {
     await dashboard(page, 'part-1');
     await page.evaluate(() => { const heard: string[] = (window as any).heard = []; const el = document.getElementById('live')!; new MutationObserver(() => heard.push(el.textContent!)).observe(el, { childList: true, characterData: true, subtree: true }); });
     for (const state of ['part-1', 'running', 'running', 'part-3', 'part-3-syncing', 'part-3']) await show(page, state);
-    await expect.poll(() => page.evaluate(() => (window as any).heard)).toEqual(['Deploying Checkout 2.8.1: Writing to Git', 'Checkout 2.8.1: Argo CD deploys']);
+    await expect.poll(() => page.evaluate(() => (window as any).heard)).toEqual(['Deploying Checkout 2.8.1: The workflow is working on it. Nothing new in Git yet', 'Checkout 2.8.1: Argo CD deploys']);
   });
 
   test('a good result that is taken back is heard', async ({ page }) => {

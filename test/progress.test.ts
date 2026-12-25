@@ -101,6 +101,43 @@ test('progress: what a release of 6 minutes costs', async (t) => {
   assert.ok(polls <= 6 * 6 * 3 + 6 * 8, `${polls}`);
 });
 
+test('progress: a job that works for 15 minutes before it writes: what following it costs, with a second tab open', async (t) => {
+  const w = await shopOf(t);
+  const other = w.open();
+  await other.signedIn();
+  await w.deploy();
+  other.source.refresh(); // it looks at the run too, from the first minute on
+  await w.pass(5 * SECOND);
+  w.asked();
+  const start = { ...w.github.left };
+  /** The same release as above, only that its job writes 15 minutes after it began. */
+  const steps = [20, 50, 65, 965, 1116, 1171, 1191];
+  /** Requests in each second, without those of a read of the whole board, which comes on top. */
+  const following: number[] = [];
+  let [all, rest] = [0, 0];
+  let before = start;
+  let hour = { core: 0, graphql: 0 };
+  for (let s = 6; s <= 1230; s++) {
+    if (steps.includes(s)) w.github.step();
+    await w.pass(SECOND);
+    const now = w.asked();
+    all += now.length;
+    rest += now.filter((x) => x.startsWith('GET')).length;
+    following.push(now.some((x) => x.includes('promote.yml')) ? 0 : now.length);
+    if (s === 120) before = { ...w.github.left };
+    if (s === 720) hour = { core: (before.core - w.github.left.core) * 6, graphql: (before.graphql - w.github.left.graphql) * 6 };
+    if (s === 960) assert.deepEqual([w.say(), other.source.getSnapshot()!.runs[0]!.items[0]!.part], ['running 2', 2], 'Git has nothing, however long it takes');
+    if (s === 980) assert.equal(w.say(), 'running 3');
+  }
+  assert.equal(w.say(), 'done 4 done');
+  const most = Math.max(...following.map((_, i) => following.slice(i, i + 10).reduce((a, b) => a + b, 0)));
+  t.diagnostic(`a release of 20 minutes: ${all} requests in one tab, ${rest} REST and ${all - rest} GraphQL. Both tabs: ${start.core - w.github.left.core} REST and ${start.graphql - w.github.left.graphql} GraphQL`);
+  t.diagnostic(`a job that goes on and on, both tabs: ${hour.core} REST and ${hour.graphql} GraphQL in an hour. Following asks at most ${most} in 10 seconds`);
+  assert.equal(most, 3);
+  assert.ok(all <= 20 * (6 * 3 + 8), `${all}`);
+  assert.ok(hour.core > 0 && Math.max(hour.core, hour.graphql) < 5000 / 2, JSON.stringify(hour));
+});
+
 test('progress: answers that are held back, late or out of order never take a part back', async (t) => {
   const w = await shopOf(t);
   await w.deploy();

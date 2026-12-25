@@ -305,6 +305,8 @@ deploys, Healthy. Beside it are the present part in words, the time since the cl
 - **It never goes back.** Answers can come late or in another order, so what is known of one try only grows. A second try begins
   again and says "Try 2".
 - **Between Git and Argo CD** there can be minutes without news. The page says that this is normal.
+- **Before Git has the version** the page only says that the workflow is working on it, because it cannot see whether the job tests or builds. Such a
+  job of 15 minutes costs 478 requests, and two open tabs use 1,680 REST and 1,200 GraphQL requests an hour, of 5,000 each.
 - **Requests:** every 10 seconds the run, its jobs, and one GraphQL request for the version files and the newest 50 commits with
   their results, however many apps there are. A job that failed is asked for its reason in place of that request. In addition the
   whole board is read every minute, and when an app or the run ended. A release of 6 minutes costs **127 requests: 77 REST and
