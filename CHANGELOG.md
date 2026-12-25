@@ -4,6 +4,8 @@ Format: [Keep a Changelog](https://keepachangelog.com/).
 
 ## Unreleased
 
+- The license is now AGPL-3.0-only instead of Apache-2.0. Earlier versions stay under Apache-2.0.
+- A code of conduct, code owners, and templates for issues and pull requests.
 - Clickable demo on invented data: dashboard, a page per app, deployments, failure.
 - A matrix of apps by environments, and a list of apps that is approved in one go.
 - Every app has its own release cycle: approved apps deploy side by side, and one failure does not stop the others.

@@ -1,6 +1,15 @@
 ReleaseShip
-Copyright 2026 Liczi Tech sp. z o.o.
+Copyright (C) 2026 Liczi Tech sp. z o.o.
 
-This product is licensed under the Apache License, Version 2.0 (see LICENSE).
-It includes the DM Sans font, under the SIL Open Font License 1.1 (see public/fonts/OFL.txt).
-The ReleaseShip and Liczi Tech names and logos are not covered by the Apache License.
+This program is free software: you can redistribute it and/or modify it under the terms of the GNU Affero
+General Public License, version 3 only, as published by the Free Software Foundation (see LICENSE).
+
+This program is distributed in the hope that it will be useful, but WITHOUT ANY WARRANTY; without even the
+implied warranty of MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE. See the GNU Affero General Public
+License for more details.
+
+It includes the DM Sans font, under the SIL Open Font License 1.1 (see src/fonts/OFL.txt).
+The ReleaseShip and Liczi Tech names and logos are not covered by the GNU Affero General Public License.
+
+Versions published before the change to this license were released under the Apache License, Version 2.0,
+and stay available under it.
