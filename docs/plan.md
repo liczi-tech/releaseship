@@ -45,7 +45,7 @@ Status is one of: ready, waiting, in progress, in review, done.
 | 05 | [Live end to end, and the documents](tasks/05-live-end-to-end.md) | 02, 04, 09 | done | agent |
 | 06 | [The static page, and signing in](tasks/06-static-page.md), built before 04 | 02, 03 | done | agent |
 | 07 | [One public board for everybody](tasks/07-hosted.md), two pull requests | C | waiting | agent |
-| 08 | [The release workflow and the Argo CD settings](tasks/08-template.md) as a complete example in `examples/harbor-shop/` | C, 19, 20, 22b | waiting | agent |
+| 08 | [The release workflow and the Argo CD settings](tasks/08-template.md) as a complete example in `examples/harbor-shop/`, and the release script as an action that every project uses | C, 19, 20, 22b | waiting | agent |
 | 09 | [Fewer requests for the first read](tasks/09-fewer-requests.md) | 06 | done | agent |
 | 10 | [One version in several places, and several images in one place](tasks/10-shared-versions.md): the same number for each place, results under another name, older versions with a number. Part 1, the rules, comes with 22a | 22b | waiting | agent |
 | 11 | [The page finds your boards](tasks/11-find-boards.md), taken out of 07 on 24 December 2026 | 05, 06 | in review | agent |
@@ -55,7 +55,7 @@ Status is one of: ready, waiting, in progress, in review, done.
 | 18 | [Release to more than one environment](tasks/18-several-environments.md): the rules, the screen, the demo. Also the choice by column, the apps by name, and the demo from the sign-in | 17 | done | agent |
 | 19 | [A demo that people can play with](tasks/19-demo.md): commits, stories, a configuration change. Also the link in the README | 22a | waiting | agent |
 | 20 | [The live board releases to more than one environment](tasks/20-live-environments.md) | 22b | waiting | agent |
-| 21 | [A skill that sets a project up](tasks/21-setup-skill.md), the check of a board file, and the prompt in the README | 08 | waiting | agent |
+| 21 | [A skill that sets a project up](tasks/21-setup-skill.md) and fits it to what the project needs, the check of a board file, and the prompt in the README | 08 | waiting | agent |
 | 22a | [Released versions, part 1](tasks/22-released-versions.md): the rules, the screen, the demo. The image from the environment before gets a number, and only versions with one go further | 18 | waiting | agent |
 | 22b | [Released versions, part 2](tasks/22-released-versions.md#part-2-the-live-board): the live board reads the tags and sends the number. Enough for a board with two environments | 22a | waiting | agent |
 | 23a | [Follow configuration, part 1](tasks/23-follow-configuration.md): is a sync missing, and which version is it? For the platform, such as Grafana or the database, on one or more clusters. View only | 18 | ready | agent |
@@ -63,6 +63,7 @@ Status is one of: ready, waiting, in progress, in review, done.
 | 24 | [The reading limit is told where somebody meets it](tasks/24-quiet-limits.md): at the end of the history, not above the board | 18 | in review | agent |
 | 25 | [An app tour, and a way on when something is not set up](tasks/25-app-tour.md): the tour, the button to the project, the [setup guide](setup.md) | 18 | done | agent |
 | 26 | [Going back blocks a version only when somebody asks for it](tasks/26-block-by-choice.md): "Block" is not ticked beforehand | 18 | ready | agent |
+| 27 | [The projects we have move to the one script](tasks/27-one-script.md): compare their scripts, move one after the other, delete the old ones | 08, H, one good release in each | waiting | agent, owner |
 | A | Write the real configuration, outside this repository. Opening the board and comparing five apps with GitHub is done together with E, because the local server is gone | 02, 03 | done | owner |
 | E | [Put the page on Cloudflare Pages](hosting.md). Rename the App to `releaseship`, replace the callback for 127.0.0.1 by `https://releaseship.dev/`, and make a new client secret that goes straight into Cloudflare; delete the old one ([how](github-app.md#the-app-people-sign-in-with)). An owner of the organization installs it and puts the configuration, with `"dryRun": true` once 04 is there, into the repository with the workflow, on the default branch or on a trial branch that the address names. Sign in and compare the same five apps | 06, A | done | owner |
 | B | [Trial run](trial.md#1-the-dry-run-nothing-is-deployed) with `"dryRun": true`: approve two apps in an order, read the run in GitHub | 05, E | done | owner |
@@ -103,7 +104,7 @@ flowchart LR
   T22a --> T22b[22b Numbers: live] --> T20[20 Live board] --> T08
   C --> T08[08 Template] --> G
   T08 --> T21[21 Setup skill]
-  T08 --> H[H Template for real]
+  T08 --> H[H Template for real] --> T27[27 One script]
   C --> T07[07 Public board] --> F[F Security test] --> G[G Open to strangers]
   D --> G
 ```
