@@ -173,7 +173,8 @@ async function withMemory(playwright: PlaywrightWorkerArgs['playwright'], run: (
 const mark = (page: Page) => page.evaluate(() => addEventListener('pageshow', (e) => { if (e.persisted) sessionStorage.setItem('brought back', `with "${document.body.innerText.trim()}"`); }));
 /** `page.goBack` waits for ever for a page that comes from the memory. */
 async function back(page: Page, steps: number) {
-  await page.evaluate((n) => { (window as any).newest = true; history.go(-n); }, steps);
+  // Only after the answer: a page that leaves at once can take the answer with it, and the test fails for nothing.
+  await page.evaluate((n) => { (window as any).newest = true; setTimeout(() => history.go(-n)); }, steps);
   await expect.poll(() => page.evaluate(() => sessionStorage.getItem('brought back')).catch(() => null), 'the browser did keep the page, and it was empty').toBe('with ""');
 }
 const elsewhere = async (page: Page) => {
@@ -190,8 +191,9 @@ test('attack: the next person in the same tab comes back past GitHub', async ({ 
     await signIn(page);
     await expect(row(page, 'Checkout')).toBeVisible();
     await loaded(page);
-    now += 8 * HOUR;
+    // The page first: what it still reads must not meet a token that has ended.
     await page.clock.fastForward(8 * HOUR);
+    now += 8 * HOUR;
     await expect(main(page)).toContainText('Your sign-in has ended.'); // the board of Mona is still there
     await mark(page);
     shop.github.people.hubert!.hidden.add('harbor-shop/infra');
