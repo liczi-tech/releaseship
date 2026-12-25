@@ -119,6 +119,9 @@ dialog.tour { position: fixed; inset: 0; width: auto; height: auto; max-width: n
 .step .buttons { align-items: center; flex-wrap: nowrap; }
 .step .btn { min-height: 40px; }
 
+/* ---- the number of a version */
+.as { color: var(--muted); font-weight: 400; }
+
 /* ---- in place of the board */
 .welcome { grid-column: 1 / -1; display: grid; grid-template-columns: minmax(0, 420px); align-content: center; justify-content: center; justify-items: start; gap: 16px; max-width: none; min-height: 100vh; }
 .welcome .logo { height: 30px; }
@@ -256,7 +259,7 @@ tr:has(+ .more) > :not(.what) { border-bottom: 1px solid var(--edge); }
 .now { background: light-dark(#f2faf6, #0d2b33); }
 .more { border-top: 0; }
 .more td { padding-top: 0; }
-/* "Release here" in the head of a column and on a card. The whole head or card takes the click, except on what is chosen already. */
+/* "Deploy here" in the head of a column and on a card. The whole head or card takes the click, except on what is chosen already. */
 .goes { display: flex; align-items: center; width: fit-content; height: 30px; font-size: 12px; line-height: 13px; white-space: nowrap; color: var(--quiet); }
 /* The words are in the middle, and the check mark is in the room at their left without taking any. Where a column is narrow or the letters are wide, that room gives way, so the button stays 4 px inside. */
 label.goes { --room: 13px; display: grid; grid-template-columns: minmax(0, var(--room)) auto minmax(0, var(--room)); margin-inline: -6px; border: 1px solid var(--edge); border-radius: 6px; font-weight: 600; color: var(--link); }
@@ -420,7 +423,15 @@ button.news:hover { background: var(--hover); }
 /* Four stations or more: the words of a line stand above the station that it leads to. */
 .flow.many { display: flex; padding-top: 24px; }
 .flow.many .stage { flex: 1 1 0; min-width: 0; gap: 8px; padding: 12px 10px; }
+.flow.many .tile { border-style: dashed; }
+.flow.many:has(.tile) > .stage { padding-inline: 8px; }
+.flow.many:has(.tile) > :is(.tile, .stage:first-child) { flex: 0 0 78px; }
+.flow.many:has(.tile) > :is(.tile, .stage:first-child) .version { font-size: 15px; line-height: 24px; }
+.flow.many .tile h2 { font-size: 15px; }
+.flow.many.choice .tile .btn { padding-inline: 5px; font-size: 14px; }
+.commit { min-height: 19px; line-height: 19px; } /* the cards stay equally high, with a number and without */
 .flow.many .wire { flex: 0 0 16px; }
+.flow.many:has(.tile) .wire { flex-basis: 6px; }
 .flow.many .wire .line { top: 27px; } /* from mark to mark, where it leads into no text */
 .flow.many .wire .label { position: absolute; left: 100%; bottom: 100%; width: auto; height: auto; margin: 0 0 4px; overflow: visible; clip-path: none; }
 .flow.many .mark { width: 24px; height: 24px; }

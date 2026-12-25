@@ -52,11 +52,11 @@ function useSteps(): Step[] {
   const row = (app: App) => `tr:has(${key('app', app)})`;
   return [
     { id: 'row', title: 'What runs where', text: 'Each row is an app, and each column an environment. A cell says which version is there, and whether it is healthy.', at: [row(k.waits ?? apps[0]!)] },
-    goals.length > 1 && { id: 'where', title: 'Choose where to release', text: `“Release here” makes a column the place that your releases go to. Now it is ${goal.name}.`, at: ['.matrix thead tr'] },
+    goals.length > 1 && { id: 'where', title: 'Choose where to deploy', text: `“Deploy here” makes a column the place that you deploy to. Now it is ${goal.name}.`, at: ['.matrix thead tr'] },
     k.waits && { id: 'waits', title: 'What waits', text: `This is what ${goal.name} does not have yet. Open it to read every change before you decide.`, at: [`${row(k.waits)} .what`] },
     k.ready && { id: 'list', title: 'Pick and approve', text: 'Tick an app, and it goes into the list “To deploy”. Nothing goes out before you approve that list.', at: ['.list', `.tick:has(${key('tick', k.ready)})`] },
     { id: 'follow', title: 'Follow a release', text: '“Deployments” shows how far each release is, and what went out before. On a real board, “Open in GitHub” leads to the workflow run.', at: ['[data-key="nav-deployments"]'] },
-    k.back && { id: 'app', title: 'The page of an app', text: 'Each app has a page with all its releases. “Roll back…” goes back to a version that ran before, and asks you first.', at: ['.stage:has(> .btn)', '.flow'], app: k.back.id },
+    k.back && { id: 'app', title: 'The page of an app', text: 'Each app has a page with all its releases. “Roll back…” goes back to a version that ran before, and asks you first.', at: ['.stage:not(.tile):has(> .btn)', '.flow'], app: k.back.id },
   ].filter((s) => Boolean(s)) as Step[];
 }
 

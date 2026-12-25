@@ -26,6 +26,8 @@ export interface BoardView {
   list: Map<AppId, Version>;
   /** The list as it would go out now. */
   plan: PlanItem<Release>[];
+  /** Starts only the release workflow of an app. Missing: the source cannot. */
+  makeRelease: ((app: App, version: Version) => void) | undefined;
   setList(change: (list: Map<AppId, Version>) => Map<AppId, Version>): void;
   /** Adds a version to the list; null takes the app out. */
   choose(app: App, version: Version | null): void;

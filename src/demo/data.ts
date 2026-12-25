@@ -3,7 +3,8 @@ import type { App, AppId, BoardConfig, Deployment, EnvId, Place, Version, Versio
 
 /** The demo counts time in minutes before now, so its story never gets old. */
 type Aged<T> = Omit<T, 'at'> & { ago: number };
-export interface DemoRelease { version: Version; sha: string; ago: number; by: string; title: string; migration?: boolean }
+/** `number`: what its release calls it, and missing for an app without numbers. It has it only when it is `released`. */
+export interface DemoRelease { version: Version; sha: string; ago: number; by: string; title: string; migration?: boolean; number?: string; released?: boolean }
 export type DemoPlace = Aged<Place>;
 export type DemoDeployment = Aged<Omit<Deployment, 'id' | 'url'>> & { id: number };
 export interface DemoState {
@@ -17,7 +18,7 @@ const HOUR = 60;
 const DAY = 24 * HOUR;
 const infra = (env: string, app: string): VersionFile => ({ repo: 'harbor-shop/infra', file: `k8s/${env}/${app}/kustomization.yaml`, image: `ghcr.io/harbor-shop/${app}` });
 const all = (app: string) => Object.fromEntries(['dev', 'test', 'stage', 'prod'].map((env) => [env, infra(env, app)]));
-const service = (id: string, name: string, more?: Partial<App>): App => ({ id, name, group: 'Services', repo: 'harbor-shop/shop', paths: [`services/${id}`, 'libs'], target: 'cluster', versions: all(id), ...more });
+const service = (id: string, name: string, more?: Partial<App>): App => ({ id, name, group: 'Services', repo: 'harbor-shop/shop', paths: [`services/${id}`, 'libs'], tagPrefix: `${id}-v`, target: 'cluster', versions: all(id), ...more });
 
 export const config: BoardConfig = {
   version: 1,
@@ -27,6 +28,7 @@ export const config: BoardConfig = {
     cluster: { type: 'pin', repo: 'harbor-shop/infra', workflow: 'promote.yml', environments: ['test', 'stage', 'prod'] },
     website: { type: 'tag', repo: 'harbor-shop/website', prefix: 'v' },
   },
+  release: { workflow: 'release.yml', before: 'stage' },
   apps: [
     service('catalog', 'Catalog'),
     service('checkout', 'Checkout'),
@@ -34,9 +36,12 @@ export const config: BoardConfig = {
     service('payments', 'Payments'),
     service('search', 'Search'),
     service('reports', 'Reports', { gate: 'none', versions: { prod: infra('prod', 'reports') } }),
-    { id: 'storefront', name: 'Storefront', group: 'Websites', repo: 'harbor-shop/shop', paths: ['web/storefront'], target: 'cluster', versions: all('storefront') },
+    { id: 'storefront', name: 'Storefront', group: 'Websites', repo: 'harbor-shop/shop', paths: ['web/storefront'], tagPrefix: 'storefront-v', target: 'cluster', versions: all('storefront') },
+    // The same code in a second place, which is released apart.
+    { id: 'outlet', name: 'Outlet', group: 'Websites', repo: 'harbor-shop/shop', paths: ['web/storefront'], tagPrefix: 'storefront-v', target: 'cluster', versions: Object.fromEntries(Object.entries(all('outlet')).map(([env, file]) => [env, { ...file, image: 'ghcr.io/harbor-shop/storefront' }])) },
     { id: 'website', name: 'Website', group: 'Websites', repo: 'harbor-shop/website', target: 'website', versions: { stage: { repo: 'harbor-shop/website', file: 'k8s/stage/kustomization.yaml', image: 'website' }, prod: { repo: 'harbor-shop/website', file: 'k8s/prod/kustomization.yaml', image: 'website' } } },
-    { id: 'event-bus', name: 'Event bus', group: 'Platform', repo: 'harbor-shop/infra', target: 'cluster', versions: all('event-bus') },
+    // Without a release: its commit goes to Production.
+    { id: 'event-bus', name: 'Event bus', group: 'Platform', repo: 'harbor-shop/infra', target: 'cluster', release: null, versions: all('event-bus') },
     { id: 'playground', name: 'Playground', group: 'Platform', repo: 'harbor-shop/playground', versions: { dev: infra('dev', 'playground') } },
   ],
 };
@@ -48,7 +53,7 @@ const base = (version: string) => release(version, '9f31c2e', 2 * HOUR, 'Renovat
 const deployed = (id: number, app: string, from: string, to: string, ago: number, by: string, status: Deployment['status'] = 'done'): DemoDeployment => ({ id, app, env: 'prod', from, to, ago, by, status, mode: 'deploy' });
 const migration = { migration: true };
 
-// Newest first. Every app counts its own versions.
+// Newest first, and named by the number that each has or would get. At the end the commit becomes the key.
 const releases: DemoState['releases'] = {
   catalog: [release('1.15.0', '4c1e8b7', 50, 'Oskar', 'Sort products by rating'),
     base('1.14.1'),
@@ -89,6 +94,7 @@ const releases: DemoState['releases'] = {
     release('6.2.0', '71b0d4a', 4 * DAY, 'Ida', 'Show delivery time on product cards'),
     release('6.1.0', 'a41d7f3', 5 * DAY, 'Ida', 'Keep the basket after signing in'),
     release('6.0.0', '3be19c4', 14 * DAY, 'Ida', 'Filter products by colour')],
+  get outlet() { return this.storefront!; },
   website: [release('2.8.0', '5d2a914', 1 * DAY, 'Lena', 'New page about returns'),
     release('2.7.0', '91c7be3', 9 * DAY, 'Ida', 'New photographs on the home page'),
     release('2.6.5', 'c3370fe', 10 * DAY, 'Lena', 'Opening hours for the holidays'),
@@ -107,6 +113,7 @@ const apps: DemoState['apps'] = {
   search: { dev: at('1.7.0', 50, 'degraded'), test: at('1.6.0', 4 * DAY), stage: at('1.6.0', 4 * DAY), prod: at('1.6.0', 3 * DAY) },
   reports: { prod: at('0.7.0', 11 * DAY) },
   storefront: { dev: at('6.4.0', 90), test: at('6.4.0', 90), stage: at('6.3.1', 2 * HOUR), prod: at('6.2.0', 3 * DAY) },
+  outlet: { dev: at('6.4.0', 90), test: at('6.4.0', 90), stage: at('6.3.1', 2 * HOUR), prod: at('6.1.0', 4 * DAY) },
   website: { stage: at('2.8.0', 1 * DAY), prod: at('2.7.0', 8 * DAY) },
   'event-bus': { dev: at('4.2.0', 1 * DAY), test: at('4.2.0', 1 * DAY), stage: at('4.2.0', 1 * DAY), prod: at('4.1.0', 5 * DAY) },
   playground: { dev: at('0.3.0', 40) },
@@ -117,28 +124,37 @@ const approved = ['test', 'stage'].flatMap((env, e) => config.apps.filter((a) =>
   return mine.map(({ version, ago, by }, i): DemoDeployment => ({ ...deployed(100 * (e + 1) + 10 * a + i, id, '', version, ago, by === 'Renovate' ? 'Ida' : by), env, from: mine[i + 1]?.version ?? null }));
 }));
 
+/** Newest first. One line per app: nobody ships "everything". */
+const deployments = [
+  ...approved,
+  deployed(21, 'payments', '5.0.0', '5.0.1', 2 * DAY, 'Lena'),
+  deployed(20, 'inventory', '3.2.0', '3.3.0', 2 * DAY, 'Ida'),
+  deployed(22, 'outlet', '6.0.0', '6.1.0', 4 * DAY, 'Ida'),
+  deployed(19, 'storefront', '6.0.0', '6.2.0', 3 * DAY, 'Lena'),
+  deployed(18, 'search', '1.4.0', '1.6.0', 3 * DAY, 'Oskar'),
+  deployed(17, 'catalog', '1.12.0', '1.13.0', 3 * DAY, 'Lena'),
+  deployed(16, 'search', '1.4.0', '1.5.0', 5 * DAY, 'Tom', 'failed'),
+  deployed(15, 'event-bus', '4.0.2', '4.1.0', 5 * DAY, 'Tom'),
+  deployed(14, 'website', '2.6.4', '2.7.0', 8 * DAY, 'Ida'),
+  deployed(13, 'inventory', '3.1.0', '3.2.0', 8 * DAY, 'Tom'),
+  deployed(12, 'checkout', '2.4.0', '2.6.0', 9 * DAY, 'Tom'),
+  deployed(11, 'catalog', '1.11.0', '1.12.0', 9 * DAY, 'Tom'),
+  deployed(10, 'payments', '4.9.0', '5.0.0', 10 * DAY, 'Tom'),
+  deployed(9, 'reports', '0.6.0', '0.7.0', 11 * DAY, 'Oskar'),
+  deployed(8, 'search', '1.3.0', '1.4.0', 13 * DAY, 'Ida'),
+  deployed(7, 'catalog', '1.10.0', '1.11.0', 13 * DAY, 'Lena'),
+].sort((a, b) => a.ago - b.ago);
+
+// ---- with numbers: the key of a version is its commit, and only what went to Stage or Production has a number
+const numbered = (app: AppId) => config.apps.find((a) => a.id === app)!.target === 'cluster';
+const keyOf = <V extends Version | null | undefined>(app: AppId, name: V) => (name && numbered(app) ? releases[app]!.find((r) => r.version === name)!.sha : name) as V;
+const released = (app: AppId, name: Version) => deployments.some((d) => d.app === app && (d.env === 'stage' || d.env === 'prod') && (d.to === name || d.from === name));
+const each = <A, B>(of: Record<AppId, A>, change: (value: A, app: AppId) => B) => Object.fromEntries(Object.entries(of).map(([app, value]) => [app, change(value, app)]));
+
 export const state: DemoState = {
-  releases,
-  apps,
-  // Newest first. One line per app: nobody ships "everything".
-  deployments: [
-    ...approved,
-    deployed(21, 'payments', '5.0.0', '5.0.1', 2 * DAY, 'Lena'),
-    deployed(20, 'inventory', '3.2.0', '3.3.0', 2 * DAY, 'Ida'),
-    deployed(19, 'storefront', '6.0.0', '6.2.0', 3 * DAY, 'Lena'),
-    deployed(18, 'search', '1.4.0', '1.6.0', 3 * DAY, 'Oskar'),
-    deployed(17, 'catalog', '1.12.0', '1.13.0', 3 * DAY, 'Lena'),
-    deployed(16, 'search', '1.4.0', '1.5.0', 5 * DAY, 'Tom', 'failed'),
-    deployed(15, 'event-bus', '4.0.2', '4.1.0', 5 * DAY, 'Tom'),
-    deployed(14, 'website', '2.6.4', '2.7.0', 8 * DAY, 'Ida'),
-    deployed(13, 'inventory', '3.1.0', '3.2.0', 8 * DAY, 'Tom'),
-    deployed(12, 'checkout', '2.4.0', '2.6.0', 9 * DAY, 'Tom'),
-    deployed(11, 'catalog', '1.11.0', '1.12.0', 9 * DAY, 'Tom'),
-    deployed(10, 'payments', '4.9.0', '5.0.0', 10 * DAY, 'Tom'),
-    deployed(9, 'reports', '0.6.0', '0.7.0', 11 * DAY, 'Oskar'),
-    deployed(8, 'search', '1.3.0', '1.4.0', 13 * DAY, 'Ida'),
-    deployed(7, 'catalog', '1.10.0', '1.11.0', 13 * DAY, 'Lena'),
-  ].sort((a, b) => a.ago - b.ago),
+  releases: each(releases, (list, app) => list.map((r) => (numbered(app) ? { ...r, version: r.sha, ...(config.release && config.apps.find((a) => a.id === app)!.release !== null ? { number: r.version, released: released(app, r.version) } : {}) } : r))),
+  apps: each(apps, (places, app) => each(places, (place) => ({ ...place, version: keyOf(app, place.version) }))),
+  deployments: deployments.map((d) => ({ ...d, from: keyOf(d.app, d.from), to: keyOf(d.app, d.to) })),
   // Releases that must not go out, by "app@version".
   blocked: {},
 };

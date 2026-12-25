@@ -1,7 +1,7 @@
 // Parts that several pages share.
 import { useEffect, useReducer, useRef, type ComponentProps, type ReactNode } from 'react';
-import type { App, AppId, EnvId, Gap, Guide, Part, Place, Release, Run, RunItem, Unread, Version } from '../contract.ts';
-import { gateEnv, githubSteps, type PlanItem } from '../model.ts';
+import type { App, AppId, EnvId, Gap, Guide, Part, Place, Release, Run, RunItem, Snapshot, Unread, Version } from '../contract.ts';
+import { gateEnv, githubSteps, releaseFirst, type PlanItem } from '../model.ts';
 import { useBoard, type Environment } from './context.ts';
 import { guideTo, HEADINGS, PROJECT } from './guide.ts';
 import liczi from './liczi.svg';
@@ -69,14 +69,14 @@ const Goal = ({ env }: { env: Environment }) => {
 /** In the head of a column and on a card. The whole head or card is its label. The place of the check mark is kept free, so nothing moves with the choice. */
 export const ReleaseHere = ({ env }: { env: Environment }) => {
   const chosen = useBoard().goal === env;
-  return <label className={`goes${chosen ? ' on' : ''}`}><Goal env={env} /><Check />Release here</label>;
+  return <label className={`goes${chosen ? ' on' : ''}`}><Goal env={env} /><Check />Deploy here</label>;
 };
 /** The same choice where no column and no card stands for an environment. Only when there is more than one. */
 export function ReleaseTo() {
   const { goals } = useBoard();
   if (goals.length < 2) return null;
   return (
-    <div className="release-to" role="group" aria-labelledby="release-to"><span id="release-to">Release to</span>
+    <div className="release-to" role="group" aria-labelledby="release-to"><span id="release-to">Deploy to</span>
       <div className="themes">{goals.map((env) => <label key={env.id}><Goal env={env} />{env.name}</label>)}</div>
     </div>
   );
@@ -86,6 +86,11 @@ export function ReleaseTo() {
 export function Ver({ app, v }: { app: AppId; v: Version }) {
   const label = useBoard().label(app, v);
   return label === v ? <>{v}</> : <span title={v}>{label}</span>;
+}
+/** The commit beside a version that is shown by its number. */
+export function Commit({ app, v }: { app: AppId; v: Version }) {
+  const release = useBoard().snapshot.releases[app]?.find((r) => r.version === v);
+  return release?.numbers?.length && release.commit ? <code title={release.commit}>{release.commit.slice(0, 7)}</code> : null;
 }
 export const Move = ({ app, from, to }: { app: AppId; from: Version | null; to: Version | null }) => (
   <span className="move">{from === null ? 'Not known' : <Ver app={app} v={from} />}<Arrow /><strong>{to === null ? 'not known' : <Ver app={app} v={to} />}</strong></span>
@@ -137,11 +142,13 @@ function Elapsed({ since, after }: { since: string; after: string }) {
 /** With `late` it waits for that many milliseconds of the time that stands above it. */
 const Hint = ({ since, late, children }: { since: string; late: number; children: string }) => (usePassed(since) < late ? null : <span className="hint">{children}</span>);
 
+/** Whether the release workflow of this app still works on the version of a run. */
+export const isReleasing = (snapshot: Pick<Snapshot, 'releasing'>, item: Pick<RunItem, 'app' | 'to'>) => snapshot.releasing?.some((r) => r.app === item.app && r.version === item.to && r.state === 'running') ?? false;
 /** What goes on in the present part, in words. */
-export function partNow(run: Run, item: RunItem, nameOf: (app: AppId) => string): { text: string; hint?: string; late?: number } {
+export function partNow(run: Run, item: RunItem, nameOf: (app: AppId) => string, releasing = false): { text: string; hint?: string; late?: number } {
   const { part, state, result } = item;
   if (part === 0) return { text: run.url ? 'Requested, but GitHub has not shown the run yet' : 'Checking and requesting…' };
-  if (part === 1) return { text: 'Pipeline checks' };
+  if (part === 1) return { text: releasing ? 'Waits for its release' : 'Pipeline checks' };
   if (run.dryRun) return { text: state === 'running' ? 'The workflow runs this app' : 'The checks are done, and the run is ending' };
   if (part === 2 && state === 'waiting') {
     const first = run.inOrder && run.items[run.items.indexOf(item) - 1];
@@ -176,10 +183,10 @@ export const Way = ({ run, item, at = item.part, look }: { run: Run; item: RunIt
 
 /** How far an app is, while its run goes on. `barOnly` is for where the list at the right has the words already, and keeps the words where the bar would hide that something is wrong or not known. For a failure one word is enough, and it fits into every column. */
 export function Progress({ run, item, barOnly = false }: { run: Run; item: RunItem; barOnly?: boolean }) {
-  const { config, over } = useBoard();
+  const { config, snapshot, over } = useBoard();
   if (item.state === 'unknown') return <>{NO_ANSWER}<Way run={run} item={item} look="lost" /></>;
   const since = run.since ?? run.at;
-  const { text, hint, late = -Infinity } = partNow(run, item, (id) => config.apps.find((a) => a.id === id)?.name ?? id);
+  const { text, hint, late = -Infinity } = partNow(run, item, (id) => config.apps.find((a) => a.id === id)?.name ?? id, isReleasing(snapshot, item));
   const waits = item.state === 'waiting' && item.part === 2 && !run.dryRun;
   const look = item.result === 'failed' ? 'bad' : over || waits ? 'still' : 'now';
   const disobeys = run.dryRun && item.state === 'running'; // a trial runs no app
@@ -271,17 +278,19 @@ export function BackButton({ app, version, pick = false }: { app: App; version: 
 
 /** The same thing by hand. The board is only a second way in, so it can always show the first one. */
 export function ManualSteps({ items, inOrder = false }: { items: Pick<PlanItem, 'app' | 'to'>[]; inOrder?: boolean }) {
-  const { config, goal } = useBoard();
-  const steps = githubSteps(config, items, inOrder, goal.id);
+  const { config, snapshot, goal } = useBoard();
+  const steps = githubSteps(config, items.map((i) => ({ ...i, release: releaseFirst(config, i.app, snapshot, i.to, goal.id) })), inOrder, goal.id);
+  const releases = steps.filter((s) => 'release' in s).length;
   return (
     <>
       {steps.map((step) => {
         const [where, what] = 'tag' in step ? [`Push this tag to ${step.repo}`, step.tag]
           : 'commit' in step ? [`Push a new tag that starts with ${step.prefix} to ${step.repo}, on this commit`, step.commit]
+            : 'release' in step ? [`${step.repo}, Actions, ${step.release}, Run workflow`, step.sha]
             : [`${step.repo}, Actions, ${step.workflow}, Run workflow${step.branch === 'main' ? '' : ` on ${step.branch}`}`, step.several];
-        return <div key={where + what} className="by-hand"><div className="sub">{where}</div><code>{what}</code>{'environment' in step ? <div className="sub">with the environment <strong>{step.environment}</strong></div> : null}{'inOrder' in step && step.inOrder ? <div className="sub">and tick “One after another”</div> : null}</div>;
+        return <div key={where + what} className="by-hand"><div className="sub">{where}</div><code>{what}</code>{'environment' in step ? <div className="sub">with the environment <strong>{step.environment}</strong></div> : null}{'release' in step ? <div className="sub">as the commit, for the app <strong>{step.app}</strong>. This is the release</div> : null}{'inOrder' in step && step.inOrder ? <div className="sub">and tick “One after another”</div> : null}</div>;
       })}
-      {inOrder && steps.length > 1 ? <p className="sub">These do not wait for each other. Start each one when the one before it is done.</p> : null}
+      {inOrder && steps.length - releases > 1 ? <p className="sub">These do not wait for each other. Start each one when the one before it is done.</p> : null}
     </>
   );
 }

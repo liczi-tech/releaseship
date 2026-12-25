@@ -5,7 +5,7 @@ const main = (page: Page) => page.getByRole('main');
 const list = (page: Page) => page.getByRole('complementary');
 const row = (page: Page, name: string) => page.getByRole('row').filter({ has: page.getByRole('link', { name, exact: true }) });
 const pick = (page: Page, name: string) => page.getByRole('checkbox', { name: new RegExp(`^Add ${name} `) });
-const choice = (page: Page, name: string) => page.getByRole('group', { name: 'Release to' }).getByRole('radio', { name, exact: true });
+const choice = (page: Page, name: string) => page.getByRole('group', { name: 'Deploy to' }).getByRole('radio', { name, exact: true });
 /** A person clicks on what stands around the radio button. The address changes first, and then the page. */
 const choose = async (page: Page, name: string) => { await choice(page, name).locator('..').click(); await expect(choice(page, name)).toBeChecked(); };
 const bars = (within: Locator) => within.getByRole('img', { name: /^Part / });
@@ -18,8 +18,8 @@ test('a board that releases only to the last environment has no choice, and no t
     await page.goto('about:blank');
     await open(page, 'live', at);
     await expect(page.locator('#page-title')).toBeVisible();
-    await expect(page.getByRole('group', { name: 'Release to' })).toHaveCount(0);
-    await expect(page.locator('body')).not.toContainText('Release to');
+    await expect(page.getByRole('group', { name: 'Deploy to' })).toHaveCount(0);
+    await expect(page.locator('body')).not.toContainText('Deploy to');
     await expect(page.locator('.goal, .many, a[href*="to="]')).toHaveCount(0);
     await expect(list(page).getByRole('heading', { level: 2 })).toHaveText('To deploy0');
   }
@@ -27,14 +27,14 @@ test('a board that releases only to the last environment has no choice, and no t
 
 test('four environments of which one is released to: no choice, and the way does not call the others automatic', async ({ page }) => {
   await open(page, 'four-last', '#/apps/checkout?to=stage');
-  await expect(page.getByRole('group', { name: 'Release to' })).toHaveCount(0);
+  await expect(page.getByRole('group', { name: 'Deploy to' })).toHaveCount(0);
   await expect(page.getByRole('list', { name: 'The way to Production' }).getByRole('listitem')).toHaveText([/^Build/, 'Automatic', /^Dev/, 'Another way', /^Test/, 'Another way', /^Stage/, 'Manual, 1 waiting', /^Production/]);
   await expect(page.getByRole('columnheader')).toHaveText(['Release', 'Stage', 'Production']);
   // When it reached the first environment is not when it reached Stage, and nothing is said that nobody read.
   await expect(page.getByRole('row').filter({ hasText: 'Update the base image' })).toContainText('Not knownNo result reported');
   await page.getByRole('link', { name: 'Dashboard' }).last().click();
   await expect(page.getByRole('columnheader')).toHaveText([/^App/, /^Dev/, /^Test/, /^Stage/, /^Production/, 'Waiting for Production']);
-  await expect(page.locator('body')).not.toContainText('Release to');
+  await expect(page.locator('body')).not.toContainText('Deploy to');
   await pick(page, 'Checkout').check();
   await approve(page).click();
   await expect.poll(() => asked(page)).toEqual(['prod: checkout']);
@@ -58,12 +58,12 @@ test('a run whose environment nobody knows: the app is busy everywhere, no colum
 
 test('on the page of an app the name of the group says what is chosen, also where the app cannot be released to it', async ({ page }) => {
   await open(page, 'four', '#/apps/search?to=stage'); // the workflow of Search releases only to Production
-  const group = page.getByRole('group', { name: 'Release to' });
-  await expect(group).toHaveAccessibleName('Release to, now Stage');
+  const group = page.getByRole('group', { name: 'Deploy to' });
+  await expect(group).toHaveAccessibleName('Deploy to, now Stage');
   await expect(group.getByRole('radio')).toHaveCount(1);
   await expect(group.getByRole('radio')).not.toBeChecked();
   await choose(page, 'Production');
-  await expect(group).toHaveAccessibleName('Release to, now Production');
+  await expect(group).toHaveAccessibleName('Deploy to, now Production');
 });
 
 test('a refusal for Stage that comes while Production is on the screen says that it is for Stage', async ({ page }) => {
@@ -176,7 +176,7 @@ test('a run to Stage is still named after the file stopped naming Stage', async 
   await open(page, 'four-stage-running');
   await expect(list(page)).toContainText('on Stage');
   await page.evaluate(() => window.script.show('four-stage-failed-last'));
-  await expect(page.getByRole('group', { name: 'Release to' })).toHaveCount(0);
+  await expect(page.getByRole('group', { name: 'Deploy to' })).toHaveCount(0);
   await expect(page.locator('#live')).toContainText('Checkout 2.8.1 failed on Stage');
   await expect(list(page).getByRole('listitem').filter({ hasText: 'Checkout' })).toContainText('on Stage');
 });

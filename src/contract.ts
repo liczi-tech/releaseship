@@ -3,7 +3,7 @@
 
 export type AppId = string;
 export type EnvId = string;
-/** The key of a version. Demo: "2.8.1". Live: 40 hex characters, or the raw image tag when it names no commit ("0.4.0"). */
+/** The key of a version. Demo: a short commit, or "2.8.1" for an app without numbers. Live: 40 hex characters, or the raw image tag when it names no commit ("0.4.0"). */
 export type Version = string;
 export type Mode = 'deploy' | 'rollback' | 'redeploy';
 
@@ -17,12 +17,18 @@ export interface App {
   /** A key in `targets`. null: goes to production another way. Missing: an error, unless the app never goes there. */
   target?: string | null;
   gate?: 'healthy' | 'none';
+  /** What stands before the number in the name of its Git tag. "v" when missing. */
+  tagPrefix?: string;
+  /** null: this app has no release workflow, so it goes on without a number. */
+  release?: null;
   versions: Record<EnvId, VersionFile>;
 }
 export interface BoardConfig {
   version: 1; title: string; environments: { id: EnvId; name: string }[]; targets: Record<string, Target>; apps: App[];
   /** A trial: the workflow only shows its plan, and nothing is deployed. */
   dryRun?: boolean;
+  /** The workflow in the repository of each app that gives a version its number, and the first environment that takes only versions with one. */
+  release?: { workflow: string; before: EnvId };
 }
 
 // ---- what the board shows
@@ -53,8 +59,10 @@ export interface Place {
 export interface Change { commit: string; title: string; by: string; migration: boolean | null }
 export interface Release {
   version: Version;
-  /** What people read: "2.8.1", or the first 7 characters of a commit. */
+  /** What people read: its number as "v1.5.0", or the first 7 characters of a commit. */
   label: string;
+  /** Its numbers, highest first, such as ["1.5.0"]. []: none. null: they could not be read. Missing: this app has no numbers. */
+  numbers?: string[] | null;
   commit: string | null;
   title: string;
   by: string;
@@ -141,6 +149,8 @@ export interface Abilities {
   /** A rollback may start while the app is still deploying. */
   rollbackWhileRunning: boolean;
 }
+/** The release workflow of an app at work on one version. It deploys nothing. */
+export interface Releasing { app: AppId; version: Version; state: 'running' | 'failed'; url: string | null }
 /** Immutable: a source replaces it and never changes it in place (React compares by reference). */
 export interface Snapshot {
   kind: 'demo' | 'live'; config: BoardConfig; readAt: string; dryRun: boolean; can: Abilities;
@@ -154,6 +164,8 @@ export interface Snapshot {
   /** Newest first. */
   runs: Run[];
   gaps: Gap[];
+  /** Release workflows that run, or that failed and were not tried again. One that is done is a number of its version. */
+  releasing?: Releasing[];
   /** Apps of which only `apps` counts by now. Their releases, deployments and blocks are not known, and the rules allow nothing. */
   unread?: Record<AppId, Unread>;
   /** Versions whose commit GitHub did not give, so nobody knows what is newer than they are. Nothing new of these apps goes out, and a rollback between two others can. */
@@ -168,6 +180,8 @@ export interface ReleaseRequest {
   inOrder: boolean;
   /** Blocks the version that the environment leaves, and for all of them. Only with one item. */
   block: string | null;
+  /** Other places of the same code where the block counts too. */
+  blockAlso?: AppId[];
 }
 export interface Started { runId: string | null; url: string | null }
 export type ProblemCode =
@@ -216,8 +230,10 @@ export interface Source {
   refresh(): void;
   /** Somebody looks at so many of the newest releases of an app, so what they bring is read. Missing: everything is there. */
   open?(app: AppId, rows: number): void;
-  /** `seen`: what was on the screen when the person approved. What changed since then is refused. */
+  /** `seen`: what was on the screen when the person approved. What changed since then is refused. A version that needs a number and has none gets its release workflow started too, and its deployment waits for it. */
   release(request: ReleaseRequest, seen: Snapshot): Promise<Started>;
+  /** Starts only the release workflow of the app for this version. Missing: this source cannot. */
+  makeRelease?(app: AppId, version: Version): Promise<void>;
   /** Which board this is, in words: "harbor-shop/infra, branch trial/x". The title is only what its file claims. Missing: there is only one (demo). */
   board?: string;
   /** Null: nobody is signed in. After 8 hours it still says who was, because the old data stays. Missing: there is no sign-in (demo). */

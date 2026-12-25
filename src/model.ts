@@ -4,7 +4,7 @@ import type { Abilities, App, AppId, BoardConfig, Deployment, EnvId, Gap, Mode, 
 
 /** What the rules need to know. A `Snapshot` has it, and so has the data of the demo. */
 export interface Facts {
-  releases: Record<AppId, Pick<Release, 'version' | 'tested' | 'unread'>[]>;
+  releases: Record<AppId, Pick<Release, 'version' | 'tested' | 'unread' | 'numbers'>[]>;
   apps: Record<AppId, Record<EnvId, Pick<Place, 'version' | 'wanted' | 'health' | 'sync' | 'confirmedAt' | 'unread'>>>;
   deployments: Pick<Deployment, 'app' | 'env' | 'from' | 'to' | 'status'>[];
   blocked: Record<string, string>;
@@ -37,7 +37,9 @@ const COMMIT = /^[0-9a-f]{40}$/;
 // These become parts of addresses at GitHub. `fetch` resolves "..", so a name with it could call another repository.
 const REPO = /^[A-Za-z0-9][\w.-]*\/(?!\.{1,2}$)[\w.-]+$/;
 const WORKFLOW = /^[A-Za-z0-9._-]+\.ya?ml$/;
-const FIELDS = ['$schema', 'version', 'title', 'environments', 'targets', 'apps', 'dryRun'];
+const FIELDS = ['$schema', 'version', 'title', 'environments', 'targets', 'apps', 'dryRun', 'release'];
+/** So that it makes a valid tag, and with a number behind it only one. */
+const TAG_PREFIX = /^(?!.*(\.\.|\/\/|\/\.|\.lock\/))[A-Za-z0-9_][A-Za-z0-9._/-]{0,59}(?<!\d)$/;
 const BRANCH = /^(?!.*\.\.)[^:\s\x00-\x1f\x7f]+$/;
 
 export const isRepo = (v: unknown): v is string => typeof v === 'string' && REPO.test(v);
@@ -97,6 +99,8 @@ export function validateConfig(config: unknown): string[] {
     if (app?.gate !== undefined && !GATES.includes(app.gate)) errors.push(`${name}: gate must be ${GATES.join(' or ')}.`);
     if (app?.paths !== undefined && !isList(app.paths)) errors.push(`${name}: paths must be a list of folders or files.`);
     if (app?.migrations !== undefined && !isList(app.migrations)) errors.push(`${name}: migrations must be a list of folders.`);
+    if (app?.tagPrefix !== undefined && !(typeof app.tagPrefix === 'string' && TAG_PREFIX.test(app.tagPrefix))) errors.push(`${name}: tagPrefix must be 1 to 60 letters, digits, ".", "_", "-" and "/" that begin the name of a Git tag, and not end with a digit.`);
+    if (app?.release !== undefined && app.release !== null) errors.push(`${name}: release can only be null, for an app without a release workflow.`);
     if (app?.group !== undefined && !isText(app.group)) errors.push(`${name}: group must be a name.`);
     if (app?.target != null && typeof app.target !== 'string') errors.push(`${name}: target must be a key of targets, or null.`);
     const target = typeof app?.target === 'string' && Object.hasOwn(targets, app.target) ? targets[app.target] : undefined;
@@ -119,7 +123,25 @@ export function validateConfig(config: unknown): string[] {
       errors.push(`${name} goes straight to "${last}". Say so on purpose with "gate": "none".`);
     }
   });
+  const { release } = config;
+  if (release !== undefined && !isObject(release)) errors.push('release must have a workflow and the environment that it stands before.');
+  else if (release && errors.length === 0) {
+    if (typeof release.workflow !== 'string' || !WORKFLOW.test(release.workflow)) errors.push('release: workflow must be the name of a file that ends with .yml or .yaml.');
+    if (!releaseEnvs(config as unknown as BoardConfig).some((e) => e.id === release.before)) errors.push('release: before must be an environment that the board releases to.');
+  }
+  if (errors.length === 0) errors.push(...sharedTags(config as unknown as BoardConfig));
   return errors;
+}
+/** A number belongs to a code. So apps with the same tags have to be the same code, in several places. */
+function sharedTags(config: BoardConfig): string[] {
+  const paths = (app: App) => JSON.stringify([...app.paths ?? []].sort());
+  return config.apps.flatMap((app, i) => {
+    const first = config.apps.slice(0, i).find((a) => sameCode(config, a, app));
+    if (!first) return [];
+    const image = Object.keys(app.versions).find((env) => first.versions[env] && first.versions[env].image !== app.versions[env]!.image);
+    const other = paths(first) !== paths(app) ? 'paths' : image ? `image for "${image}"` : null;
+    return other ? [`app "${app.id}" and app "${first.id}" have the same tags in ${app.repo}, but not the same ${other}. Give one of them another tagPrefix.`] : [];
+  });
 }
 
 /** Each path of an app is asked for from each of its versions, so many of them would use up what GitHub allows a person in an hour. */
@@ -143,6 +165,7 @@ export function validateFoundConfig(config: unknown, repo: string): string[] {
   for (const [i, env] of environments.entries()) if (!isText(env?.name)) errors.push(`environments[${i}] has no name.`);
   const last = environments[environments.length - 1]?.name;
   for (const [id, target] of targets) if (target?.environments !== undefined) errors.push(`target "${id}": this page can only release to ${isText(last) ? last : 'the last environment'} yet. Leave "environments" out.`);
+  if (config.release !== undefined) errors.push('release: this page cannot start one yet. Leave it out.');
   let paths = 0;
   for (const [i, app] of apps.entries()) {
     if (!isText(app?.name)) errors.push(`apps[${i}] has no name.`);
@@ -238,6 +261,7 @@ function verdict(config: BoardConfig, app: App, state: Facts, version: Version, 
     return ran === 'unsure' ? { action: mode, unsure: true } : { action: mode };
   }
   if (state.blocked[`${app.id}@${version}`]) return { action: null, why: 'blocked' };
+  if (needsRelease(config, app, env) && releaseOf(state, app, version)?.numbers === null) return { action: null, why: 'unread' };
   if (mode === 'redeploy') return { action: able && (here.wanted || here.sync === 'out') ? mode : null, why: 'current' };
   const gate = gateEnv(config, app, env);
   const there = gate && state.apps[app.id]?.[gate];
@@ -438,7 +462,7 @@ export function sameFacts(a: Snapshot, b: Snapshot, app: AppId): boolean {
 }
 
 /** The release that says most about a waiting version: one with a migration, else the newest that is more than a patch. */
-export const headline = <R extends Pick<Release, 'version'> & { migration?: boolean | null }>(releases: R[]): R | null => releases.find((r) => r.migration) ?? releases.find((r) => r.version.endsWith('.0')) ?? releases[0] ?? null;
+export const headline = <R extends Pick<Release, 'version' | 'numbers'> & { migration?: boolean | null }>(releases: R[]): R | null => releases.find((r) => r.migration) ?? releases.find((r) => (r.numbers?.[0] ?? r.version).endsWith('.0')) ?? releases[0] ?? null;
 
 /** One line of the list to approve. */
 export interface PlanItem<R extends Versioned = Versioned> { app: App; from: Version; to: Version; releases: R[] }
@@ -453,14 +477,39 @@ export function planList<R extends Versioned>(config: BoardConfig, state: Facts 
   });
 }
 
+// ---- the release workflow of an app, which gives a version its number (docs/tasks/22-released-versions.md)
+const releaseOf = (state: Pick<Facts, 'releases'>, app: App, version: Version) => state.releases[app.id]?.find((r) => r.version === version);
+const hasRelease = (config: BoardConfig, app: App) => Boolean(config.release && app.release !== null && app.target && isPin(config.targets[app.target]));
+/** Whether an environment takes only versions with a number. */
+export function needsRelease(config: BoardConfig, app: App, env: EnvId): boolean {
+  const at = (id: EnvId) => config.environments.findIndex((e) => e.id === id);
+  return hasRelease(config, app) && at(env) >= at(config.release!.before);
+}
+/** Whether this version gets its number on the way there. Numbers that could not be read are not "none". */
+export const releaseFirst = (config: BoardConfig, app: App, state: Pick<Facts, 'releases'>, version: Version, env: EnvId): boolean => needsRelease(config, app, env) && releaseOf(state, app, version)?.numbers?.length === 0;
+/** What stands before the first environment that needs a number: the version that would go there next, and whether its release can be started. null: no release for this app. */
+export function toRelease(config: BoardConfig, app: App, state: Facts): { env: EnvId; version: Version | null; may: boolean } | null {
+  const env = config.environments.find((e) => e.id in app.versions && needsRelease(config, app, e.id))?.id;
+  if (!env) return null;
+  const gate = gateEnv(config, app, env);
+  const version = (gate ? state.apps[app.id]?.[gate]?.version : state.releases[app.id]?.[0]?.version) ?? null;
+  if (version === null || !releaseFirst(config, app, state, version, env)) return { env, version, may: false };
+  const { action, why } = releaseAction(config, app, state, version, env);
+  return { env, version, may: action === 'deploy' || why === 'current' };
+}
+/** Whether two apps are the same code in two places. They have the same tags, so a version has one number in both. */
+export const sameCode = (config: BoardConfig, a: App, b: App) => hasRelease(config, a) && hasRelease(config, b) && a.repo.toLowerCase() === b.repo.toLowerCase() && (a.tagPrefix ?? 'v') === (b.tagPrefix ?? 'v');
+
 export type GithubStep =
   | { repo: string; workflow: string; branch: string; several: string; inOrder: boolean; /** Only for a workflow that has to be told. */ environment?: EnvId }
+  | { repo: string; /** The release workflow, which gives the version its number. */ release: string; app: AppId; sha: string }
   | { repo: string; tag: string }
   | { repo: string; prefix: string; /** No tag is known for it, so a person has to choose the number. */ commit: string };
 
 /** The same approval done by hand in GitHub: one workflow run per `pin` target, one tag per `tag` app. The board adds nothing to it. */
-export function githubSteps(config: BoardConfig, items: Pick<PlanItem, 'app' | 'to'>[], inOrder: boolean, env = lastEnv(config)): GithubStep[] {
+export function githubSteps(config: BoardConfig, items: (Pick<PlanItem, 'app' | 'to'> & { /** It has no number yet. */ release?: boolean })[], inOrder: boolean, env = lastEnv(config)): GithubStep[] {
   const runs = new Map<string, { repo: string; workflow: string; branch: string; environment?: EnvId; list: string[] }>();
+  const releases = items.filter((i, n) => i.release && !items.slice(0, n).some((x) => x.release && x.to === i.to && sameCode(config, x.app, i.app)));
   const tags: GithubStep[] = [];
   for (const { app, to } of items) {
     const target = app.target ? config.targets[app.target] : undefined;
@@ -472,7 +521,7 @@ export function githubSteps(config: BoardConfig, items: Pick<PlanItem, 'app' | '
     runs.set(app.target!, run);
     run.list.push(`${app.id}@${to}`);
   }
-  return [...[...runs.values()].map(({ list, ...where }) => ({ ...where, several: list.join(', '), inOrder: inOrder && list.length > 1 })), ...tags];
+  return [...releases.map(({ app, to }) => ({ repo: app.repo, release: config.release!.workflow, app: app.id, sha: to })), ...[...runs.values()].map(({ list, ...where }) => ({ ...where, several: list.join(', '), inOrder: inOrder && list.length > 1 })), ...tags];
 }
 
 /** The items of a list by target, in list order. Only apps of one target can wait for each other. */
@@ -511,9 +560,10 @@ export function fateOf({ config, readAt, runs, deployments, gaps }: Pick<Snapsho
   return runs.some(mayStillBeIt) ? 'held' : seen ? 'ran' : 'none';
 }
 
+const short = (version: Version) => (COMMIT.test(version) ? version.slice(0, 7) : version);
 /** What people read for a version: its label, else the short form of a commit, else the version itself. */
 export const versionLabel = (snapshot: { releases: Record<AppId, Pick<Release, 'version' | 'label'>[]> }, app: AppId, version: Version): string =>
-  snapshot.releases[app]?.find((r) => r.version === version)?.label ?? (COMMIT.test(version) ? version.slice(0, 7) : version);
+  snapshot.releases[app]?.find((r) => r.version === version)?.label ?? short(version);
 
 /** Moves one app in the list to just before another one, or to the end when `before` is null. */
 export function moveBefore(list: Map<AppId, Version>, id: AppId, before: AppId | null): Map<AppId, Version> {

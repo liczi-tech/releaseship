@@ -11,7 +11,7 @@ test.beforeEach(({ page }) => page.addInitScript((letters) => {
 }, LETTERS));
 
 const ENVS = ['Test', 'Stage', 'Production'];
-const goal = (page: Page, name: string) => page.getByRole('group', { name: 'Release to' }).getByRole('radio', { name, exact: true });
+const goal = (page: Page, name: string) => page.getByRole('group', { name: 'Deploy to' }).getByRole('radio', { name, exact: true });
 const head = (page: Page, name: string) => page.getByRole('columnheader', { name, exact: true });
 /** A person clicks somewhere on the head, and the pointer stays there. */
 const choose = async (page: Page, name: string) => { await head(page, name).click({ position: { x: 20, y: 14 } }); await expect(goal(page, name)).toBeChecked(); };
@@ -65,7 +65,7 @@ test('the environments share the room, and nothing in a cell touches its lines',
     await page.setViewportSize({ width, height: 900 });
     expect(await page.evaluate(() => innerWidth - document.documentElement.clientWidth), 'the scrollbar takes room').toBe(15);
     const sides = await page.locator('thead label.goes').evaluateAll((all) => all.map((el) => { const [own, at] = [el.getBoundingClientRect(), el.closest('th')!.getBoundingClientRect()]; return Math.min(own.left - at.left, at.right - own.right); }));
-    expect(Math.min(...sides), `"Release here" inside its column at ${width} px`).toBeGreaterThanOrEqual(3.9);
+    expect(Math.min(...sides), `"Deploy here" inside its column at ${width} px`).toBeGreaterThanOrEqual(3.9);
     if (width < 640) continue; // there are no columns
     const [, , ...found] = (await page.locator('.matrix thead tr > *').evaluateAll((all) => all.map((th) => th.getBoundingClientRect().width)));
     const waits = found.pop()!;
@@ -81,7 +81,7 @@ test('the environments share the room, and nothing in a cell touches its lines',
       });
     }));
     expect(tight, `at ${width} px`).toEqual([]);
-    for (const text of await page.locator('label.goes').evaluateAll((all) => all.map((el) => { const range = document.createRange(); range.selectNodeContents(el); return `${el.textContent}: ${new Set([...range.getClientRects()].filter((r) => r.width > 20).map((r) => Math.round(r.top))).size}`; }))) expect(text, `at ${width} px`).toBe('Release here: 1');
+    for (const text of await page.locator('label.goes').evaluateAll((all) => all.map((el) => { const range = document.createRange(); range.selectNodeContents(el); return `${el.textContent}: ${new Set([...range.getClientRects()].filter((r) => r.width > 20).map((r) => Math.round(r.top))).size}`; }))) expect(text, `at ${width} px`).toBe('Deploy here: 1');
   }
 });
 
@@ -129,7 +129,7 @@ const buttons = (page: Page) => page.locator('label.goes').evaluateAll((all) => 
   };
 }));
 for (const width of [360, 640, 700, 960, 1280, 1920]) for (const hash of ['#/', '#/apps/checkout']) {
-  test(`"Release here" stands in the middle, chosen or not, and the check mark touches nothing: ${hash} at ${width} px`, async ({ page }) => {
+  test(`"Deploy here" stands in the middle, chosen or not, and the check mark touches nothing: ${hash} at ${width} px`, async ({ page }) => {
     await page.setViewportSize({ width, height: 900 });
     let places: string[] | undefined;
     for (const [i, env] of ENVS.entries()) {

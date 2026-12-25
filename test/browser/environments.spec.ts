@@ -14,30 +14,34 @@ const test = base.extend<{ quiet: void }>({
 const main = (page: Page) => page.getByRole('main');
 const appLink = (within: Page | Locator, name: string) => within.getByRole('link', { name, exact: true });
 const appRow = (page: Page, name: string) => page.getByRole('row').filter({ has: page.getByRole('link', { name, exact: true }) });
-const releaseRow = (page: Page, version: string) => page.getByRole('row').filter({ has: page.getByRole('rowheader', { name: new RegExp(`^${version.replaceAll('.', '\\.')} `) }) });
+const releaseRow = (page: Page, version: string) => page.getByRole('row').filter({ has: page.getByRole('rowheader', { name: new RegExp(`^(Released as v)?${version.replaceAll('.', '\\.')} `) }) });
 /** What an app has on each environment, in the matrix. */
 const versions = (page: Page, name: string) => appRow(page, name).locator('td[data-label] .top').allInnerTexts();
 const panel = (page: Page) => page.getByRole('complementary', { name: /^To deploy to/ });
-const pick = (page: Page, name: string) => page.getByRole('checkbox', { name: new RegExp(`^Add ${name} [\\d.]+ to the list$`) });
+const pick = (page: Page, name: string) => page.getByRole('checkbox', { name: new RegExp(`^Add ${name} [\\w.]+ to the list$`) });
 const approve = (page: Page) => panel(page).getByRole('button', { name: /^Approve and deploy/ });
 /** The line of one app in what was approved, for one environment. */
 const approved = (page: Page, name: string, env: string) => panel(page).getByRole('listitem').filter({ has: page.getByRole('link', { name, exact: true }) }).filter({ hasText: `on ${env}` });
-const choice = (page: Page, name: string) => page.getByRole('group', { name: 'Release to' }).getByRole('radio', { name, exact: true });
+const choice = (page: Page, name: string) => page.getByRole('group', { name: 'Deploy to' }).getByRole('radio', { name, exact: true });
 /** A person clicks on what stands around the radio button. The address changes first, and then the page. */
 const choose = async (page: Page, name: string) => { await choice(page, name).locator('..').click(); await expect(choice(page, name)).toBeChecked(); };
-const chosen = (page: Page) => page.getByRole('group', { name: 'Release to' }).getByRole('radio', { checked: true });
+const chosen = (page: Page) => page.getByRole('group', { name: 'Deploy to' }).getByRole('radio', { checked: true });
 const order = (page: Page) => panel(page).locator('[data-app]').evaluateAll((rows) => rows.map((r) => (r as HTMLElement).dataset.app));
 const failNext = (page: Page) => page.getByRole('checkbox', { name: 'Make the next deployment fail' }).check();
 
 test('one app goes to Test, then Stage, then Production, and after each step only that environment has changed', async ({ page }) => {
   await page.goto('#/');
   await page.getByRole('combobox', { name: 'Order of the apps' }).selectOption('status');
-  await expect.poll(() => versions(page, 'Catalog')).toEqual(['1.15.0', '1.14.1', '1.14.1', '1.13.0']);
+  await expect.poll(() => versions(page, 'Catalog')).toEqual(['4c1e8b7', 'v1.14.1', 'v1.14.1', 'v1.13.0']);
   const others = () => Promise.all(['Checkout', 'Storefront', 'Search'].map((name) => versions(page, name)));
   const before = await others();
-  for (const [env, now] of [['Test', ['1.15.0', '1.15.0', '1.14.1', '1.13.0']], ['Stage', ['1.15.0', '1.15.0', '1.15.0', '1.13.0']], ['Production', ['1.15.0', '1.15.0', '1.15.0', '1.15.0']]] as const) {
+  for (const [env, now] of [
+    ['Test', ['4c1e8b7', '4c1e8b7', 'v1.14.1', 'v1.13.0']], // without a number
+    ['Stage', ['v1.15.0', 'v1.15.0', 'v1.15.0', 'v1.13.0']], // the same image has it everywhere
+    ['Production', ['v1.15.0', 'v1.15.0', 'v1.15.0', 'v1.15.0']],
+  ] as const) {
     await choose(page, env);
-    await expect(page.getByRole('columnheader', { name: env, exact: true })).toHaveText(new RegExp(`^${env}Release here`));
+    await expect(page.getByRole('columnheader', { name: env, exact: true })).toHaveText(new RegExp(`^${env}Deploy here`));
     await expect(page.getByRole('columnheader', { name: `Waiting for ${env}` })).toBeVisible();
     await expect(page.getByRole('rowheader', { name: new RegExp(`^Ready for ${env}`) })).toBeVisible();
     await pick(page, 'Catalog').check();
@@ -61,11 +65,11 @@ test('each environment has a list and an order of its own, and choosing another 
   await pick(page, 'Checkout').check();
   await pick(page, 'Catalog').check();
   await expect(panel(page).getByRole('button', { name: 'All at once' })).toHaveAttribute('aria-pressed', 'true');
-  await expect(panel(page)).toContainText('2.8.1');
+  await expect(panel(page)).toContainText('v2.8.1');
   await choose(page, 'Stage');
   await expect.poll(() => order(page)).toEqual(['storefront', 'checkout']);
   await expect(panel(page).getByRole('button', { name: 'In this order' })).toHaveAttribute('aria-pressed', 'true');
-  await expect(panel(page)).toContainText('2.9.0');
+  await expect(panel(page)).toContainText('e61a0c4');
   await approve(page).click();
   await choose(page, 'Production');
   await expect.poll(() => order(page)).toEqual(['checkout', 'catalog']);
@@ -83,10 +87,10 @@ test('a run to Stage that stops while Production is on the screen gives the rest
   await pick(page, 'Catalog').check();
   // The run is in the column of Stage, and the app waits for Production as before.
   await expect(appRow(page, 'Checkout').locator('td[data-label="Stage"]').getByRole('img', { name: /^Part / })).toBeVisible();
-  await expect(appRow(page, 'Checkout').locator('td[data-label="Production"]')).toContainText('2.6.0');
+  await expect(appRow(page, 'Checkout').locator('td[data-label="Production"]')).toContainText('v2.6.0');
   await expect(pick(page, 'Checkout')).toBeEnabled();
-  await expect(approved(page, 'Checkout', 'Stage')).toContainText('Failed. 2.8.1 still runs.');
-  await expect(page.locator('#live')).toContainText('Checkout 2.9.0 failed on Stage');
+  await expect(approved(page, 'Checkout', 'Stage')).toContainText('Failed. v2.8.1 still runs.');
+  await expect(page.locator('#live')).toContainText('Checkout v2.9.0 failed on Stage');
   await expect(panel(page)).toContainText('1 app after it did not start and is back in the list for Stage.');
   expect(await order(page)).toEqual(['catalog']);
   // The button beside the line of that run is for that environment too.
@@ -108,38 +112,38 @@ test('one app in two runs to two environments: each has its bar, and only its ow
   await expect(appRow(page, 'Checkout').locator('td[data-label="Test"]').getByRole('img', { name: /^Part / })).toHaveCount(0);
   await expect(approved(page, 'Checkout', 'Stage')).toContainText('Runs on Stage');
   await expect(approved(page, 'Checkout', 'Production')).toContainText('Runs on Production');
-  await expect.poll(() => versions(page, 'Checkout')).toEqual(['2.9.0', '2.9.0', '2.9.0', '2.8.1']);
+  await expect.poll(() => versions(page, 'Checkout')).toEqual(['v2.9.0', 'v2.9.0', 'v2.9.0', 'v2.8.1']);
 });
 
 test('a rollback on Stage with a block: the dialog names Stage, and Production refuses the version', async ({ page }) => {
   await page.goto('#/apps/checkout?to=stage');
-  await page.getByRole('button', { name: 'Roll back Checkout to 2.8.0' }).click();
+  await page.getByRole('button', { name: 'Roll back Checkout to v2.8.0' }).click();
   const dialog = page.getByRole('dialog', { name: 'Roll back Checkout on Stage' });
-  await expect(dialog).toContainText('Stage now2.8.1');
+  await expect(dialog).toContainText('Stage nowv2.8.1');
   await expect(dialog).toContainText('Only Checkout on Stage changes.');
-  await expect(dialog.getByRole('checkbox', { name: 'Block 2.8.1 for every environment, so nobody deploys it again by accident' })).toBeChecked();
-  await dialog.getByRole('button', { name: 'Roll back to 2.8.0' }).click();
-  await expect(page.locator('#live')).toContainText('Checkout 2.8.0 runs on Stage');
+  await expect(dialog.getByRole('checkbox', { name: 'Block v2.8.1 for every environment, so nobody deploys it again by accident' })).toBeChecked();
+  await dialog.getByRole('button', { name: 'Roll back to v2.8.0' }).click();
+  await expect(page.locator('#live')).toContainText('Checkout v2.8.0 runs on Stage');
   await expect(releaseRow(page, '2.8.1')).toContainText('Blocked');
   await choose(page, 'Production');
   await expect(releaseRow(page, '2.8.1')).toContainText('Blocked');
   await expect(releaseRow(page, '2.6.0')).toContainText('Running now');
-  await expect(page.getByRole('button', { name: 'Add to the list: Checkout 2.8.1' })).toHaveCount(0);
-  await expect(releaseRow(page, '2.8.0').getByRole('button', { name: 'Add to the list: Checkout 2.8.0' })).toBeEnabled();
+  await expect(page.getByRole('button', { name: 'Add to the list: Checkout v2.8.1' })).toHaveCount(0);
+  await expect(releaseRow(page, '2.8.0').getByRole('button', { name: 'Add to the list: Checkout v2.8.0' })).toBeEnabled();
 });
 
 test('a dialog stays with its environment while the choice changes behind it', async ({ page }) => {
   await page.goto('#/apps/checkout');
   await choose(page, 'Stage');
-  await page.getByRole('button', { name: 'Roll back Checkout to 2.7.0' }).click();
+  await page.getByRole('button', { name: 'Roll back Checkout to v2.7.0' }).click();
   const dialog = page.getByRole('dialog');
   await page.goBack();
   await expect(chosen(page)).toHaveAccessibleName('Production');
   await expect(dialog).toHaveAccessibleName('Roll back Checkout on Stage');
-  await expect(dialog).toContainText('Stage now2.8.1');
-  await dialog.getByRole('button', { name: 'Roll back to 2.7.0' }).click();
+  await expect(dialog).toContainText('Stage nowv2.8.1');
+  await dialog.getByRole('button', { name: 'Roll back to v2.7.0' }).click();
   await expect(dialog).toBeHidden();
-  await expect(page.locator('#live')).toContainText('Checkout 2.7.0 runs on Stage');
+  await expect(page.locator('#live')).toContainText('Checkout v2.7.0 runs on Stage');
   await expect(releaseRow(page, '2.6.0')).toContainText('Running now'); // Production
   await choose(page, 'Stage');
   await expect(releaseRow(page, '2.7.0')).toContainText('Running now');
@@ -166,11 +170,11 @@ test('the address: every link keeps the choice, Back undoes it, and one that can
   await expect(page.getByRole('columnheader')).toHaveText(['Release', 'Test', 'Stage']);
   await page.getByRole('link', { name: 'Deployments' }).click();
   await expect(main(page)).toContainText('What went to Stage, and who sent it');
-  await expect(main(page).getByRole('listitem').filter({ hasText: 'Checkout 2.8.1' })).toContainText('Running now');
+  await expect(main(page).getByRole('listitem').filter({ hasText: 'Checkout v2.8.1' })).toContainText('Running now');
   await choose(page, 'Production');
   await expect(page).toHaveURL(/#\/deployments$/);
-  await expect(main(page).getByRole('listitem').filter({ hasText: 'Checkout 2.6.0' })).toContainText('Running now');
-  await expect(main(page).getByRole('listitem').filter({ hasText: 'Checkout 2.8.1' })).toHaveCount(0);
+  await expect(main(page).getByRole('listitem').filter({ hasText: 'Checkout v2.6.0' })).toContainText('Running now');
+  await expect(main(page).getByRole('listitem').filter({ hasText: 'Checkout v2.8.1' })).toHaveCount(0);
   for (const wrong of ['dev', 'nowhere', '', '%', 'STAGE']) {
     await page.goto('about:blank');
     await page.goto(`#/apps/checkout?to=${wrong}`);
@@ -182,7 +186,7 @@ test('the address: every link keeps the choice, Back undoes it, and one that can
 test('the way of an app: the pipeline, then what waits for a person before each environment', async ({ page }) => {
   await page.goto('#/apps/checkout?to=stage');
   const way = page.getByRole('list', { name: 'The way to Production' });
-  await expect(way.getByRole('listitem')).toHaveText([/^Build2\.9\.0/, 'Automatic', /^Dev2\.9\.0/, 'Manual', /^Test2\.9\.0/, 'Manual, 1 waiting', /^Stage2\.8\.1.*Roll back…Release here$/, 'Manual, 4 waiting', /^Production2\.6\.0.*Release here$/]);
+  await expect(way.getByRole('listitem')).toHaveText(['Builde61a0c4No number yet', 'Automatic', /^Deve61a0c4/, 'Manual', /^Teste61a0c4/, 'Releasee61a0c4No number yetRelease', 'Manual, 1 waiting', /^Stagev2\.8\.1.*Roll back…Deploy here$/, 'Manual, 4 waiting', /^Productionv2\.6\.0.*Deploy here$/]);
   const boxes = async () => (await Promise.all((await way.locator('.stage').all()).map((s) => s.boundingBox()))).map((b) => b!);
   const wide = await boxes();
   expect(new Set(wide.map((b) => Math.round(b.y))).size, 'one row at 1280 px').toBe(1);
@@ -247,18 +251,18 @@ test('with the keyboard alone: choose Stage, tick an app, approve. The screen re
   await expect(choice(page, 'Stage')).toBeFocused();
   await tabTo(pick(page, 'Checkout'));
   await page.keyboard.press('Space');
-  await expect(page.locator('#live')).toHaveText('Checkout 2.9.0 added to the list for Stage');
+  await expect(page.locator('#live')).toHaveText('Checkout e61a0c4 added to the list for Stage');
   await tabTo(approve(page));
   await page.keyboard.press('Enter');
-  await expect(page.locator('#live')).toContainText('Deploying Checkout 2.9.0 on Stage: Pipeline checks');
-  await expect(page.locator('#live')).toContainText('Checkout 2.9.0 runs on Stage');
+  await expect(page.locator('#live')).toContainText('Deploying Checkout e61a0c4 on Stage: Waits for its release');
+  await expect(page.locator('#live')).toContainText('Checkout v2.9.0 runs on Stage');
 });
 
 test('by hand in GitHub: the workflow is told the environment', async ({ page }) => {
   await page.goto('#/?to=stage');
   await pick(page, 'Checkout').check();
   await panel(page).getByText('Do it in GitHub instead').click();
-  await expect(panel(page)).toContainText('checkout@2.9.0with the environment stage');
+  await expect(panel(page)).toContainText('harbor-shop/shop, Actions, release.yml, Run workflowe61a0c4as the commit, for the app checkout. This is the releaseharbor-shop/infra, Actions, promote.yml, Run workflowcheckout@e61a0c4with the environment stage');
 });
 
 test('an app that is not on the chosen environment is not a choice on Deployments, and comes back with the other one', async ({ page }) => {
@@ -266,7 +270,7 @@ test('an app that is not on the chosen environment is not a choice on Deployment
   await page.getByRole('combobox', { name: 'App' }).selectOption('Reports');
   await choose(page, 'Stage');
   await expect(page.getByRole('combobox', { name: 'App' })).toHaveValue('');
-  await expect(main(page).getByRole('listitem').filter({ hasText: 'Checkout 2.8.1' })).toBeVisible();
+  await expect(main(page).getByRole('listitem').filter({ hasText: 'Checkout v2.8.1' })).toBeVisible();
   await choose(page, 'Production');
   await expect(page.getByRole('combobox', { name: 'App' })).toHaveValue('reports');
 });

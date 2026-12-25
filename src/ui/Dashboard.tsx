@@ -179,7 +179,7 @@ export function Dashboard({ find, setFind, order, setOrder, open, toggle }: { fi
         <div className="tools"><input type="search" placeholder="Find an app" aria-label="Find an app" value={find} onChange={(e) => setFind(e.target.value)} />
           <Select aria-label="Order of the apps" value={order} onChange={(e) => setOrder(e.target.value as Order)}><option value="name">Sort by name</option><option value="status">Group by status</option></Select></div>
       </div>
-      <div className="card" {...(goals.length > 1 ? { role: 'group', 'aria-label': 'Release to' } : {})}>{shown.length === 0 ? <p className="pad sub">No app matches.</p> : (
+      <div className="card" {...(goals.length > 1 ? { role: 'group', 'aria-label': 'Deploy to' } : {})}>{shown.length === 0 ? <p className="pad sub">No app matches.</p> : (
         <table className={`matrix${config.environments.length > 2 ? ' many' : ''}${goals.length > 1 ? ' choice' : ''}`}>
           <colgroup><col className="col-pick" /><col className="col-app" />{config.environments.map((env) => <col key={env.id} />)}<col className="col-waits" /></colgroup>
           <thead><tr><td className="pick">{order === 'name' ? tickAll(shown) : null}</td><th scope="col"><span className="top">App</span></th>{config.environments.map((env) => <EnvHead key={env.id} env={env} />)}<th scope="col"><span className="top">Waiting for {goal.name}</span></th></tr></thead>
