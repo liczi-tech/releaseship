@@ -45,7 +45,7 @@ function EnvCell({ app, env, st }: { app: App; env: Environment; st: Status }) {
   if (!(env.id in app.versions)) return <Nothing>Not used</Nothing>;
   const here = snapshot.apps[app.id]?.[env.id];
   const now = at(env.id).current(app); // whichever is chosen
-  if (now && now.item.state !== 'waiting') return <RunCell {...now} barOnly />;
+  if (now && now.item.state !== 'waiting') return <RunCell {...now} />;
   const { kind, name, tone } = healthOf(here);
   // The last column has more room, and names the gap when it is what stands in the way.
   if (!here) return <Cell tone="words" mark={<Mark kind={kind} name={name} />} top={(st.kind !== 'unknown' && gap(app, env.id)) || name} />;

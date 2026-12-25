@@ -1,11 +1,11 @@
 // One app: the way of a version from the build to the last environment, then a row per release for the chosen one.
 import { Fragment, useEffect, useRef, useState, type ReactNode } from 'react';
-import type { App, BoardConfig, Deployment, EnvId, Release, Version } from '../contract.ts';
+import type { App, BoardConfig, Deployment, EnvId, Release, Run, RunItem, Version } from '../contract.ts';
 import { appStatus, earlierVersions, gateEnv, goesTo, neededRows, releaseAction, wayBack, type Status } from '../model.ts';
 import { useBoard, type Environment, type Page } from './context.ts';
 import { NOT_VISIBLE, Reason } from './Dashboard.tsx';
 import { Mark, Waiting } from './marks.tsx';
-import { AfterFailure, ago, BackButton, Cell, CountsFromBefore, healthOf, ManualSteps, Nothing, Older, Outside, PickButton, plural, Progress, ReleaseHere, RunCell, RunMark, sentence, Unready, Ver, What, WithAction } from './parts.tsx';
+import { ago, AfterFailure, BackButton, Cell, CountsFromBefore, healthOf, ManualSteps, Nothing, Older, Outside, PickButton, plural, Progress, ReleaseHere, RunMark, sentence, Unready, Ver, What, WithAction } from './parts.tsx';
 
 const noRecord = (d: Deployment | undefined) => (d?.unread ? 'The result of this version was not read' : 'No result was recorded for this version');
 
@@ -27,7 +27,7 @@ const Wire = ({ kind, children }: { kind: string; children: ReactNode }) => (
 );
 
 function Stage({ app, env, manual, arrived }: { app: App; env: Environment; /** A person releases there. */ manual: boolean; arrived: boolean }) {
-  const { config, snapshot, goal, goals, at, mayGoBack, gap } = useBoard();
+  const { config, snapshot, goal, goals, at, gap } = useBoard();
   const back = wayBack(config, app, snapshot, env.id);
   const here = snapshot.apps[app.id]?.[env.id];
   /** Only here are buttons. */
@@ -35,25 +35,23 @@ function Stage({ app, env, manual, arrived }: { app: App; env: Environment; /** 
   const roomy = useRef(false); // a failure needs more lines than a good result
   roomy.current ||= here?.unread === 'loading';
   const now = at(env.id).current(app);
-  const run = now && now.item.state !== 'waiting' ? now : null;
   const { kind, name, tone } = healthOf(here);
   const version = !here || here.version === null ? 'Not known' : <Ver app={app.id} v={here.version} />;
   // Git asks for the new version before it runs, so the version alone would say too much.
-  const moving = Boolean(here && !here.wanted && (here.health === 'syncing' || (here.health === 'unknown' && run?.item.state === 'running' && run.item.to === here.version)));
+  const moving = Boolean(here && !here.wanted && (here.health === 'syncing' || (here.health === 'unknown' && now?.item.state === 'running' && now.item.to === here.version)));
   const sync = here?.sync === 'out' ? 'out of sync' : snapshot.kind === 'demo' && 'in sync';
   return (
     <li className={`stage card${arrived ? ' arrived' : ''}${chosen && goals.length > 1 ? ' goal' : ''}${roomy.current ? ' roomy' : ''}`}>
-      {run ? <RunMark item={run.item} /> : <Mark kind={kind} name={name} />}
-      <div className="grow"><h2>{env.name}</h2><p className="version">{moving ? 'Deploying' : version}</p>
-        {run ? <div className="sub">{run.item.to === null ? null : <>To <Ver app={app.id} v={run.item.to} />. </>}<Progress {...run} /></div>
+      {now ? <RunMark item={now.item} /> : <Mark kind={kind} name={name} />}
+      <div className="grow"><h2>{env.name}</h2><p className="version">{now ? now.item.to === null ? 'Not known' : <Ver app={app.id} v={now.item.to} /> : moving ? 'Deploying' : version}</p>
+        {now ? <div className="sub"><Progress {...now} barOnly /></div>
           : <p className={`sub ${tone}`}>{!here ? gap(app, env.id) ?? name
-            : here.wanted ? <AfterFailure app={app.id} here={here} />
+            : here.wanted ? <><Ver app={app.id} v={here.wanted} /> failed</>
               : moving ? <>To {version}</>
                 : sentence([kind === 'drift' ? 'Healthy' : name, sync, ago(here.at)])}</p>}
-        {now && !run ? <div className="sub coming">{now.item.to === null ? null : <>To <Ver app={app.id} v={now.item.to} />. </>}<Progress {...now} /></div> : null}
       </div>
-      {chosen && here && !run && snapshot.unread?.[app.id] === 'loading' ? <Unready app={app} unread="loading" look="quiet" /> : null}
-      {chosen && back && (!run || mayGoBack(app)) ? <BackButton app={app} version={back} pick /> : null}
+      {chosen && here && !now && snapshot.unread?.[app.id] === 'loading' ? <Unready app={app} unread="loading" look="quiet" /> : null}
+      {chosen && back ? <BackButton app={app} version={back} pick /> : null}
       {manual && goals.length > 1 ? <ReleaseHere env={env} /> : null}
     </li>
   );
@@ -112,17 +110,19 @@ const blockedFile = ({ targets }: BoardConfig, app: App) => {
   return target?.type === 'pin' && target.blocked ? `https://github.com/${target.repo}/blob/${encodeURIComponent(target.branch ?? 'main')}/${encodeURI(target.blocked)}` : null;
 };
 
+/** The version is the name of the row, and the words are in the list at the right. */
+const RunHere = (now: { run: Run; item: RunItem }) => <div className="cell words"><RunMark item={now.item} /><div className="grow sub"><Progress {...now} barOnly /></div></div>;
 /** Until the job of the app begins, what can be done with the release stays under the bar. */
 function GoalCell(props: { app: App; r: Release; earlier: Version[] }) {
   const now = useBoard().current(props.app);
   if (now?.item.to !== props.r.version || now.item.state !== 'waiting') return <OnGoal {...props} />;
-  return <div className="both"><RunCell {...now} /><OnGoal {...props} /></div>;
+  return <div className="both"><RunHere {...now} /><OnGoal {...props} /></div>;
 }
 function OnGoal({ app, r, earlier }: { app: App; r: Release; earlier: Version[] }) {
   const { config, snapshot, goal, current, mayAsk, ask, unblock, label, unreadTo } = useBoard();
   const now = current(app);
   const here = snapshot.apps[app.id]?.[goal.id];
-  if (now?.item.to === r.version && now.item.state !== 'waiting') return <RunCell {...now} />;
+  if (now?.item.to === r.version && now.item.state !== 'waiting') return <RunHere {...now} />;
   if (here?.version === r.version) {
     const { kind, name, tone } = healthOf({ ...here, wanted: undefined });
     if (kind === 'ok' || kind === 'drift') return <Cell tone={tone} mark={<Mark kind={kind} name={name} />} top="Running now" sub={kind === 'drift' ? name : ago(here.at)} />;

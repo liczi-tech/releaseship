@@ -51,10 +51,10 @@ const Goal = ({ env }: { env: Environment }) => {
   const { goal, pickGoal } = useBoard();
   return <input type="radio" name="release-to" className="sr" aria-label={env.name} checked={env === goal} onChange={() => pickGoal(env.id)} />;
 };
-/** In the head of a column and on a card. The whole head or card is its label. "Releasing to" would say that something goes there now. */
+/** In the head of a column and on a card. The whole head or card is its label. */
 export const ReleaseHere = ({ env }: { env: Environment }) => {
   const chosen = useBoard().goal === env;
-  return <label className={`goes${chosen ? ' on' : ''}`}><Goal env={env} />{chosen ? <><Check />Release to</> : 'Release here'}</label>;
+  return <label className={`goes${chosen ? ' on' : ''}`}><Goal env={env} />{chosen ? <><Check /><span>Releasing here</span></> : 'Release here'}</label>;
 };
 /** The same choice where no column and no card stands for an environment. Only when there is more than one. */
 export function ReleaseTo() {
@@ -159,7 +159,7 @@ export const Way = ({ run, item, at = item.part, look }: { run: Run; item: RunIt
   return <span className="way"><Bar at={at} look={look} trial={run.dryRun} />{item.url ?? run.url ? <Outside href={item.url ?? run.url} data-key={`github-${item.app}`} aria-label={`Open in GitHub: ${name}`}>Open in GitHub</Outside> : null}</span>;
 };
 
-/** How far an app is, while its run goes on. `barOnly` is for the matrix, and keeps the words where the bar would hide that something is wrong or not known. */
+/** How far an app is, while its run goes on. `barOnly` is for where the list at the right has the words already, and keeps the words where the bar would hide that something is wrong or not known. */
 export function Progress({ run, item, barOnly = false }: { run: Run; item: RunItem; barOnly?: boolean }) {
   const { config, over } = useBoard();
   if (item.state === 'unknown') return <>{NO_ANSWER}<Way run={run} item={item} look="lost" /></>;
@@ -180,8 +180,8 @@ export function Progress({ run, item, barOnly = false }: { run: Run; item: RunIt
 export const RunMark = ({ item }: { item: RunItem }) => (item.state === 'unknown' ? <Mark kind="none" name="No result" />
   : item.state === 'waiting' ? <Mark kind="none" name="Waiting" />
   : item.mode === 'rollback' ? <Mark kind="back" tone="run" name="Rolling back" /> : <Mark kind="run" name="Deploying" />);
-export const RunCell = ({ run, item, barOnly }: { run: Run; item: RunItem; barOnly?: boolean }) => (
-  <Cell tone="going" mark={<RunMark item={item} />} top={item.to === null ? 'Version not known' : <Ver app={item.app} v={item.to} />} sub={<Progress run={run} item={item} barOnly={barOnly} />} />
+export const RunCell = ({ run, item }: { run: Run; item: RunItem }) => (
+  <Cell tone="going" mark={<RunMark item={item} />} top={item.to === null ? 'Version not known' : <Ver app={item.app} v={item.to} />} sub={<Progress run={run} item={item} barOnly />} />
 );
 
 /** What a release brings. Changes that cannot be told are never shown as none. The title can become another one with them, so it has one line, and the list of changes has all of a long one. */
