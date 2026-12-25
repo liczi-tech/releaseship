@@ -299,6 +299,10 @@ A bar of five parts stands wherever the app is shown while its run goes on: Requ
 deploys, Healthy. Beside it are the present part in words, the time since the click, and one link, "Open in GitHub"
 ([decision 37](decisions.md)). What fills each part is in the [brief](tasks/14-progress.md#the-five-parts).
 
+In the matrix the bar stands alone, under the mark and the version. The words are in the list on the right, which on a narrow page
+opens with "Show", and on the page of the app. The matrix has words too where a bar would hide that something is wrong or not known
+([which](tasks/17-quiet-matrix.md#rules)).
+
 - **A part is full when something proved it,** never because time passed or because the run ended. "Healthy" needs a
   result that Argo CD reported for this version since this try of the run began.
 - **What nobody can tell is not known.** When Argo CD never reports, the bar stops at "Argo CD deploys" and says so.

@@ -44,12 +44,12 @@ function EnvCell({ app, env, st }: { app: App; env: Environment; st: Status }) {
   if (!(env.id in app.versions)) return <Nothing>Not used</Nothing>;
   const here = snapshot.apps[app.id]?.[env.id];
   const now = env.id === last.id ? current(app) : null;
-  if (now && now.item.state !== 'waiting') return <RunCell {...now} />;
+  if (now && now.item.state !== 'waiting') return <RunCell {...now} barOnly />;
   const { kind, name, tone } = healthOf(here);
   // The last column has more room, and names the gap when it is what stands in the way.
   if (!here) return <Cell tone="words" mark={<Mark kind={kind} name={name} />} top={(st.kind !== 'unknown' && gap(app, env.id)) || name} />;
   const version = here.version === null ? 'Not known' : <Ver app={app.id} v={here.version} />;
-  if (now) return <Cell tone="going" mark={<Mark kind="none" name="Waiting" />} top={version} sub={<Progress {...now} />} />;
+  if (now) return <Cell tone="going" mark={<Mark kind="none" name="Waiting" />} top={version} sub={<Progress {...now} barOnly />} />;
   const mark = <Mark kind={kind} tone={kind === 'ok' && env.id === last.id && st.waiting ? 'before' : kind} name={name} />;
   if (here.wanted) return <Cell tone={tone} mark={mark} top={version} sub={<><Ver app={app.id} v={here.wanted} /> failed</>} />;
   // Git asks for it, but it does not run yet, so the version alone would say too much.
