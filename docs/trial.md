@@ -32,7 +32,7 @@ The board only **asks** for a dry run, and the workflow has to obey. So try the 
    - [ ] Soon: "Trial: the workflow accepted the list, and nothing was deployed." There is no new commit.
    - [ ] **Open the run in GitHub** leads to one new run, not two. Its name starts with "Show" and has both apps in your
      order. GitHub names **you** as the one who started it.
-4. On the page of an app that had an earlier version: **Roll back…**, keep the block, write a reason, and send it.
+4. On the page of an app that had an earlier version: **Roll back…**, tick **Block**, write a reason, and send it.
    - [ ] The same is true again, for this one app.
 5. Put a list in order in Safari, by touch, and with a screen reader. Do not approve it.
    - [ ] It worked each time.
