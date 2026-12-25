@@ -252,7 +252,7 @@ test('attack: the next person in the same tab, a page that came back from the me
   assert.equal(await t.open(), null, 'said once');
 });
 
-test('after 8 hours nobody is signed in, and the token leaves the storage', async () => {
+test('after 8 hours nobody is signed in, the token leaves the storage, and the next page of this tab still knows why until somebody signs out', async () => {
   const { tab, clock } = world();
   const t = tab();
   await t.arrive();
@@ -260,7 +260,12 @@ test('after 8 hours nobody is signed in, and the token leaves the storage', asyn
   assert.ok(t.signIn.session());
   clock.now += 1;
   assert.equal(t.signIn.session(), null);
-  assert.deepEqual([...t.stored], []);
+  assert.deepEqual([...t.stored], [['ended', 'true']]);
+  assert.equal(await t.open(), null);
+  assert.equal(t.signIn.ended(), true);
+  await t.arrive();
+  assert.equal(await t.signIn.end(), true);
+  assert.deepEqual([[...t.stored], t.signIn.ended()], [[], false]);
 });
 
 test('what is in the storage and makes no sense is no session', async () => {

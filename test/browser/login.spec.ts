@@ -73,7 +73,9 @@ test('after 8 hours the old data stays with its age, and one click signs in agai
   await page.clock.fastForward(8 * HOUR);
   await expect(main(page)).toContainText('Your sign-in has ended. Sign in again.What you see was read');
   await expect(row(page, 'Checkout')).toBeVisible();
-  expect(await page.evaluate(() => sessionStorage.length)).toBe(0);
+  expect(await page.evaluate(() => ({ ...sessionStorage }))).toEqual({ ended: 'true' });
+  await page.reload();
+  await expect(main(page)).toContainText('Your sign-in has ended. Sign in again.');
   await signIn(page);
   await expect(main(page)).not.toContainText('Your sign-in has ended');
 });

@@ -233,7 +233,7 @@ test('live source: after 8 hours the old data stays, without a token, and nothin
   const asked = w.tab.asked.length;
   await w.show(true);
   assert.deepEqual([w.source.getSnapshot(), w.source.getProblem(), w.source.getViewer!()?.login], [ended(old), { code: 'signed-out', text: 'Your sign-in has ended. Sign in again.' }, 'mona']);
-  assert.deepEqual([[...w.tab.stored], w.tab.asked.length], [[], asked]);
+  assert.deepEqual([[...w.tab.stored], w.tab.asked.length], [[['ended', 'true']], asked]);
   const { drawn } = w;
   await w.pass(600_000);
   w.source.refresh();
@@ -247,10 +247,12 @@ test('live source: a token that GitHub does not accept any more is the end of th
   const old = w.source.getSnapshot()!;
   w.github.tokens.clear();
   await w.pass(60_000);
-  assert.deepEqual([w.source.getSnapshot(), code(w), [...w.tab.stored]], [ended(old), 'signed-out', []]);
+  assert.deepEqual([w.source.getSnapshot(), code(w), [...w.tab.stored]], [ended(old), 'signed-out', [['ended', 'true']]]);
   const asked = w.tab.asked.length;
   await w.pass(600_000);
   assert.equal(w.tab.asked.length, asked);
+  await w.load(); // the answer can come while a person already leaves the page, so the next one says it too
+  assert.deepEqual([w.source.getSnapshot(), w.source.getViewer!(), w.source.getProblem()], [null, null, { code: 'signed-out', text: 'Your sign-in has ended. Sign in again.' }]);
 });
 
 test('attack: the next person in the same tab, after a sign-out nothing is left, also when an answer is late', async (t) => {

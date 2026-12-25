@@ -87,3 +87,4 @@ Format: [Keep a Changelog](https://keepachangelog.com/).
 - "Open demo" on the sign-in page, and a way back from the demo.
 - The arrow of a list no longer stands at its border.
 - The list to approve moves to the lower edge below 1260 px, and not only below 1180, so that the environments have room.
+- A sign-in that ended by itself is still explained on the next page of the tab, also when it ended while you were leaving the page before.
