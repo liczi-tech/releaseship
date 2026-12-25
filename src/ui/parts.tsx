@@ -1,6 +1,6 @@
 // Parts that several pages share.
 import { useEffect, useReducer, useRef, type ComponentProps, type ReactNode } from 'react';
-import type { App, AppId, EnvId, Gap, Guide, Part, Place, Release, Run, RunItem, Snapshot, Unread, Version } from '../contract.ts';
+import type { App, AppId, BoardConfig, EnvId, Gap, Guide, Part, Place, Release, Run, RunItem, Snapshot, Unread, Version } from '../contract.ts';
 import { gateEnv, githubSteps, releaseFirst, type PlanItem } from '../model.ts';
 import { useBoard, type Environment } from './context.ts';
 import { guideTo, HEADINGS, PROJECT } from './guide.ts';
@@ -258,6 +258,12 @@ export function Older({ rows, total, lines, show, children }: { rows: number; to
 export const Unready = ({ app, unread, look = 'line' }: { app: App; unread: Unread; look?: string }) => {
   const [text, name] = unread === 'loading' ? ['Loading…', 'still loading'] : ['Could not be read', 'could not be read'];
   return <button className={`btn ${look}`} disabled aria-label={`${app.name}: ${name}`}>{text}</button>;
+};
+
+/** The file with the blocked versions, in GitHub. */
+export const blockedFile = ({ targets }: BoardConfig, app: App) => {
+  const target = app.target ? targets[app.target] : undefined;
+  return target?.type === 'pin' && target.blocked ? `https://github.com/${target.repo}/blob/${encodeURIComponent(target.branch ?? 'main')}/${encodeURI(target.blocked)}` : null;
 };
 
 /** Adds a version to the list, or takes it out again. */

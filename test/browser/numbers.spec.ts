@@ -93,6 +93,8 @@ test('a rollback can block the version for the other place too, and nothing is t
   const dialog = page.getByRole('dialog');
   await expect(dialog).toContainText('v6.3.1 9f31c2e');
   const also = dialog.getByRole('checkbox', { name: 'Block it for Outlet too, which is the same code' });
+  await expect(also).toHaveCount(0); // it belongs to "Block"
+  await dialog.getByRole('checkbox', { name: /^Block v6\.3\.1/ }).check();
   await expect(also).not.toBeChecked();
   await also.check();
   await dialog.getByRole('button', { name: /^Roll back to v6\.3\.0/ }).click();

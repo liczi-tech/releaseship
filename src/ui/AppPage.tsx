@@ -1,11 +1,11 @@
 // One app: the way of a version from the build to the last environment, then a row per release for the chosen one.
 import { Fragment, useEffect, useRef, useState, type ReactNode } from 'react';
-import type { App, BoardConfig, Deployment, EnvId, Release, Run, RunItem, Version } from '../contract.ts';
+import type { App, Deployment, EnvId, Release, Run, RunItem, Version } from '../contract.ts';
 import { appStatus, earlierVersions, gateEnv, goesTo, neededRows, needsRelease, releaseAction, toRelease, wayBack, type Status } from '../model.ts';
 import { useBoard, type Environment, type Page } from './context.ts';
 import { NOT_VISIBLE, Reason } from './Dashboard.tsx';
 import { Mark, Waiting } from './marks.tsx';
-import { ago, AfterFailure, BackButton, Cell, Commit, CountsFromBefore, GapText, healthOf, ManualSteps, Nothing, Older, Outside, PickButton, plural, Progress, ReadSoFar, ReleaseHere, RunMark, sentence, SetupGuide, Unready, useShown, Ver, What, WithAction } from './parts.tsx';
+import { blockedFile, ago, AfterFailure, BackButton, Cell, Commit, CountsFromBefore, GapText, healthOf, ManualSteps, Nothing, Older, Outside, PickButton, plural, Progress, ReadSoFar, ReleaseHere, RunMark, sentence, SetupGuide, Unready, useShown, Ver, What, WithAction } from './parts.tsx';
 
 const noRecord = (d: Deployment | undefined) => (d?.unread ? 'The result of this version was not read' : 'No result was recorded for this version');
 
@@ -134,11 +134,6 @@ function TestCell({ app, r, i, env }: { app: App; r: Release; i: number; env: En
   }
   return <Cell mark={<Mark kind="ok" tone={strength(i)} name="Healthy" />} top={reached ?? 'Healthy'} />;
 }
-
-const blockedFile = ({ targets }: BoardConfig, app: App) => {
-  const target = app.target ? targets[app.target] : undefined;
-  return target?.type === 'pin' && target.blocked ? `https://github.com/${target.repo}/blob/${encodeURIComponent(target.branch ?? 'main')}/${encodeURI(target.blocked)}` : null;
-};
 
 /** The version is the name of the row, and the words are in the list at the right. */
 const RunHere = (now: { run: Run; item: RunItem }) => <div className="cell words"><RunMark item={now.item} /><div className="grow sub"><Progress {...now} barOnly /></div></div>;

@@ -241,7 +241,8 @@ test.describe('approving', () => {
     await dialog.getByRole('button', { name: 'Roll back to v2.6.0' }).click();
     await expect(releaseRow(page, '2.6.0')).toContainText('Running now');
     await expect(page.getByRole('main')).not.toContainText('still runs, but Git asks for');
-    await expect(releaseRow(page, '2.8.1')).toContainText('Blocked');
+    await expect(releaseRow(page, '2.8.1')).not.toContainText('Blocked'); // nobody asked for it
+    await expect(releaseRow(page, '2.8.1').getByRole('button', { name: 'Add to the list: Checkout v2.8.1' })).toBeEnabled();
   });
 
   test('"Sync again" puts back what Git says', async ({ page }) => {
@@ -265,7 +266,11 @@ test.describe('rollback', () => {
     const dialog = page.getByRole('dialog', { name: 'Roll back Checkout' });
     await expect(dialog).toContainText('Takes back 2 releases');
     await expect(dialog).toContainText('The migration from v2.5.0 is not undone');
-    await expect(dialog.getByRole('checkbox', { name: /^Block v2\.6\.0/ })).toBeChecked();
+    const block = dialog.getByRole('checkbox', { name: 'Block v2.6.0 for every environment, so nobody can deploy it again' });
+    await expect(block).not.toBeChecked();
+    await expect(dialog.getByRole('textbox')).toHaveCount(0);
+    await block.check();
+    await expect(dialog).not.toContainText('To take it back'); // the demo has a button for it
     await dialog.getByRole('textbox', { name: 'Reason for blocking' }).fill('Stock is wrong');
     await dialog.getByRole('button', { name: 'Roll back to v2.4.0' }).click();
     await expect(dialog).toBeHidden();
@@ -290,11 +295,36 @@ test.describe('rollback', () => {
     await version.selectOption({ label: 'v1.11.0' });
     await expect(dialog).toContainText('Takes back 2 releases');
     await expect(dialog).toContainText('The migration from v1.12.0 is not undone');
-    await dialog.getByRole('checkbox', { name: /^Block v1\.13\.0/ }).uncheck();
+    await expect(dialog.getByRole('checkbox', { name: /^Block v1\.13\.0/ })).not.toBeChecked();
     await dialog.getByRole('button', { name: 'Roll back to v1.11.0' }).click();
     await expect(releaseRow(page, '1.11.0')).toContainText('Running now');
     await expect(page.getByRole('main')).not.toContainText('Blocked');
     await expect(page.getByRole('button', { name: 'Add to the list: Catalog v1.13.0' })).toBeEnabled();
+  });
+
+  test('"Block" is a choice for one time: it is not ticked again, and its field moves no button', async ({ page }) => {
+    for (const viewport of [{ width: 1280, height: 900 }, { width: 360, height: 740 }]) {
+      await page.setViewportSize(viewport);
+      await page.goto('#/apps/checkout');
+      const dialog = page.getByRole('dialog', { name: 'Roll back Checkout' });
+      const block = dialog.getByRole('checkbox', { name: /^Block v2\.6\.0/ });
+      const reason = dialog.getByRole('textbox', { name: 'Reason for blocking' });
+      for (const _ of ['first', 'second']) {
+        await page.getByRole('button', { name: 'Roll back Checkout to v2.4.0' }).click();
+        await expect(block).not.toBeChecked();
+        await expect(reason).toHaveCount(0);
+        const places = () => dialog.evaluate((el) => [...el.querySelectorAll('button, input[type=checkbox]')].map((b) => { const { x, y } = b.getBoundingClientRect(); return [x, y]; }));
+        await block.focus();
+        const before = await places();
+        await page.keyboard.press('Space');
+        await expect(reason).toBeVisible();
+        expect(await places()).toEqual(before);
+        await page.keyboard.press('Tab');
+        await expect(reason).toBeFocused();
+        await page.keyboard.press('Escape');
+        await expect(dialog).toBeHidden();
+      }
+    }
   });
 
   test('Escape closes the dialog, changes nothing and gives the focus back', async ({ page }) => {
