@@ -322,7 +322,8 @@ deploys, Healthy. Beside it are the present part in words, the time since the cl
 ([decision 37](decisions.md)). What fills each part is in the [brief](tasks/14-progress.md#the-five-parts).
 
 In the matrix and on the page of the app the bar stands alone, with the mark and the version that is on its way. The words are in the list on the right, which on
-a narrow page opens with "Show". Beside the bar there are words too where it would hide that something is wrong or not known
+a narrow page opens with "Show". The card of an app takes its mark, version and bar from the same code as the cell of
+the matrix, so until the job of the app begins both show what runs now. Beside the bar there are words too where it would hide that something is wrong or not known, such as "Failing"
 ([which](tasks/17-quiet-matrix.md#rules)).
 
 - **A part is full when something proved it,** never because time passed or because the run ended. "Healthy" needs a
