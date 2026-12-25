@@ -221,6 +221,22 @@ test('parts: results that GitHub did not give are not missing ones, and a failur
   assert.deepEqual(s.deployments.map((d) => [d.status, d.unread]), Array(3).fill(['unknown', 'failed']), 'so the page can say why');
 });
 
+test('parts: a result whose file GitHub did not give is not "no result", and nothing goes out on it', async () => {
+  const w = checkoutOnly();
+  const [one, two] = [w.build('One'), w.build('Two')];
+  w.result(w.set('prod', one), 'prod', 'SUCCESS');
+  w.result(w.set('test', two), 'test', 'SUCCESS');
+  const now = w.set('prod', two); // and reported on a merge built on it
+  const main = w.infra.branches.main!;
+  w.result(w.infra.commit({ parents: [main, w.infra.commit({ branch: 'side', parents: [main] })] }), 'prod', 'FAILURE');
+  w.github.instead = (what) => (what.endsWith('Files') ? new Response('', { status: 502 }) : undefined);
+  const s = (await open(w)).now();
+  assert.ok(now);
+  assert.equal(s.apps.checkout!.prod!.unread, 'failed');
+  assert.deepEqual([s.deployments[0]!.status, s.deployments[0]!.unread], ['unknown', 'failed']);
+  assert.equal(status(w, s).unread, 'failed');
+});
+
 test('parts: a folder that no commit touches stays "not checked" when a part of the paths did not come', async () => {
   const w = checkoutOnly({ paths: undefined, migrations: ['services/chekout/db'] }); // a typing mistake
   for (let i = 0; i < 3; i++) {

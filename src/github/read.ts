@@ -341,12 +341,14 @@ export async function openBoard({ config, github, now, dryRun, cache, early }: O
         if (spot.cut && !settled(spot)) spot.unread = 'failed';
         const [now] = spot.changes;
         if (now?.version == null || (spot.results.get(now.oid)?.state ?? 'unknown') !== 'unknown') continue;
-        const unread = open(spot);
+        const missed = spot.results.has(now.oid); // there is one, but not the file that says whose it is
+        const unread = missed || open(spot);
         if (counts(spot) && !unread && lastResult(spot, now.version) === 'healthy') spot.confirmedAt = await confirmed(spot);
         gap(spot.app, spot.env, 'result', spot.confirmedAt ? 'none was found since it came back.'
-          : read.has(now.oid) && !(problem && unread) ? `none was found${now.edge ? ' in what was read' : ''}. Argo CD has to report it to GitHub.`
+          : read.has(now.oid) && !missed && !(problem && unread) ? `none was found${now.edge ? ' in what was read' : ''}. Argo CD has to report it to GitHub.`
+          : missed ? 'GitHub did not give the file that it belongs to.'
           : problem || `it went there before the last ${commits.length} commits of ${repo}, so nobody looked it up.`, `${short(now.version)} on ${envName(spot.env)}`);
-        if (problem && unread) { gaps.at(-1)!.unread = true; spot.unread = 'failed'; }
+        if (missed || (problem && unread)) { gaps.at(-1)!.unread = true; spot.unread = 'failed'; }
       }
       if (commits.length && mine.some((s) => s.changes.slice(1).some((c) => !read.has(c.oid)))) {
         gap(null, null, 'result', `only the last ${commits.length} commits of ${repo}, branch ${branch}, were read.`, 'older deployments');
@@ -630,7 +632,7 @@ export async function openBoard({ config, github, now, dryRun, cache, early }: O
     // The oldest commit that was read may not be the one that released it, so nobody is named for it.
     // One that was replaced while it was running does not run any more.
     const status = state === 'healthy' ? 'done' : state === 'failed' ? 'failed' : state === 'syncing' && i === 0 ? 'running' : 'unknown';
-    return [{ id: `${app.id}@${oid}`, app: app.id, from, to: version, by: edge ? null : by, at, mode: deployMode(releases, from, version), status, ...(status === 'unknown' && !read?.has(oid) ? { unread: 'failed' } : {}), url: edge ? null : `https://github.com/${source.repo}/commit/${oid}` }];
+    return [{ id: `${app.id}@${oid}`, app: app.id, from, to: version, by: edge ? null : by, at, mode: deployMode(releases, from, version), status, ...(status === 'unknown' && (!read?.has(oid) || state === 'unknown') ? { unread: 'failed' } : {}), url: edge ? null : `https://github.com/${source.repo}/commit/${oid}` }];
   });
 
   function snapshot(): Snapshot {
