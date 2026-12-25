@@ -197,8 +197,10 @@ follows from them and stands unless the owner changes it.
     nobody could release or roll back.
 44. **The stories of the demo come from its source** (19), as an optional part of the seam, and their ticks from what is on the board. Nothing happens in the demo without a click. *Rejected:* a tour that
     points at buttons, which breaks with every change of the screen; commits that arrive by themselves.
-45. **The script of the template reads the board file** (08). So apps, files and gates stand in one place, and people change the file and not the script. It is written in Python without packages, because our
-    proven one is, and `npm run check` needs Python 3 from then on. *Rejected:* a script with the names inside, as in our own.
+45. **One release script for all projects, used and not copied** (08, 27), decided by the owner on 25 December 2026. Two projects with a script each do mostly the same, and every repair is made twice. It reads the board file, so apps, files and
+    gates stand in one place. *Proposed for how:* it is an action in this repository, pinned to a full commit, in Python without packages, and a rule that only one project has is a program of its own that the script asks and that can only refuse.
+    **The price:** a mistake in it can reach every project, though only when somebody changes the commit; it can write to their production branch, so they have to trust it; `npm run check` needs Python 3 from then on.
+    *Rejected:* a script that is copied, which nobody repairs later; a reusable workflow, which cannot use the self-hosted runners of another organization; switches for single projects in the script.
 46. **The skill fetches this repository instead of carrying copies** (21): documents, template and the check come from one commit, which its plan names. **The price:** it needs the network, and access to this
     repository. *Rejected:* copies in `references/`, which get old; an npm package, which is one more thing to publish and to trust.
 
