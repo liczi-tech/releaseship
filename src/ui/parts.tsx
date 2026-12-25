@@ -36,6 +36,11 @@ export const Outside = ({ href, children, ...rest }: { href: string | null | und
 /** Who made this. In the side bar, at the end of a narrow page and under the sign-in, and nowhere else (decision 30). */
 export const Maker = () => <p className="maker"><img src={liczi} alt="" width="18" height="18" /> Made by <Outside href="https://liczi.tech">Liczi Tech</Outside></p>;
 
+/** ReleaseShip itself, and never the repository of the open board. */
+export const PROJECT = 'https://github.com/liczi-tech/releaseship';
+const ON_GITHUB = 'ReleaseShip on GitHub';
+export const ProjectLink = ({ className, children }: { className: string; children: ReactNode }) => <a className={className} href={PROJECT} target="_blank" rel="noopener noreferrer" aria-label={ON_GITHUB} title={ON_GITHUB}>{children}</a>;
+
 /** Where a person sees whether a start arrived. */
 export const LookInGitHub = ({ app }: { app: App }) => {
   const { targets } = useBoard().config;

@@ -108,6 +108,8 @@ footer { display: none; } /* only on a narrow page */
 .corner { position: absolute; top: 12px; left: 216px; right: 0; display: flex; align-items: center; justify-content: flex-end; gap: 16px; max-width: 1440px; padding: 0 28px; }
 .ways-out { display: flex; gap: 8px; }
 .corner .btn { display: inline-flex; align-items: center; justify-content: center; gap: 7px; min-width: 34px; min-height: 34px; padding: 0 8px; font-size: 14px; }
+.github { width: 18px; height: 18px; flex: none; fill: currentColor; }
+.maker a { display: inline-flex; align-items: center; gap: 6px; }
 .invite { display: flex; flex-wrap: wrap; align-items: center; gap: 0 8px; }
 dialog.tour { position: fixed; inset: 0; width: auto; height: auto; max-width: none; max-height: none; margin: 0; border: 0; border-radius: 0; background: none; box-shadow: none; overflow: hidden; }
 .tour::backdrop { background: none; } /* the frame has the shade around it, so what it shows stays bright */

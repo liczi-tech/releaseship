@@ -1,10 +1,11 @@
-// The tour of a board, and the button at the top right: the way to it. The tour shows and explains. It never picks, chooses or starts anything.
+// The tour of a board, and what stands at the top right: the way to it, and to the project. The tour shows and explains. It never picks, chooses or starts anything.
 import { useLayoutEffect, useRef } from 'react';
 import type { App, AppId } from '../contract.ts';
 import { appStatus, wayBack } from '../model.ts';
 import { useBoard } from './context.ts';
-import { Question } from './marks.tsx';
+import { GitHubMark, Question } from './marks.tsx';
 import { byName } from './order.ts';
+import { ProjectLink } from './parts.tsx';
 
 /** Where the tour is. `app`: the page it shows for that, null for the dashboard. The address stays as it is. */
 export interface TourAt { step: string; app: AppId | null }
@@ -28,6 +29,7 @@ export function Corner({ start, decline }: { start: (() => void) | null; /** Onl
       <div className="ways-out">
         {start ? <button className="btn quiet" id="tour" data-key="tour" title="App tour" onClick={start}>{name}</button>
           : <a className="btn quiet" data-key="tour" title="App tour" href="/demo?tour" target="_blank" rel="noopener noreferrer">{name}</a>}
+        <ProjectLink className="btn quiet"><GitHubMark /></ProjectLink>
       </div>
     </section>
   );

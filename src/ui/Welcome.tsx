@@ -1,7 +1,7 @@
 // What stands in place of the board: the sign-in, and the question which board to open.
 import { useEffect, useRef, useState, type ReactNode } from 'react';
-import { Logo } from './marks.tsx';
-import { Maker } from './parts.tsx';
+import { GitHubMark, Logo } from './marks.tsx';
+import { Maker, ProjectLink } from './parts.tsx';
 
 /** Going to GitHub takes a moment, and a second click would start a second sign-in. */
 export function SignInButton({ signIn }: { signIn: () => Promise<void> }) {
@@ -22,6 +22,7 @@ export function Welcome({ text, where, signIn }: { text: string; where: ReactNod
       {/* The demo is a page of its own, so it works whatever is wrong with the sign-in. */}
       <div className="ways"><SignInButton signIn={signIn} /><p className="or">or</p><a className="btn line" href="/demo">Open demo</a></div>
       <Maker />
+      <p className="maker"><ProjectLink className=""><GitHubMark />ReleaseShip on GitHub</ProjectLink></p>
     </main>
   );
 }

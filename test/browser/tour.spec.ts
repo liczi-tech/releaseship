@@ -10,6 +10,7 @@ const test = base.extend<{ shop: Shop<ReturnType<typeof readyShop>> }>({
     await shop.close();
   },
 });
+const PROJECT = 'https://github.com/liczi-tech/releaseship';
 const start = (page: Page) => page.getByRole('button', { name: 'App tour' });
 const step = (page: Page) => page.getByRole('dialog');
 const button = (page: Page, name: string) => step(page).getByRole('button', { name, exact: true });
@@ -177,6 +178,19 @@ test('on the list of boards no board is open, so the button leads to the tour in
   await expect(step(demo).getByRole('heading')).toHaveText('What runs where');
   expect(demo.url()).toBe(`${shop.origin}/demo`);
   await expect(page.getByRole('banner')).toContainText('Signed in as mona');
+});
+
+test('the project on GitHub: a plain link in the demo, on a board and under the sign-in', async ({ page, shop }) => {
+  const project = page.getByRole('link', { name: 'ReleaseShip on GitHub' });
+  const plain = async () => { for (const [name, value] of [['href', PROJECT], ['target', '_blank'], ['rel', 'noopener noreferrer']] as const) await expect(project).toHaveAttribute(name, value); };
+  await page.goto('#/');
+  await plain();
+  await page.goto(shop.board);
+  await expect(page.getByRole('button', { name: 'Sign in with GitHub' })).toBeVisible();
+  await plain();
+  await signIn(page);
+  await loaded(page);
+  await plain();
 });
 
 test('the two buttons stand at the top right in the first line, and every step fits, from 360 to 1920 px', async ({ page }) => {
