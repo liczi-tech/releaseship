@@ -25,7 +25,7 @@ const config: BoardConfig = {
 
 const release = (version: string, label: string, age: number, title: string): Release => ({ version, label, commit: version, title, by: 'Tom', at: before(age), migration: false, tested: 'healthy', changes: [{ commit: version, title, by: 'Tom', migration: false }] });
 const small = (app: string) => [release(`${app}-3`, '1.3.0', 60, 'Newest'), release(`${app}-2`, '1.2.0', 600, 'Second'), release(`${app}-1`, '1.1.0', 6000, 'First')];
-const item = (more: Partial<RunItem>): RunItem => ({ app: 'checkout', from: V['2.6.0'], to: V['2.8.1'], mode: 'deploy', state: 'running', phase: null, url: null, ...more });
+const item = (more: Partial<RunItem>): RunItem => ({ app: 'checkout', from: V['2.6.0'], to: V['2.8.1'], mode: 'deploy', state: 'running', part: 2, url: null, ...more });
 const run = (more: Partial<Run>): Run => ({ id: 'run-1', url: 'https://github.com/harbor-shop/infra/actions/runs/1', startedBy: 'board', at: before(1), inOrder: false, dryRun: false, status: 'running', refusal: [], items: [item({})], ...more });
 
 /** Live, everything known: Checkout waits with two releases, Catalog and Search with one each. */
@@ -77,9 +77,21 @@ const ROWS: Record<string, (s: Snapshot) => void> = {
     s.releases.checkout!.splice(0, 2); s.gaps.push({ app: 'checkout', env: null, what: 'newest', text: 'New builds are not visible: this app has no environment before production.' });
   },
   running: (s) => { s.runs = [run({})]; },
+  // Each part, as a live source reports it.
+  'part-1': (s) => { s.runs = [run({ items: [item({ state: 'waiting', part: 1 })] })]; },
+  'part-3': (s) => { s.runs = [run({ items: [item({ part: 3 })] })]; },
+  'part-3-syncing': (s) => { s.runs = [run({ items: [item({ part: 3, result: 'running' })] })]; },
+  'part-3-failed': (s) => { s.runs = [run({ items: [item({ part: 3, result: 'failed' })] })]; },
+  'part-4': (s) => { s.runs = [run({ items: [item({ part: 4, result: 'done', took: 305_000 })] })]; },
+  'part-done': (s) => { s.runs = [run({ status: 'done', items: [item({ state: 'done', part: 4, result: 'done', took: 305_000 })] })]; },
+  'part-no-result': (s) => { s.runs = [run({ status: 'done', items: [item({ state: 'done', part: 3 })] })]; },
+  'second-try': (s) => { s.runs = [run({ attempt: 2, since: before(0), items: [item({ state: 'waiting', part: 1 })] })]; },
+  'clock-behind': (s) => { s.runs = [run({ at: before(-5) })]; },
+  'trial-checks': (s) => { s.dryRun = true; s.runs = [run({ dryRun: true, items: [item({ state: 'waiting', part: 1 })] })]; },
+  'trial-disobeyed': (s) => { s.dryRun = true; s.runs = [run({ dryRun: true, items: [item({ part: 2 })] })]; },
   // The run is over and forgotten, and somebody went back to 2.6.0 meanwhile.
   'ran-unseen': (s) => { s.deployments.unshift({ ...s.deployments[0]!, id: 'd', from: V['2.6.0'], to: V['2.8.1'], at: before(1) }); },
-  'catalog-done': (s) => { s.runs = [run({ id: 'run-7', status: 'done', items: [item({ app: 'catalog', from: 'catalog-2', to: 'catalog-3', state: 'done' })] })]; },
+  'catalog-done': (s) => { s.runs = [run({ id: 'run-7', status: 'done', items: [item({ app: 'catalog', from: 'catalog-2', to: 'catalog-3', state: 'done', part: 4, result: 'done', took: 305_000 })] })]; },
   refused: (s) => { s.runs = [run({ status: 'refused', refusal: ['checkout: 2.8.1 is blocked.', 'Nothing was deployed.'], items: [item({ state: 'not-started' })] })]; },
   'run-unknown': (s) => { s.runs = [run({ status: 'unknown' })]; },
   'item-unknown': (s) => { s.runs = [run({ status: 'done', items: [item({ state: 'unknown', url: 'https://github.com/harbor-shop/infra/actions/runs/1/job/7' })] })]; },
@@ -91,7 +103,7 @@ const ROWS: Record<string, (s: Snapshot) => void> = {
   'elsewhere-refused': (s) => { s.runs = [run({ startedBy: 'elsewhere', status: 'refused', items: [item({ app: 'catalog', from: null, to: 'catalog-3', mode: null, state: 'not-started' })] })]; },
   // Two were sent in an order. The second one was rolled back while it waited, and then the first one failed.
   'order-running': (s) => { s.runs = [run({ inOrder: true, items: [item({}), item({ app: 'catalog', from: 'catalog-2', to: 'catalog-3', state: 'waiting' })] })]; },
-  'order-overtaken': (s) => { s.runs = [run({ id: 'run-2', status: 'done', items: [item({ app: 'catalog', from: 'catalog-2', to: 'catalog-1', mode: 'rollback', state: 'done' })] }), run({ inOrder: true, status: 'failed', items: [item({ state: 'failed' }), item({ app: 'catalog', from: 'catalog-2', to: 'catalog-3', state: 'not-started' })] })]; },
+  'order-overtaken': (s) => { s.runs = [run({ id: 'run-2', status: 'done', items: [item({ app: 'catalog', from: 'catalog-2', to: 'catalog-1', mode: 'rollback', state: 'done', part: 4, result: 'done' })] }), run({ inOrder: true, status: 'failed', items: [item({ state: 'failed' }), item({ app: 'catalog', from: 'catalog-2', to: 'catalog-3', state: 'not-started' })] })]; },
   'no-history': (s) => { s.releases.checkout = s.releases.checkout!.slice(0, 1); },
   // One line of 1,600 characters with commits in it, as the promotion check writes it.
   'refused-long': (s) => { s.runs = [run({ status: 'refused', refusal: [LONG], items: [item({ state: 'not-started' })] })]; },

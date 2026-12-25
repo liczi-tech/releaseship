@@ -1,5 +1,5 @@
 // The simulated source: invented data, and deployments that take three phases and can be made to fail.
-import { Refused, type AppId, type Place, type Problem, type ProblemCode, type ReleaseRequest, type Run, type RunItem, type Snapshot, type Source, type Version } from '../contract.ts';
+import { Refused, type AppId, type Part, type Place, type Problem, type ProblemCode, type ReleaseRequest, type Run, type RunItem, type Snapshot, type Source, type Version } from '../contract.ts';
 import { deployMode, releaseAction, WHY_NOT } from '../model.ts';
 import { config, state } from './data.ts';
 
@@ -64,19 +64,20 @@ export function createDemoSource({ now = Date.now, phaseMs = 1300 }: { now?: () 
     withRun(s, id, (run) => ({ ...run, items: run.items.map((i) => (which(i) ? { ...i, ...patch } : i)) }));
 
   /** One app through its phases. When it is done, the next one that waits for it gets its turn. */
-  function play(id: string, { app, from, to }: RunItem, block: string | null) {
+  function play(id: string, { app, from, to, part }: RunItem, block: string | null) {
     const fail = failing;
     failing = false;
     const me = (i: RunItem) => i.app === app;
     const later = (phase: number) => setTimeout(() => {
-      if (phase < PHASES) { write(withItems(snapshot, id, me, { phase: phase as 1 | 2 })); later(phase + 1); return; }
+      if (phase < PHASES) { write(withItems(snapshot, id, me, { part: Math.max(part, phase + 1) as Part })); later(phase + 1); return; }
+      const time = now() - Date.parse(snapshot.runs.find((r) => r.id === id)!.at);
       let next = finishDeployment(snapshot, { app, to: to!, by: 'You', at: iso(now()) }, !fail);
       if (block && !fail) next = { ...next, blocked: { ...next.blocked, [`${app}@${from}`]: block } };
-      next = withItems(next, id, me, { state: fail ? 'failed' : 'done', phase: null });
+      next = withItems(next, id, me, fail ? { state: 'failed', result: 'failed' } : { state: 'done', part: 4, result: 'done', took: time });
       // Checked again right before its turn: the world may have changed while it waited.
       const turn = next.runs.find((r) => r.id === id)!.items.find((i) => i.state === 'waiting');
       const goes = turn && !fail && !objection(next, turn, id);
-      next = goes ? withItems(next, id, (i) => i === turn, { state: 'running', phase: 0 }) : withItems(next, id, (i) => i.state === 'waiting', { state: 'not-started' });
+      next = goes ? withItems(next, id, (i) => i === turn, { state: 'running' }) : withItems(next, id, (i) => i.state === 'waiting', { state: 'not-started' });
       write(withRun(next, id, (run) => (run.items.some(isOpen) ? run : { ...run, status: run.items.every((i) => i.state === 'done') ? 'done' : 'failed' })));
       if (goes) play(id, turn, null);
     }, phaseMs);
@@ -96,7 +97,7 @@ export function createDemoSource({ now = Date.now, phaseMs = 1300 }: { now?: () 
     const id = `demo-${count += 1}`;
     const run: Run = {
       id, url: null, startedBy: 'board', at: iso(now()), inOrder, dryRun: false, status: 'running', refusal: [],
-      items: items.map((i, n) => (inOrder && n > 0 ? { ...i, mode: mode(i), state: 'waiting', phase: null, url: null } : { ...i, mode: mode(i), state: 'running', phase: 0, url: null })),
+      items: items.map((i, n) => ({ ...i, mode: mode(i), url: null, ...(inOrder && n > 0 ? { state: 'waiting', part: 2 } : { state: 'running', part: 1 }) })), // the checks are for the whole list
     };
     write({ ...snapshot, runs: [run, ...snapshot.runs] });
     for (const item of run.items) if (item.state === 'running') play(id, item, block);

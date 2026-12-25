@@ -1209,6 +1209,7 @@ test('the whole snapshot of Harbor Shop', async () => {
   const release = (oid: string, more: object) => ({ version: oid, label: oid.slice(0, 7), commit: oid, migration: null, changes: null, ...more });
   const label = (version: string, more: object) => ({ version, label: version, commit: null, title: '', by: '', migration: null, tested: 'unknown', changes: null, ...more });
   const deployed = (app: string, oid: string, more: object) => ({ id: `${app}@${oid}`, app, from: null, at: at(oid), by: 'ida', mode: null, status: 'done', url: `https://github.com/${INFRA}/commit/${oid}`, ...more });
+  const reported = (oid: string) => ({ reportedAt: new Date(Date.parse(at(oid)) + 300_000).toISOString().replace('.000Z', 'Z') });
   const { gaps: found, ...rest } = s;
   assert.deepEqual(rest, {
     kind: 'live', config: w.config, readAt: '2026-12-23T10:00:00.000Z', dryRun: false,
@@ -1232,8 +1233,8 @@ test('the whole snapshot of Harbor Shop', async () => {
       search: {}, payments: {}, website: {},
     },
     deployments: [
-      deployed('checkout', shipped, { from: one, to: two, by: 'oskar', mode: 'deploy', status: 'failed' }),
-      deployed('catalog', start, { to: one }), deployed('checkout', start, { to: one }),
+      deployed('checkout', shipped, { from: one, to: two, by: 'oskar', mode: 'deploy', status: 'failed', ...reported(shipped) }),
+      deployed('catalog', start, { to: one, ...reported(start) }), deployed('checkout', start, { to: one, ...reported(start) }),
       deployed('mailer', start, { to: '1.10', status: 'unknown' }), deployed('reports', start, { to: gone, status: 'unknown' }),
     ],
     blocked: { [`checkout@${two}`]: 'Refunds are paid twice' },

@@ -113,7 +113,7 @@ export function createLiveSource({ login, trouble, board, kept, fetch, now }: Op
     watching = setTimeout(async () => {
       if (!login.session()) return void read();
       watched = now();
-      const ended = await my.runs.watch().catch(() => true); // the read says what went wrong
+      const ended = await my.runs.watch(snapshot!.config).catch(() => true); // the read says what went wrong
       if (my !== mine || !snapshot) return;
       if (ended) { again = true; return plan(0); }
       const runs = my.runs.shown(snapshot.config, snapshot);
@@ -244,6 +244,7 @@ export function createLiveSource({ login, trouble, board, kept, fetch, now }: Op
     if (!board || 'code' in board) throw new Refused(board ?? { code: 'no-board', text: 'No board is open.' });
     const nothing = ({ text, ...rest }: Problem) => new Refused({ ...rest, text: `${text} Nothing was started.` });
     needNetwork();
+    const at = now();
     const my = begin();
     const { facts, done } = load(my, board);
     void done.then(() => { if (my === mine) plan(next()); });
@@ -255,7 +256,7 @@ export function createLiveSource({ login, trouble, board, kept, fetch, now }: Op
     const how = { inOrder: request.inOrder && request.items.length > 1, block: request.block, dryRun: fresh.dryRun };
     const before = my.runs.ids();
     const remember = (id: string | null) => {
-      my.runs.started({ ...approved, ...how, id, before }, target.repo);
+      my.runs.started({ ...approved, ...how, id, before, at }, target.repo);
       if (my !== mine || !snapshot) return;
       snapshot = { ...snapshot, runs: my.runs.shown(snapshot.config, snapshot) };
       tell();

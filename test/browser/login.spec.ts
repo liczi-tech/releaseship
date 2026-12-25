@@ -97,7 +97,7 @@ test('attack: the token goes elsewhere, or the refresh token gets into the page'
   await page.evaluate(() => { location.hash = '#/'; });
   await row(page, 'Catalog').getByRole('checkbox').check();
   await page.getByRole('button', { name: 'Approve and deploy 1 app' }).click();
-  await expect(page.getByRole('complementary', { name: /^To deploy/ })).toContainText('Waits for its turn');
+  await expect(page.getByRole('complementary', { name: /^To deploy/ })).toContainText('Pipeline checks');
   await look();
   expect(shop.github.dispatched).toHaveLength(1);
   expect(JSON.stringify(shop.github.dispatched)).not.toContain('must_not_leak');

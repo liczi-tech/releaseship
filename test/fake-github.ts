@@ -200,13 +200,15 @@ export interface Person { id: number; login: string; name: string | null; /** Re
 
 // ---- the release workflow
 export interface FakeJob {
-  id: number; name: string; status: 'queued' | 'in_progress' | 'completed'; conclusion: string | null; steps: { name: string; status: string; conclusion: string | null; number: number }[];
+  id: number; name: string; status: 'queued' | 'in_progress' | 'completed'; conclusion: string | null; started_at: string | null; completed_at: string | null; steps: { name: string; status: string; conclusion: string | null; number: number }[];
   annotations: { annotation_level: string; title: string; message: string; path: string }[];
   /** What it wrote to production. */
   wrote?: string;
+  /** With `slow`: what Argo CD reported by now. */
+  told?: 'PENDING' | 'SUCCESS' | 'FAILURE';
 }
 export interface FakeRun {
-  id: number; workflow: Workflow; branch: string; /** GITHUB_SHA */ sha: string; actor: Person; at: string; /** Its last change. */ updated: string; title: string; inputs: Record<string, string>;
+  id: number; workflow: Workflow; branch: string; /** GITHUB_SHA */ sha: string; actor: Person; at: string; /** When its last try began. */ began: string; /** Its last change. */ updated: string; title: string; inputs: Record<string, string>;
   status: 'queued' | 'in_progress' | 'completed'; conclusion: string | null; attempt: number; jobs: FakeJob[]; list: { app: App; to: string }[];
 }
 interface Workflow { repo: string; file: string; blocked: string | undefined; apps: App[]; test: string; prod: string; /** What it takes. A test can take one away. */ inputs: string[] }
@@ -251,6 +253,10 @@ export class FakeGitHub {
   failing = new Set<string>();
   /** Jobs whose script breaks: `plan`, or an app after it was written. */
   breaking = new Set<string>();
+  /** What Argo CD does is a step of its own each time, as on a real release: written, syncing, the result, and then the job ends. */
+  slow = false;
+  /** Argo CD says nothing, and the workflow gives up. */
+  silent = false;
   /** The start arrives, and its answer does not. */
   losesAnswers = false;
   /** Old names of repositories. GitHub leads from there to the new one. */
@@ -298,7 +304,7 @@ export class FakeGitHub {
     if (Object.values(inputs).some((v) => typeof v !== 'string')) return no(422, 'Invalid request.');
     const title = `${inputs.dry_run === 'true' ? 'Show' : 'Release'} ${inputs.several || `${inputs.app}: ${inputs.action || 'what test runs'}`}`;
     const id = 1001 + this.runs.length;
-    this.runs.push({ id, workflow, branch: ref, sha, actor, at: iso(this.now()), updated: iso(this.now()), title, inputs, status: 'queued', conclusion: null, attempt: 1, jobs: [], list: [] });
+    this.runs.push({ id, workflow, branch: ref, sha, actor, at: iso(this.now()), began: iso(this.now()), updated: iso(this.now()), title, inputs, status: 'queued', conclusion: null, attempt: 1, jobs: [], list: [] });
     return Response.json({ workflow_run_id: id, run_url: `https://api.github.com/repos/${name}/actions/runs/${id}`, html_url: `https://github.com/${name}/actions/runs/${id}` });
   }
   #file(run: FakeRun, app: App, env: 'test' | 'prod', at = this.repo(run.workflow.repo).branches[run.branch]!) {
@@ -349,7 +355,7 @@ export class FakeGitHub {
   /** Somebody presses "Re-run failed jobs". */
   rerun(run: FakeRun) {
     run.attempt++;
-    run.updated = iso(this.now());
+    run.began = run.updated = iso(this.now());
     [run.status, run.conclusion] = ['in_progress', null];
     run.jobs = run.jobs.map((j) => (j.conclusion === 'success' ? j : { ...this.#job(j.name) }));
   }
@@ -358,11 +364,11 @@ export class FakeGitHub {
     for (const job of run.jobs) if (job.status !== 'completed') this.#end(job, 'cancelled');
     [run.status, run.conclusion, run.updated] = ['completed', 'cancelled', iso(this.now())];
   }
-  #job(name: string): FakeJob { return { id: ++this.#jobs + 5000, name, status: 'queued', conclusion: null, steps: [], annotations: [] }; }
+  #job(name: string): FakeJob { return { id: ++this.#jobs + 5000, name, status: 'queued', conclusion: null, started_at: null, completed_at: null, steps: [], annotations: [] }; }
   #jobs = 0;
-  #begin(job: FakeJob) { job.status = 'in_progress'; job.steps = [{ name: 'Set up job', status: 'completed', conclusion: 'success', number: 1 }, { name: job.name, status: 'in_progress', conclusion: null, number: 2 }]; }
+  #begin(job: FakeJob) { job.status = 'in_progress'; job.started_at = iso(this.now()); job.steps = [{ name: 'Set up job', status: 'completed', conclusion: 'success', number: 1 }, { name: job.name, status: 'in_progress', conclusion: null, number: 2 }]; }
   #end(job: FakeJob, conclusion: string, messages: string[] = []) {
-    [job.status, job.conclusion] = ['completed', conclusion];
+    [job.status, job.conclusion, job.completed_at] = ['completed', conclusion, iso(this.now())];
     for (const s of job.steps) if (s.status !== 'completed') [s.status, s.conclusion] = ['completed', conclusion];
     // The order is not promised, so the empty one comes first.
     if (conclusion === 'failure') job.annotations = ['Process completed with exit code 1.', ...messages].map((message) => ({ annotation_level: 'failure', title: '', message, path: '.github' }));
@@ -396,7 +402,13 @@ export class FakeGitHub {
         const { blocked } = run.workflow;
         const block = run.inputs.block && blocked ? { [blocked]: `blocked:\n- app: ${app.id}\n  version: ${written(now.tag!)}\n  reason: ${JSON.stringify(run.inputs.block)}\n  by: ${run.actor.login}\n` } : {};
         job.wrote = infra.commit({ branch: run.branch, at, message: `Release ${app.id}\n\nReleased-by: ${run.actor.login}`, by: 'releaseship[bot]', files: { [now.file]: writeTag(now.text!, now.image, written(to)), ...block } });
-        infra.status(job.wrote, context, 'PENDING', at);
+        if (!this.slow) infra.status(job.wrote, context, 'PENDING', at);
+        continue;
+      }
+      if (this.silent) { this.#end(job, 'failure', [`${app.id} is UNKNOWN: Argo CD reported nothing in 20 minutes`]); continue; }
+      if (this.slow && job.told !== 'SUCCESS' && job.told !== 'FAILURE') {
+        job.told = !job.told ? 'PENDING' : this.failing.has(app.id) ? 'FAILURE' : 'SUCCESS';
+        infra.status(job.wrote, context, job.told, at);
         continue;
       }
       if (this.breaking.delete(app.id)) {
@@ -405,7 +417,7 @@ export class FakeGitHub {
         continue;
       }
       const bad = this.failing.delete(app.id);
-      infra.status(job.wrote, context, bad ? 'FAILURE' : 'SUCCESS', at);
+      if (!this.slow) infra.status(job.wrote, context, bad ? 'FAILURE' : 'SUCCESS', at);
       this.#end(job, bad ? 'failure' : 'success', bad ? [`${app.id} FAILED: Argo CD reports a failure for ${written(to)}`] : []);
       if (bad && run.inputs.in_order === 'true') for (const rest of open()) this.#end(rest, 'cancelled'); // fail-fast
     }
@@ -416,7 +428,7 @@ export class FakeGitHub {
     const here = `https://github.com/${name}/actions/runs`;
     const tell = (r: FakeRun) => ({
       id: r.id, name: r.title, display_title: r.title, event: 'workflow_dispatch', status: r.status, conclusion: r.conclusion, head_branch: r.branch, head_sha: r.sha, run_number: r.id - 1000, run_attempt: r.attempt,
-      created_at: r.at, updated_at: r.updated, run_started_at: r.at, html_url: `${here}/${r.id}`, path: `.github/workflows/${r.workflow.file}`, workflow_id: 1, actor: { id: r.actor.id, login: r.actor.login },
+      created_at: r.at, updated_at: r.updated, run_started_at: r.began, html_url: `${here}/${r.id}`, path: `.github/workflows/${r.workflow.file}`, workflow_id: 1, actor: { id: r.actor.id, login: r.actor.login },
     });
     const mine = this.runs.filter((r) => r.workflow.repo === name);
     const [, file] = /^actions\/workflows\/([^/]+)\/runs$/.exec(rest) ?? [];
@@ -428,7 +440,7 @@ export class FakeGitHub {
     const [, id, jobs] = /^actions\/runs\/(\d+)(\/jobs)?$/.exec(rest) ?? [];
     const run = mine.find((r) => String(r.id) === id);
     if (run && !jobs) return Response.json(tell(run));
-    if (run) return Response.json({ total_count: run.jobs.length, jobs: run.jobs.map(({ annotations: _, wrote: __, ...j }) => ({ ...j, html_url: `${here}/${run.id}/job/${j.id}`, check_run_url: `https://api.github.com/repos/${name}/check-runs/${j.id}`, run_attempt: run.attempt, head_sha: run.sha })) });
+    if (run) return Response.json({ total_count: run.jobs.length, jobs: run.jobs.map(({ annotations: _, wrote: __, told: ___, ...j }) => ({ ...j, html_url: `${here}/${run.id}/job/${j.id}`, check_run_url: `https://api.github.com/repos/${name}/check-runs/${j.id}`, run_attempt: run.attempt, head_sha: run.sha })) });
     const job = mine.flatMap((r) => r.jobs).find((j) => rest === `check-runs/${j.id}/annotations`);
     if (!job) return undefined;
     return (this.installations as any[])[0]?.permissions.checks ? Response.json(job.annotations) : Response.json({ message: 'Resource not accessible by integration' }, { status: 403 });

@@ -4,7 +4,7 @@ import type { Problem, ReleaseRequest } from '../contract.ts';
 import { deployMode, earlierVersions, releaseAction, releasesBetween } from '../model.ts';
 import { useBoard, type Question } from './context.ts';
 import { Arrow } from './marks.tsx';
-import { LookInGitHub, plural, uncheckedMigrations, Ver, What } from './parts.tsx';
+import { LookInGitHub, plural, Progress, uncheckedMigrations, Ver, What } from './parts.tsx';
 
 interface Props {
   question: Question;
@@ -18,7 +18,7 @@ interface Props {
 }
 
 export function AskDialog({ question: { app, from, to, pick }, changed, send, close, refuse }: Props) {
-  const { config, snapshot, last, label, held, unreadTo, open } = useBoard();
+  const { config, snapshot, last, label, held, unreadTo, open, current } = useBoard();
   const [version, setVersion] = useState(to);
   const [block, setBlock] = useState(true);
   const [why, setWhy] = useState('');
@@ -67,6 +67,7 @@ export function AskDialog({ question: { app, from, to, pick }, changed, send, cl
   }
 
   // A run that shows up while the dialog is open does not make the same click safe.
+  const now = sending ? current(app) : null;
   const unanswered = held(app) || problem?.code === 'maybe-started';
 
   return (
@@ -102,6 +103,7 @@ export function AskDialog({ question: { app, from, to, pick }, changed, send, cl
             <label><input type="checkbox" required checked={sure} onChange={(e) => setSure(e.target.checked)} />Start this anyway. An earlier start of {app.name} got no answer: both may run, and the one that writes last decides what runs on {last.name}.</label></div>
         ) : null}
         {problem ? <p className="advice warn" ref={answer} tabIndex={-1}>{problem.text}</p> : null}
+        {now?.item.part === 0 ? <div className="sub"><Progress {...now} /></div> : null}
         <div className="buttons"><button type="button" className="btn quiet" onClick={() => dialog.current!.close()}>{sending ? 'Close' : 'Cancel'}</button>
           <button type="button" disabled={sending} className={`btn ${back ? 'danger' : 'primary'}`} onClick={(e) => { if (e.currentTarget.form!.reportValidity()) void submit(); }}>{back ? `Roll back to ${next}` : sync ? `Sync ${next} again` : `Deploy ${next} again`}</button></div>
       </form>

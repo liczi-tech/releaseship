@@ -48,6 +48,7 @@ function Stage({ app, env, arrived }: { app: App; env: Environment; arrived: boo
             : here.wanted ? <AfterFailure app={app.id} here={here} />
               : moving ? <>To {version}</>
                 : sentence([kind === 'drift' ? 'Healthy' : name, sync, ago(here.at)])}</p>}
+        {now && !run ? <div className="sub coming">{now.item.to === null ? null : <>To <Ver app={app.id} v={now.item.to} />. </>}<Progress {...now} /></div> : null}
       </div>
       {onLast && here && !run && snapshot.unread?.[app.id] === 'loading' ? <Unready app={app} unread="loading" look="quiet" /> : null}
       {onLast && back && (!run || mayGoBack(app)) ? <BackButton app={app} version={back} pick /> : null}
@@ -101,7 +102,13 @@ const blockedFile = ({ targets }: BoardConfig, app: App) => {
   return target?.type === 'pin' && target.blocked ? `https://github.com/${target.repo}/blob/${encodeURIComponent(target.branch ?? 'main')}/${encodeURI(target.blocked)}` : null;
 };
 
-function ProductionCell({ app, r, earlier }: { app: App; r: Release; earlier: Version[] }) {
+/** Until the job of the app begins, what can be done with the release stays under the bar. */
+function ProductionCell(props: { app: App; r: Release; earlier: Version[] }) {
+  const now = useBoard().current(props.app);
+  if (now?.item.to !== props.r.version || now.item.state !== 'waiting') return <OnProduction {...props} />;
+  return <div className="both"><RunCell {...now} /><OnProduction {...props} /></div>;
+}
+function OnProduction({ app, r, earlier }: { app: App; r: Release; earlier: Version[] }) {
   const { config, snapshot, last, current, mayAsk, ask, unblock, label, unreadTo } = useBoard();
   const now = current(app);
   const here = snapshot.apps[app.id]?.[last.id];

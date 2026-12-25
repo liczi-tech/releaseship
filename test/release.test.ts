@@ -447,7 +447,7 @@ test('check 10, busy: an app that has not started in a run that goes on is not f
   const w = await ready(t);
   const snapshot = w.source.getSnapshot()!;
   const code = (state: 'not-started' | 'done' | 'failed') => {
-    const item = { app: 'checkout', from: null, to: w.commits.next, mode: null, state, phase: null, url: null };
+    const item = { app: 'checkout', from: null, to: w.commits.next, mode: null, state, part: 2 as const, url: null };
     const found = checkFresh(w.deploy(), snapshot, { ...snapshot, runs: [{ id: '1', url: null, startedBy: 'elsewhere', at: '', inOrder: false, dryRun: false, status: 'running', refusal: [], items: [item] }] });
     return 'code' in found ? found.code : 'goes';
   };

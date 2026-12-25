@@ -59,10 +59,10 @@ test('runs, the recorded answers: a trial that was accepted, and one that was re
     const { run, jobs, 'annotations of plan': notes } = recorded[name];
     return (await gitHub([{ run, jobs, notes }]).show())[0]!;
   }));
-  const item = { app: 'checkout', from: null, to: TWO, mode: null, state: 'not-started', phase: null, url: null };
+  const item = { app: 'checkout', from: null, to: TWO, mode: null, state: 'not-started', part: 2, url: null };
   assert.deepEqual(said, [
     { id: '1001', target: 'cluster', startedBy: 'elsewhere', at: '2026-12-23T23:05:03Z', inOrder: false, dryRun: true, status: 'done', url: `https://github.com/${INFRA}/actions/runs/1001`, refusal: [], items: [item] },
-    { id: '1002', target: 'cluster', startedBy: 'elsewhere', at: '2026-12-23T23:05:48Z', inOrder: false, dryRun: true, status: 'refused', url: `https://github.com/${INFRA}/actions/runs/1002`, items: [item],
+    { id: '1002', target: 'cluster', startedBy: 'elsewhere', at: '2026-12-23T23:05:48Z', inOrder: false, dryRun: true, status: 'refused', url: `https://github.com/${INFRA}/actions/runs/1002`, items: [{ ...item, part: 1 }],
       refusal: [`Refused: checkout changed on prod since you looked: you saw ${TWO}, prod now runs sha-${ONE}. Look again`] },
   ]);
 });
@@ -264,7 +264,7 @@ test('runs: only what is active or has just ended is looked up, and what ended o
   w.asked.length = 0;
   await w.show();
   assert.deepEqual(w.asked, ['actions/workflows/promote.yml/runs']);
-  assert.equal(await w.runs.watch(), false);
+  assert.equal(await w.runs.watch(config), false);
   assert.equal(w.asked.length, 1, 'and nothing is active');
 });
 
@@ -273,28 +273,28 @@ test('runs: watching asks for the active ones, and says when an app or the run e
   const w = gitHub(active([planned]));
   await w.show();
   w.asked.length = 0;
-  assert.equal(await w.runs.watch(), false);
+  assert.equal(await w.runs.watch(config), false);
   assert.deepEqual(w.asked, ['actions/runs/1001', 'actions/runs/1001/jobs']);
   w.all = active([planned, job('checkout', { status: 'in_progress', conclusion: null })]);
-  assert.equal(await w.runs.watch(), false);
+  assert.equal(await w.runs.watch(config), false);
   w.all = active([planned, job('checkout')]);
-  assert.equal(await w.runs.watch(), true, 'an app ended');
-  assert.equal(await w.runs.watch(), false);
+  assert.equal(await w.runs.watch(config), true, 'an app ended');
+  assert.equal(await w.runs.watch(config), false);
   w.instead = () => new Response('', { status: 500 });
-  assert.equal(await w.runs.watch(), false, 'no answer is no end');
+  assert.equal(await w.runs.watch(config), false, 'no answer is no end');
   w.instead = () => undefined;
   w.all = active([planned, job('checkout')], { status: 'completed', conclusion: 'success' });
-  assert.equal(await w.runs.watch(), true, 'the run ended');
+  assert.equal(await w.runs.watch(config), true, 'the run ended');
 });
 
 test('runs: a start of this tab is there before GitHub shows it, and one that never shows does not hold its apps for good', async () => {
   const w = gitHub([]);
   w.runs.started({ id: '1001', target: 'cluster', items: [{ app: 'checkout', from: TWO, to: ONE, mode: 'rollback' }], inOrder: false, dryRun: false, before: new Set() }, INFRA);
   const [first] = await w.show();
-  assert.deepEqual([first!.status, first!.startedBy, first!.items[0]], ['running', 'board', { app: 'checkout', from: TWO, to: ONE, mode: 'rollback', state: 'waiting', phase: null, url: null }]);
+  assert.deepEqual([first!.status, first!.startedBy, first!.items[0]], ['running', 'board', { app: 'checkout', from: TWO, to: ONE, mode: 'rollback', state: 'waiting', part: 1, url: null }]);
   // Asked for by its number, GitHub says 404 for a few seconds.
   w.now += 60_000;
-  assert.equal(await w.runs.watch(), false);
+  assert.equal(await w.runs.watch(config), false);
   assert.deepEqual((await w.show()).map((r) => [r.status, ...states(r)]), [['running', 'checkout waiting']]);
   w.now += 1;
   assert.deepEqual((await w.show()).map((r) => [r.status, ...states(r)]), [['unknown', 'checkout unknown']]);

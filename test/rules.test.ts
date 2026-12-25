@@ -164,7 +164,7 @@ test('released since the last read: only a new deployment of this app to this ve
 
 test('a start without an answer: a read settles it only when it shows the run, or proves that there is none', () => {
   const at = Date.parse('2026-12-23T10:00:00Z');
-  const run = (id: string, apps: string[], status: Run['status'] = 'running'): Run => ({ id, url: null, startedBy: 'elsewhere', at: '', inOrder: false, dryRun: false, status, refusal: [], items: apps.map((app) => ({ app, from: null, to: null, mode: null, state: 'running', phase: null, url: null })) });
+  const run = (id: string, apps: string[], status: Run['status'] = 'running'): Run => ({ id, url: null, startedBy: 'elsewhere', at: '', inOrder: false, dryRun: false, status, refusal: [], items: apps.map((app) => ({ app, from: null, to: null, mode: null, state: 'running', part: 2, url: null })) });
   const deployed = (id: string, app: string, to: string): Snapshot['deployments'][number] => ({ id, app, from: null, to, by: null, at: '', mode: null, status: 'unknown', url: null });
   const start: LostStart = { app: 'checkout', to: '2.8.1', call: ['checkout', 'catalog'], starts: 1, known: new Set(['old', 'old-deployment']), at };
   const [soon, late] = ['2026-12-23T10:01:59Z', '2026-12-23T10:02:00Z'];
@@ -218,7 +218,7 @@ test('a list is split by target, in the order of the list', () => {
 });
 
 test('what a run did not start goes back to the list, in order', () => {
-  const item = (app: string, to: string | null, state: RunItem['state']): RunItem => ({ app, from: '1', to, mode: 'deploy', state, phase: null, url: null });
+  const item = (app: string, to: string | null, state: RunItem['state']): RunItem => ({ app, from: '1', to, mode: 'deploy', state, part: 2, url: null });
   const items = [item('catalog', '1.14.1', 'done'), item('checkout', '2.8.1', 'failed'), item('website', '2.8.0', 'not-started'), item('reports', null, 'not-started'), item('storefront', '6.3.1', 'not-started'), item('search', '1.6.0', 'unknown')];
   assert.deepEqual(returnedItems({ items }), [['website', '2.8.0'], ['storefront', '6.3.1']]); // nobody knows which version of Reports
 });
