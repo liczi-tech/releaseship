@@ -99,6 +99,24 @@ test('the choice changes between the click and the start: what was approved for 
   await expect.poll(() => asked(page)).toEqual(['stage: checkout,catalog']);
 });
 
+test('while the start for Stage has no answer yet, Production can be rolled back, and a second start for Stage cannot go', async ({ page }) => {
+  await open(page, 'four', '#/?to=stage');
+  await pick(page, 'Checkout').check();
+  await approve(page).click();
+  await expect.poll(() => asked(page)).toEqual(['stage: checkout']);
+  await row(page, 'Checkout').getByRole('link', { name: 'Checkout' }).click();
+  const back = async (env: string, version: string) => {
+    await choose(page, env);
+    await page.getByRole('button', { name: 'Roll back Checkout', exact: true }).click();
+    await page.getByRole('dialog', { name: `Roll back Checkout on ${env}` }).getByRole('button', { name: `Roll back to ${version}` }).click();
+  };
+  await back('Stage', '2.6.0');
+  await expect(page.getByRole('dialog')).toContainText('Checkout was sent a moment ago.');
+  await page.keyboard.press('Escape');
+  await back('Production', '2.5.0');
+  await expect.poll(() => asked(page)).toEqual(['stage: checkout', 'prod: checkout']);
+});
+
 test('the end of a trial empties the list of every environment', async ({ page }) => {
   await open(page, 'four-trial', '#/?to=stage');
   await pick(page, 'Checkout').check();

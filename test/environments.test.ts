@@ -200,6 +200,8 @@ test('a start is checked against the environment that it names, and says its nam
   assert.deepEqual(fresh(ask('stage', V.mid, V.new), (s) => { behind(s); s.apps.checkout!.test!.health = 'unknown'; }), ['unconfirmed', 'Checkout 2.8.1 has no result on Test yet. Wait for it.']);
   assert.deepEqual(fresh(ask('stage', V.new, V.old), () => {}), ['never-ran', 'Checkout 2.6.0 never ran on Stage, so there is nothing to go back to. Pick a version that did.'], 'that it ran on Production does not count');
   assert.deepEqual(fresh(ask('stage', V.mid, V.new), (s) => { behind(s); s.blocked[`checkout@${V.new}`] = 'Broken'; }), ['blocked', 'Checkout 2.8.1 is blocked. Unblock it first, or pick another version.'], 'a block has no environment');
+  const ahead = (x: Snapshot) => { x.apps.checkout!.stage!.version = V.old; x.apps.checkout!.prod!.version = V.new; x.deployments.unshift({ ...x.deployments[0]!, id: 'x', app: 'checkout', to: V.mid }); };
+  assert.deepEqual([fresh(ask('stage', V.old, V.mid), ahead), fresh(ask('prod', V.new, V.mid), ahead)], [['deploy'], ['rollback']], 'the same version, forward on Stage and back on Production');
   assert.deepEqual(fresh(ask('dev', V.new, V.new), () => {}), ['not-releasable', 'Checkout 2.8.1 is deployed to Dev by the pipeline.']);
 });
 
@@ -227,12 +229,10 @@ test('an app in a run is busy for its environment only, and everywhere when nobo
 });
 
 test('changed since the person looked: only a deployment to the same environment counts', () => {
-  const seen = board(behind);
-  const since = (env: EnvId) => checkFresh(ask('stage', V.mid, V.new), seen, { ...seen, deployments: [{ id: 'new', app: 'checkout', env, from: V.mid, to: V.new, by: null, at: '', mode: null, status: 'done', url: null }, ...seen.deployments] });
-  const there = board((s) => { behind(s); s.deployments.push({ ...s.deployments.find((d) => d.app === 'checkout')!, id: 'before', env: 'stage' }); });
-  assert.ok('items' in since('prod'));
-  const deployment = { id: 'new', app: 'checkout', env: 'stage', from: V.mid, to: V.new, by: null, at: '', mode: null, status: 'done', url: null } as const;
-  assert.equal((checkFresh(ask('stage', V.mid, V.new), there, { ...there, deployments: [deployment, ...there.deployments] }) as { code: string }).code, 'moved');
+  // Stage had a deployment before, or nobody could tell what is new there.
+  const seen = board((s) => { behind(s); s.deployments.push({ ...s.deployments.find((d) => d.app === 'checkout')!, id: 'before', env: 'stage' }); });
+  const since = (env: EnvId) => { const found = checkFresh(ask('stage', V.mid, V.new), seen, { ...seen, deployments: [{ id: 'new', app: 'checkout', env, from: V.mid, to: V.new, by: null, at: '', mode: null, status: 'done', url: null }, ...seen.deployments] }); return 'code' in found ? found.code : 'goes'; };
+  assert.deepEqual([since('stage'), since('prod')], ['moved', 'goes']);
 });
 
 test('a start without an answer: a run or a deployment of another environment settles nothing', () => {
