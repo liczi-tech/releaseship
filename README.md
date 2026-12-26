@@ -5,15 +5,18 @@
 **A release board for GitHub Actions and Argo CD.** See what runs on test, what is still missing on
 production, pick what should go out, approve the list, and take any app back with one click.
 
+**[Play with the demo](https://releaseship.dev/demo).** It needs no account, and nothing in it is real. Take a commit from Dev to
+production, break something on Stage, and get it back.
+
 > [!IMPORTANT]
-> **Early work.** There is a [demo](https://releaseship.dev/demo) on invented data, with a short tour, and a live page
-> that signs you in with GitHub, shows your own applications and starts your release workflow. It has released and
-> rolled back on real clusters. The page at `releaseship.dev` is in a trial until its
+> The live page signs you in with GitHub, shows your own applications and starts your release workflow. It has released and
+> rolled back on real clusters. Releases to several environments and version numbers are built, and not yet proven on a real board.
+> The page at `releaseship.dev` is in a trial until its
 > [security test](docs/tasks/07-hosted.md#the-security-test): read [SECURITY.md](SECURITY.md) before you use it.
 
-![The dashboard: a row per app with its version on test and on production, and the list of apps to approve beside it](docs/board.png)
+![The dashboard: a row per app with its version on Dev, Test, Stage and Production, and the list of apps to approve beside it](docs/board.png)
 
-![One app during a rollback, in the dark theme: build, test and production in a line, then a row per release with its state on both](docs/app.png)
+![One app during a rollback, in the dark theme: the way from the build to Production in a line, then a row per release with its state on Stage and Production](docs/app.png)
 
 ## The problem
 
@@ -42,7 +45,7 @@ There are two kinds of target, because repositories differ:
 | `pin` | starts a workflow that writes the version into the app's production file; Argo CD syncs that app | a repository with one Kustomize folder per app |
 | `tag`, planned | pushes a version tag on the tested commit. Until then the board shows the tag to push by hand | an app that already deploys from `v*` tags |
 
-## Try the demo
+## Run the demo yourself
 
 Node 22.18 or newer:
 
@@ -52,7 +55,8 @@ npm run dev      # http://127.0.0.1:8791/demo.html
 npm run bundle   # or one HTML file: dist/releaseship-demo.html
 ```
 
-Tick **Make the next deployment fail** and approve a list, to see how an app gets back to a working version.
+The card **Try it** has five stories, from a commit to production to a migration that stays. The shop in it is a real board file:
+[examples/harbor-shop](examples/harbor-shop/.github/releaseship.json).
 
 ## Use it on your repositories
 

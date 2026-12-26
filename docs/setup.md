@@ -79,7 +79,8 @@ order:
 A board is one file: `.github/releaseship.json` on the default branch of the repository with the release workflow. It names your environments, the
 workflow and the apps.
 
-1. Copy an example: [several apps in one repository](../examples/monorepo.json), or [an app that goes out by tag](../examples/tag-per-app.json).
+1. Copy an example: [several apps in one repository](../examples/monorepo.json), [an app that goes out by tag](../examples/tag-per-app.json),
+   or [four environments with version numbers](../examples/harbor-shop/.github/releaseship.json), which is the shop of the demo.
 2. Put your names into it. Every field is in [configuration.md](configuration.md).
 3. **Begin with `"dryRun": true`.** Then the workflow only shows its plan, and nothing is deployed.
 4. Commit it, and open `https://<address>/?board=owner/name`.

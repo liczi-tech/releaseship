@@ -17,7 +17,7 @@ sees their own projects, or runs the same page with an App of their own.
   boards a person can open, reads GitHub by itself, starts releases and shows how far they are. Two real boards with two environments use it.
 - **Proven on real clusters** (C, December 2026): a release, a repeated click, a refusal, a rollback with a block, and a broken version.
 - **A board can release to every environment but the first,** when its file says so. Until then only to the last one. It can show up to 5.
-- **Next:** the demo to show (19), then the template (08) and the skill (21). Several environments and the numbers are proven only against the GitHub of our tests (H).
+- **Next:** the template (08), then the skill (21). Several environments and the numbers are proven only against the GitHub of our tests (H).
 
 ## Milestones
 
@@ -52,16 +52,16 @@ Status is one of: ready, waiting, in progress, in review, done.
 | 14 | [How far a release is](tasks/14-progress.md): a bar from the click to the result, and one link to GitHub | 05, 13 | in review | agent |
 | 17 | [A quiet matrix](tasks/17-quiet-matrix.md): while an app deploys, its cell shows only the bar | 14 | done | agent |
 | 18 | [Release to more than one environment](tasks/18-several-environments.md): the rules, the screen, the demo. Also the choice by column, the apps by name, and the demo from the sign-in | 17 | done | agent |
-| 19 | [A demo that people can play with](tasks/19-demo.md): commits, stories, a configuration change. Also the link in the README | 22a | waiting | agent |
-| 20 | [The live board releases to more than one environment](tasks/20-live-environments.md) | 22b | in review | agent |
+| 19 | [A demo that people can play with](tasks/19-demo.md): commits, stories, a configuration change. Also the link in the README | 22a | in review | agent |
+| 20 | [The live board releases to more than one environment](tasks/20-live-environments.md) | 22b | done | agent |
 | 21 | [A skill that sets a project up](tasks/21-setup-skill.md) and fits it to what the project needs, the check of a board file, and the prompt in the README | 08 | waiting | agent |
 | 22a | [Released versions, part 1](tasks/22-released-versions.md): the rules, the screen, the demo. The release workflow of the app gives a version its number, and only versions with one go further | 18 | done | agent |
-| 22b | [Released versions, part 2](tasks/22-released-versions.md#part-2-the-live-board): the live board starts the release workflow and reads the tags. Enough for a board with two environments | 22a | in review | agent |
+| 22b | [Released versions, part 2](tasks/22-released-versions.md#part-2-the-live-board): the live board starts the release workflow and reads the tags. Enough for a board with two environments | 22a | done | agent |
 | 23a | [Follow configuration, part 1](tasks/23-follow-configuration.md): is a sync missing, and which version is it? For the platform, such as Grafana or the database, on one or more clusters. View only | 18 | ready | agent |
 | 23b | [Follow configuration, part 2](tasks/23-follow-configuration.md): Argo CD confirms the version that runs, and says what is out of sync | 23a | waiting | agent |
 | 24 | [The reading limit is told where somebody meets it](tasks/24-quiet-limits.md): at the end of the history, not above the board | 18 | done | agent |
 | 25 | [An app tour, and a way on when something is not set up](tasks/25-app-tour.md): the tour, the button to the project, the [setup guide](setup.md) | 18 | done | agent |
-| 26 | [Going back blocks a version only when somebody asks for it](tasks/26-block-by-choice.md): "Block" is not ticked beforehand | 18 | in review | agent |
+| 26 | [Going back blocks a version only when somebody asks for it](tasks/26-block-by-choice.md): "Block" is not ticked beforehand | 18 | done | agent |
 | 27 | [The projects we have move to the one script](tasks/27-one-script.md): compare their scripts, move one after the other, delete the old ones | 08, H, one good release in each | waiting | agent, owner |
 | A | Write the real configuration, outside this repository. Opening the board and comparing five apps with GitHub is done together with E, because the local server is gone | 02, 03 | done | owner |
 | E | [Put the page on Cloudflare Pages](hosting.md). Rename the App to `releaseship`, replace the callback for 127.0.0.1 by `https://releaseship.dev/`, and make a new client secret that goes straight into Cloudflare; delete the old one ([how](github-app.md#the-app-people-sign-in-with)). An owner of the organization installs it and puts the configuration, with `"dryRun": true` once 04 is there, into the repository with the workflow, on the default branch or on a trial branch that the address names. Sign in and compare the same five apps | 06, A | done | owner |
