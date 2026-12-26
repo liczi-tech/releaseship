@@ -37,4 +37,11 @@ jobs:
         if: matrix.node == 24
         run: |
           docker run --rm -v "$PWD:/repo" -w /repo \
-            rhysd/actionlint:1.7.12@sha256:b1934ee5f1c509618f2508e6eb47ee0d3520686341fec936f3b79331f9315667 -color
+            rhysd/actionlint:1.7.12@sha256:b1934ee5f1c509618f2508e6eb47ee0d3520686341fec936f3b79331f9315667 -color \
+            .github/workflows/*.yml examples/harbor-shop/.github/workflows/*.yml examples/harbor-shop/for-the-code-repository/*.yml
+      - name: Every folder of the example builds
+        if: matrix.node == 24
+        run: |
+          find examples/harbor-shop/k8s -name kustomization.yaml -printf '%h\n' | while read -r folder; do
+            kubectl kustomize "$folder" > /dev/null || exit 1
+          done

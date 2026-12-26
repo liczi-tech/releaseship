@@ -14,6 +14,7 @@ npx playwright install chromium   # once, for the browser tests
 npm run dev       # the demo, drawn again when you save a file
 npm test          # everything without a browser: the rules, reading GitHub, the sign-in and its function
 npm start         # the built pages with their real headers, and the function, on http://127.0.0.1:8791
+npm run test:release   # the release script. It needs Python 3.9 or newer and Git, and no packages
 npm run check     # everything CI runs: also types, both builds and the browser tests
 ```
 
