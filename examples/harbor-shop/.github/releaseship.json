@@ -15,11 +15,6 @@
       "workflow": "promote.yml",
       "blocked": "k8s/blocked.yaml",
       "environments": ["test", "stage", "prod"]
-    },
-    "website": {
-      "type": "tag",
-      "repo": "harbor-shop/website",
-      "prefix": "v"
     }
   },
   "release": { "workflow": "release.yml", "before": "stage" },
@@ -61,7 +56,7 @@
       "name": "Website",
       "group": "Web",
       "repo": "harbor-shop/website",
-      "target": "website",
+      "target": null,
       "versions": {
         "stage": { "repo": "harbor-shop/website", "file": "k8s/stage/kustomization.yaml", "image": "ghcr.io/harbor-shop/website" },
         "prod": { "repo": "harbor-shop/website", "file": "k8s/prod/kustomization.yaml", "image": "ghcr.io/harbor-shop/website" }

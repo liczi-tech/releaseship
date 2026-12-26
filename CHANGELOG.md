@@ -109,3 +109,6 @@ Format: [Keep a Changelog](https://keepachangelog.com/).
 - Going back does not block the version any more unless you tick "Block". The dialog says what it takes to undo a block.
 - The demo is there to play with. A card "Try it" has five stories, and ticks each step from what is on the board. "New commit" sends something new to Dev, and some things break by their nature and say why. New in the shop: Kafka, Postgres and Proxy.
 - The shop of the demo is a board file that can be copied: `examples/harbor-shop/.github/releaseship.json`.
+- A release script that every project can use as an action, `release/`: it checks the list, waits for the number of a version, writes it into Git and waits for Argo CD. A project adds a rule of its own as a program that can only refuse.
+- `examples/harbor-shop/` is a whole repository to copy, with the workflow, the folders and the settings of Argo CD. It is not yet proven on a real cluster. `examples/monorepo.json` is gone.
+- The board file of Harbor Shop can really be copied now. Before, a real board refused it because of the target of the website.

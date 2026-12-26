@@ -17,8 +17,13 @@ export interface DemoState {
 
 const HOUR = 60;
 const DAY = 24 * HOUR;
-/** The file of the example, so the two cannot differ. */
-export const config = file as BoardConfig;
+const example = file as BoardConfig;
+/** The file of the example, and one thing that a real board cannot do yet: a target by tag, in the repository of the website. */
+export const config: BoardConfig = {
+  ...example,
+  targets: { ...example.targets, website: { type: 'tag', repo: 'harbor-shop/website', prefix: 'v' } },
+  apps: example.apps.map((a) => (a.id === 'website' ? { ...a, target: 'website' } : a)),
+};
 
 const at = (version: string, ago: number, health: Place['health'] = 'healthy'): DemoPlace => ({ version, ago, health });
 /** `ago` is when the release reached the first environment (or was built, for an app that has only production). */

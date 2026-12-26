@@ -1,0 +1,70 @@
+# For the repository of the code, as .github/workflows/release.yml. Gives a version its number and builds nothing. The board starts it.
+# The name of the run and the tag on exactly this commit are what the board and the deployment look for. The rest is yours.
+name: Release
+run-name: "Release ${{ inputs.app }}@${{ inputs.sha }}"
+on:
+  workflow_dispatch:
+    inputs:
+      app:
+        type: choice
+        required: true
+        options: [storefront, outlet, catalog, checkout, payments, search]
+      sha:
+        description: The whole commit
+        type: string
+        required: true
+
+permissions: {}
+
+# One after the other for the same version, and no other run is ever cancelled by it.
+concurrency:
+  group: release-${{ inputs.app }}-${{ inputs.sha }}
+
+jobs:
+  release:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: write
+      packages: write
+    env:
+      APP: ${{ inputs.app }}
+      SHA: ${{ inputs.sha }}
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: The next number for this commit
+        run: |
+          [[ $SHA =~ ^[0-9a-f]{40}$ ]] || { echo "::error::sha needs all 40 characters of the commit"; exit 1; }
+          git merge-base --is-ancestor "$SHA" HEAD || { echo "::error::$SHA is not on the default branch"; exit 1; }
+          [ "$APP" = outlet ] && APP=storefront # the same code in a second place
+          image="ghcr.io/$GITHUB_REPOSITORY_OWNER/$APP"
+          gh auth setup-git
+          echo "$GH_TOKEN" | docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
+          numbers() { git tag --list "$APP-v*" "$@" | sed -nE "s/^$APP-v((0|[1-9][0-9]*)(\.(0|[1-9][0-9]*)){2})$/\1/p" | sort -V; }
+          # Digests stay the same, because the image is only given a second name.
+          name() { docker buildx imagetools create --prefer-index=false --tag "$image:v$1" "$image:sha-$2"; }
+          for _ in 1 2 3 4 5; do
+            git fetch --quiet --tags origin
+            has=$(numbers --points-at "$SHA" | tail -1)
+            if [ -n "$has" ]; then echo "It is v$has already."; exit 0; fi
+            last=$(numbers | tail -1)
+            IFS=. read -r major minor _ <<<"${last:-0.0.0}"
+            next="$major.$((minor + 1)).0"
+            name "$next" "$SHA"
+            git tag "$APP-v$next" "$SHA"
+            # The tag comes last: the deployment waits for it.
+            if git push --quiet origin "refs/tags/$APP-v$next"; then
+              name "$next" "$SHA" # another release may have used this number a moment ago
+              echo "$APP is v$next." >> "$GITHUB_STEP_SUMMARY"
+              exit 0
+            fi
+            # Another release was faster. The image gets its number back.
+            git tag --delete "$APP-v$next"
+            git fetch --quiet --tags origin
+            if owner=$(git rev-parse --verify --quiet "refs/tags/$APP-v$next^{commit}"); then name "$next" "$owner"; fi
+          done
+          exit 1

@@ -1,0 +1,79 @@
+# What Argo CD tells GitHub: the commit status argocd/<environment>/<app>, which the board and the workflow read.
+# The environment and the app come from the labels of the Application.
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: argocd-notifications-cm
+  namespace: argocd
+data:
+  # The address of your Argo CD, for the link in GitHub.
+  context: |
+    argocdUrl: https://argocd.example.com
+  # The App that may write commit statuses and nothing else. Its three values are in the Secret argocd-notifications-secret, never here.
+  service.github: |
+    appID: $github-appID
+    installationID: $github-installationID
+    privateKey: $github-privateKey
+
+  template.release-running: |
+    message: "Argo CD is syncing {{.app.metadata.name}}"
+    github:
+      revisionPath: "{{with .app.status.operationState.syncResult}}{{.revision}}{{else}}{{.app.status.operationState.operation.sync.revision}}{{end}}"
+      status:
+        state: pending
+        label: "argocd/{{.app.metadata.labels.environment}}/{{.app.metadata.labels.app}}"
+        targetURL: "{{.context.argocdUrl}}/applications/{{.app.metadata.name}}"
+  template.release-done: |
+    message: "Synced and healthy"
+    github:
+      revisionPath: "{{with .app.status.operationState.syncResult}}{{.revision}}{{else}}{{.app.status.operationState.operation.sync.revision}}{{end}}"
+      status:
+        state: success
+        label: "argocd/{{.app.metadata.labels.environment}}/{{.app.metadata.labels.app}}"
+        targetURL: "{{.context.argocdUrl}}/applications/{{.app.metadata.name}}"
+  template.release-failed: |
+    message: "{{.app.status.operationState.phase}}, {{.app.status.health.status}}"
+    github:
+      revisionPath: "{{with .app.status.operationState.syncResult}}{{.revision}}{{else}}{{.app.status.operationState.operation.sync.revision}}{{end}}"
+      status:
+        state: failure
+        label: "argocd/{{.app.metadata.labels.environment}}/{{.app.metadata.labels.app}}"
+        targetURL: "{{.context.argocdUrl}}/applications/{{.app.metadata.name}}"
+  template.release-back: |
+    message: "Runs what Git asks for, no sync was needed"
+    github:
+      revisionPath: "{{.app.status.sync.revision}}"
+      status:
+        state: success
+        label: "argocd/{{.app.metadata.labels.environment}}/{{.app.metadata.labels.app}}"
+        targetURL: "{{.context.argocdUrl}}/applications/{{.app.metadata.name}}"
+  template.release-still-bad: |
+    message: "Synced, and {{.app.status.health.status}}"
+    github:
+      revisionPath: "{{.app.status.sync.revision}}"
+      status:
+        state: failure
+        label: "argocd/{{.app.metadata.labels.environment}}/{{.app.metadata.labels.app}}"
+        targetURL: "{{.context.argocdUrl}}/applications/{{.app.metadata.name}}"
+
+  trigger.release-running: |
+    - when: app.status.operationState != nil and app.status.operationState.operation.sync.dryRun != true and app.status.operationState.phase == 'Running'
+      oncePer: app.status.operationState.startedAt
+      send: [release-running]
+  trigger.release-done: |
+    # 15 seconds: right after a sync the health still describes the old pods.
+    - when: app.status.operationState != nil and app.status.operationState.operation.sync.dryRun != true and app.status.operationState.phase == 'Succeeded' and app.status.health.status == 'Healthy' and time.Now().Sub(time.Parse(app.status.operationState.finishedAt)).Seconds() >= 15
+      oncePer: app.status.operationState.startedAt
+      send: [release-done]
+    # Git went back after a failed migration. The cluster never left the old version, so nothing syncs.
+    - when: app.status.operationState != nil and app.status.operationState.operation.sync.dryRun != true and app.status.operationState.phase in ['Error', 'Failed'] and app.status.sync.status == 'Synced' and app.status.health.status == 'Healthy' and app.status.operationState.operation.sync.revision != app.status.sync.revision
+      oncePer: app.status.sync.revision
+      send: [release-back]
+  trigger.release-failed: |
+    - when: app.status.operationState != nil and app.status.operationState.operation.sync.dryRun != true and (app.status.operationState.phase in ['Error', 'Failed'] or (app.status.operationState.phase == 'Succeeded' and app.status.health.status == 'Degraded' and time.Now().Sub(time.Parse(app.status.operationState.finishedAt)).Seconds() >= 15))
+      oncePer: app.status.operationState.startedAt
+      send: [release-failed]
+    # The same broken version was released again. There is nothing to sync, so no sync reports it.
+    - when: app.status.operationState != nil and app.status.operationState.operation.sync.dryRun != true and app.status.operationState.phase == 'Succeeded' and app.status.sync.status == 'Synced' and app.status.health.status == 'Degraded' and app.status.operationState.syncResult.revision != app.status.sync.revision
+      oncePer: app.status.sync.revision
+      send: [release-still-bad]

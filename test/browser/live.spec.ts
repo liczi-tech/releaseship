@@ -759,7 +759,7 @@ ready('a double click on "Remove" takes out one app, and not the one that moves 
 });
 
 ready('the board of the example, and GitHub shows none of its repositories: every app says what cannot be read', async ({ page, live: { shop: { github, origin, expected } } }) => {
-  const example: BoardConfig = JSON.parse(await readFile(new URL('../../examples/monorepo.json', import.meta.url), 'utf8'));
+  const example: BoardConfig = JSON.parse(await readFile(new URL('../../examples/harbor-shop/.github/releaseship.json', import.meta.url), 'utf8'));
   for (const repo of new Set(example.apps.flatMap((a) => [a.repo, ...Object.values(a.versions).map((v) => v.repo)]))) github.people.mona!.hidden.add(repo);
   await page.goto(`${origin}/?board=${INFRA}`);
   await expect(main(page)).toContainText(`There is no board in ${INFRA}, or GitHub does not show it to you.`);
@@ -771,13 +771,15 @@ ready('the board of the example, and GitHub shows none of its repositories: ever
   expected.push(/status of 404/); // its workflow is not there either
   await page.goto(`${origin}/?board=harbor-shop/board`);
   await expect(main(page)).toContainText('Runs are not visible for promote.yml: GitHub does not show this to your account, or it does not exist.');
-  await expect(main(page)).toContainText('Blocked versions are not known for "cluster": the configuration names no file for them.');
-  for (const { name } of example.apps) {
-    await expect(row(page, name)).toContainText(`Version not readable: GitHub does not show ${INFRA} to your account, or it does not exist.`);
+  await expect(main(page)).toContainText('Blocked versions are not known for "cluster": k8s/blocked.yaml on branch main of harbor-shop/board cannot be read.');
+  const shipped = example.apps.filter((a) => a.versions.prod);
+  expect(shipped.length).toBeGreaterThan(9);
+  for (const { name, versions } of shipped) {
+    await expect(row(page, name)).toContainText(`Version not readable: GitHub does not show ${versions.prod!.repo} to your account, or it does not exist.`);
     await expect(row(page, name).getByRole('checkbox')).toHaveCount(0);
   }
   await expect(page.getByRole('img', { name: 'Healthy' })).toHaveCount(0);
-  await expect(page.getByRole('columnheader', { name: /^Production/ })).toContainText(`0 healthy, ${example.apps.length} not known`);
+  await expect(page.getByRole('columnheader', { name: /^Production/ })).toContainText(`0 healthy, ${shipped.length} not known`);
 });
 
 ready('a release from last evening, opened in the morning: what became of it is there, and nothing else claims a failure', async ({ page, live: { shop: { github, commits: { now, next } }, pass } }) => {

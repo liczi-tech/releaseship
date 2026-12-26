@@ -55,8 +55,8 @@ npm run dev      # http://127.0.0.1:8791/demo.html
 npm run bundle   # or one HTML file: dist/releaseship-demo.html
 ```
 
-The card **Try it** has five stories, from a commit to production to a migration that stays. The shop in it is a real board file:
-[examples/harbor-shop](examples/harbor-shop/.github/releaseship.json).
+The card **Try it** has five stories, from a commit to production to a migration that stays. The shop in it is the one of
+[examples/harbor-shop](examples/harbor-shop/README.md).
 
 ## Use it on your repositories
 
@@ -65,9 +65,10 @@ that something is missing. In short:
 
 1. **Your pipeline.** The board starts a workflow that you own, and shows the results that Argo CD reports to GitHub.
    What both have to do: [docs/requirements.md](docs/requirements.md). This is most of the work, and it is useful
-   without the board.
+   without the board. [examples/harbor-shop](examples/harbor-shop/README.md) is a repository with all of it to copy, and its script is an
+   action that you use. Not yet proven on a real cluster as a whole.
 2. **One file.** `.github/releaseship.json` in the repository with that workflow lists environments, targets and apps.
-   Start from [examples/monorepo.json](examples/monorepo.json) or [examples/tag-per-app.json](examples/tag-per-app.json).
+   Start from the one of [Harbor Shop](examples/harbor-shop/.github/releaseship.json) or [examples/tag-per-app.json](examples/tag-per-app.json).
    Every field: [docs/configuration.md](docs/configuration.md).
 3. **The page and its GitHub App.** Liczi Tech runs one at `https://releaseship.dev/`, still in a trial. You can also run
    the same page [yourself](docs/hosting.md), with [an App of your own](docs/github-app.md#the-app-people-sign-in-with).

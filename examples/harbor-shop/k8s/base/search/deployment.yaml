@@ -1,0 +1,19 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: search
+spec:
+  selector:
+    matchLabels: { app: search }
+  template:
+    metadata:
+      labels: { app: search }
+    spec:
+      containers:
+      - name: search
+        image: ghcr.io/harbor-shop/search
+        ports:
+        - containerPort: 8080
+        # Without it every version is healthy as soon as it starts.
+        readinessProbe:
+          httpGet: { path: /ready, port: 8080 }

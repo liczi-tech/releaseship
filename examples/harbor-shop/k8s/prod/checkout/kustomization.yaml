@@ -1,0 +1,8 @@
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+resources:
+- ../../base/checkout
+images:
+- name: ghcr.io/harbor-shop/checkout
+  newTag: sha-127252acceeed4bbf5011b7b11714148874290d0
+  digest: sha256:a6077f12164f8a79fe9f7d355def5e4a9e533ca55084424ac999b44ff14444e0

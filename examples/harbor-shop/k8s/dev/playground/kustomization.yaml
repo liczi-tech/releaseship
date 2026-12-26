@@ -1,0 +1,8 @@
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+resources:
+- ../../base/playground
+images:
+- name: ghcr.io/harbor-shop/playground
+  newTag: sha-b2e47bf5044f2676afc14df325696b31aa6f24d4
+  digest: sha256:23ac39d9b8f70bf747b796457c933f7539018df5fcd4694c51cbc52b51bbb8a7

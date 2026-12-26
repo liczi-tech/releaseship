@@ -1,0 +1,19 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: outlet
+spec:
+  selector:
+    matchLabels: { app: outlet }
+  template:
+    metadata:
+      labels: { app: outlet }
+    spec:
+      containers:
+      - name: outlet
+        image: ghcr.io/harbor-shop/storefront
+        ports:
+        - containerPort: 8080
+        # Without it every version is healthy as soon as it starts.
+        readinessProbe:
+          httpGet: { path: /ready, port: 8080 }

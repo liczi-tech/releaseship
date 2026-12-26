@@ -18,11 +18,12 @@ It is the infrastructure repository, with the paths it has there:
 | Path | What |
 | --- | --- |
 | `.github/releaseship.json` | the board, from 19. The one place that lists apps, files, environments and gates |
-| `.github/workflows/release.yml` | the inputs, the name of the run, the job `plan`, one job per app. No logic: each job checks the repository out and uses the action |
+| `.github/workflows/promote.yml` | the inputs, the name of the run, the job `plan`, one job per app. No logic: each job checks the repository out and uses the action |
 | `k8s/<environment>/<app>/kustomization.yaml` | one image entry with tag and digest, `../../base/<app>` for the rest |
 | `k8s/blocked.yaml` | `blocked: []` |
 | `argocd/applications/` | one plain Application per app and environment, with the annotations and sync settings of the requirements |
 | `argocd/notifications.yaml` | the four cases of part 4 of the requirements. Placeholders where a key belongs |
+| `for-the-code-repository/release.yml` | gives a version its number, for a board with `release` |
 | `for-the-code-repository/build.yml` | builds once per commit and writes the version with its digest for the first environment. An image that exists is never built again, and no address of an environment is built in |
 | `README.md` | what to change, in which order, what only a person can do, and the way with two environments |
 
@@ -61,6 +62,10 @@ A project can have rules that no other has, such as a step in the database that 
 
 `plan` checks the whole list and shows it. `release` does one app and waits for the result. It reads `.github/releaseship.json` at the
 commit of the click for everything about apps and environments.
+
+Changed while building: the workflow is called `promote.yml`, because the board file of 19 says so and `release.yml` is the one that gives numbers. The target by tag of the website is
+only in the demo, because a real board refuses a target in another repository. An app that has only production, such as Reports, can go back and cannot get a new version: there is no
+environment before it whose image could be taken. A release that ended without a tag counts only after a minute, because the board starts both workflows at the same moment.
 
 Everything under "How it should behave" in the [requirements](../requirements.md#2-the-workflow) holds. What is new or easy to get wrong:
 

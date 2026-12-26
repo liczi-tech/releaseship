@@ -44,7 +44,7 @@ Status is one of: ready, waiting, in progress, in review, done.
 | 05 | [Live end to end, and the documents](tasks/05-live-end-to-end.md) | 02, 04, 09 | done | agent |
 | 06 | [The static page, and signing in](tasks/06-static-page.md), built before 04 | 02, 03 | done | agent |
 | 07 | [One public board for everybody](tasks/07-hosted.md), two pull requests | C | waiting | agent |
-| 08 | [The release workflow and the Argo CD settings](tasks/08-template.md) as a complete example in `examples/harbor-shop/`, and the release script as an action that every project uses | C, 19, 20, 22b | waiting | agent |
+| 08 | [The release workflow and the Argo CD settings](tasks/08-template.md) as a complete example in `examples/harbor-shop/`, and the release script as an action that every project uses | C, 19, 20, 22b | in review | agent |
 | 09 | [Fewer requests for the first read](tasks/09-fewer-requests.md) | 06 | done | agent |
 | 10 | [One version in several places, and several images in one place](tasks/10-shared-versions.md): the same number for each place, results under another name, older versions with a number. Part 1, the rules, comes with 22a | 22b | waiting | agent |
 | 11 | [The page finds your boards](tasks/11-find-boards.md), taken out of 07 on 24 December 2026 | 05, 06 | in review | agent |
@@ -52,7 +52,7 @@ Status is one of: ready, waiting, in progress, in review, done.
 | 14 | [How far a release is](tasks/14-progress.md): a bar from the click to the result, and one link to GitHub | 05, 13 | in review | agent |
 | 17 | [A quiet matrix](tasks/17-quiet-matrix.md): while an app deploys, its cell shows only the bar | 14 | done | agent |
 | 18 | [Release to more than one environment](tasks/18-several-environments.md): the rules, the screen, the demo. Also the choice by column, the apps by name, and the demo from the sign-in | 17 | done | agent |
-| 19 | [A demo that people can play with](tasks/19-demo.md): commits, stories, a configuration change. Also the link in the README | 22a | in review | agent |
+| 19 | [A demo that people can play with](tasks/19-demo.md): commits, stories, a configuration change. Also the link in the README | 22a | done | agent |
 | 20 | [The live board releases to more than one environment](tasks/20-live-environments.md) | 22b | done | agent |
 | 21 | [A skill that sets a project up](tasks/21-setup-skill.md) and fits it to what the project needs, the check of a board file, and the prompt in the README | 08 | waiting | agent |
 | 22a | [Released versions, part 1](tasks/22-released-versions.md): the rules, the screen, the demo. The release workflow of the app gives a version its number, and only versions with one go further | 18 | done | agent |

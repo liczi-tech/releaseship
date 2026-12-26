@@ -1,0 +1,101 @@
+# For the repository of the code, as .github/workflows/build.yml. One image for each app that a commit changed, built once,
+# and its version with the digest for the first environment. Everything after that is a release.
+name: Build
+on:
+  push:
+    branches: [main]
+
+permissions: {}
+
+jobs:
+  build:
+    name: ${{ matrix.app }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    permissions:
+      contents: read
+      packages: write
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          # `places`: the folders in k8s/dev of the infrastructure repository that run this image.
+          - { app: storefront, folder: web/storefront, places: storefront outlet }
+          - { app: catalog, folder: services/catalog, places: catalog }
+          - { app: checkout, folder: services/checkout, places: checkout }
+          - { app: payments, folder: services/payments, places: payments }
+          - { app: search, folder: services/search, places: search }
+    env:
+      IMAGE: ghcr.io/${{ github.repository_owner }}/${{ matrix.app }}
+      FOLDER: ${{ matrix.folder }}
+      PLACES: ${{ matrix.places }}
+      BEFORE: ${{ github.event.before }}
+      INFRA: ${{ github.repository_owner }}/infra
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - id: changed
+        run: |
+          if git cat-file -e "$BEFORE^{commit}" 2>/dev/null && git diff --quiet "$BEFORE" "$GITHUB_SHA" -- "$FOLDER" libs; then
+            echo "Nothing changed in $FOLDER and libs."
+          else
+            echo "yes=true" >> "$GITHUB_OUTPUT"
+          fi
+      - name: Build it, unless this commit has an image already
+        if: steps.changed.outputs.yes
+        id: image
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          echo "$GH_TOKEN" | docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
+          digest() { docker buildx imagetools inspect "$IMAGE:sha-$GITHUB_SHA" --format '{{.Manifest.Digest}}'; }
+          if ! digest 2>/dev/null; then
+            docker buildx build --push --tag "$IMAGE:sha-$GITHUB_SHA" --file "$FOLDER/Dockerfile" .
+          fi
+          echo "digest=$(digest)" >> "$GITHUB_OUTPUT"
+      - name: The key that may write to the infrastructure repository
+        if: steps.changed.outputs.yes
+        id: infra
+        uses: actions/create-github-app-token@acaece7d8da19e4b5d04e168913c70a76932682e # v3.5.0
+        with:
+          client-id: ${{ vars.DEV_APP_CLIENT_ID }}
+          private-key: ${{ secrets.DEV_APP_PRIVATE_KEY }}
+          owner: ${{ github.repository_owner }}
+          repositories: infra
+          permission-contents: write
+      - name: Write the version for the first environment
+        if: steps.changed.outputs.yes
+        env:
+          GH_TOKEN: ${{ steps.infra.outputs.token }}
+          CODE_TOKEN: ${{ github.token }}
+          DIGEST: ${{ steps.image.outputs.digest }}
+        run: |
+          [[ $DIGEST =~ ^sha256:[0-9a-f]{64}$ ]]
+          gh auth setup-git
+          git config --global user.name "github-actions[bot]"
+          git config --global user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          for try in 1 2 3 4 5 6 7 8; do
+            rm -rf "$RUNNER_TEMP/infra"
+            git clone --quiet --depth 1 "https://github.com/$INFRA" "$RUNNER_TEMP/infra"
+            # What Dev runs can be newer than this checkout.
+            GH_TOKEN="$CODE_TOKEN" git fetch --quiet "https://github.com/$GITHUB_REPOSITORY" main
+            for place in $PLACES; do
+              file="$RUNNER_TEMP/infra/k8s/dev/$place/kustomization.yaml"
+              now=$(sed -nE 's/^ +newTag: sha-([0-9a-f]{40})$/\1/p' "$file")
+              # A build that took longer must not bring back an older version.
+              if [ -n "$now" ] && git merge-base --is-ancestor "$GITHUB_SHA" "$now" 2>/dev/null; then
+                echo "$place has $now already, which is not older."
+                continue
+              fi
+              (cd "$(dirname "$file")" && kustomize edit set image "$IMAGE:sha-$GITHUB_SHA@$DIGEST")
+            done
+            cd "$RUNNER_TEMP/infra"
+            git diff --quiet && exit 0
+            git commit --quiet --all --message "Dev: $PLACES sha-${GITHUB_SHA:0:7}"
+            git push --quiet && exit 0
+            cd "$GITHUB_WORKSPACE"
+            sleep "$((RANDOM % 5 + try))"
+          done
+          exit 1

@@ -1,0 +1,8 @@
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+resources:
+- ../../base/payments
+images:
+- name: ghcr.io/harbor-shop/payments
+  newTag: sha-280ebfacf43bb2024a3e3a063855c0b40615f5f2
+  digest: sha256:8beca7413fa03b1f506ec27add7dd454268e7af8fa5b98928aa3850404d685fe
