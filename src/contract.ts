@@ -223,6 +223,10 @@ export interface BoardList {
   install: string | null;
 }
 
+/** One thing to do in a story. `go`: where on the board, `app` null for the dashboard. `commit`: the app that needs a new commit for it. */
+export interface Step { text: string; done: boolean; go?: { app: AppId | null; env: EnvId }; commit?: AppId }
+export interface Story { id: string; title: string; about: string; steps: Step[] }
+
 export interface Source {
   /** null until the first read. The same reference until something changed. */
   getSnapshot(): Snapshot | null;
@@ -249,4 +253,8 @@ export interface Source {
   unblock?(app: AppId, version: Version): void;
   /** Demo only: the next deployment fails. */
   failNext?(on: boolean): void;
+  /** Demo only: a new commit in an app, which the pipeline deploys to the first environment. */
+  commit?(app: AppId): void;
+  /** Demo only: ways to try the board. The same reference until something changed. */
+  getStories?(): Story[];
 }

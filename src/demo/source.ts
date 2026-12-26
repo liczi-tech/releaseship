@@ -1,9 +1,11 @@
 // The simulated source: invented data, and deployments that take three phases and can be made to fail.
-import { Refused, type AppId, type EnvId, type Part, type Place, type Problem, type ProblemCode, type Release, type ReleaseRequest, type Releasing, type Run, type RunItem, type Snapshot, type Source, type Version } from '../contract.ts';
+import { Refused, type AppId, type EnvId, type Part, type Place, type Problem, type ProblemCode, type Release, type ReleaseRequest, type Releasing, type Run, type RunItem, type Snapshot, type Source, type Story, type Version } from '../contract.ts';
 import { deployMode, envName, lastEnv, releaseAction, releaseFirst, sameCode, toRelease, versionLabel, whyNot } from '../model.ts';
 import * as shop from './data.ts';
+import * as plot from './plot.ts';
 
-type DemoData = Pick<typeof shop, 'config' | 'state'>;
+/** The plot belongs to one shop. Another one has no commits and no stories, and breaks only on demand. */
+type DemoData = Pick<typeof shop, 'config' | 'state'> & { plot?: typeof plot };
 const PHASES = 3;
 const iso = (time: number) => new Date(time).toISOString();
 
@@ -62,7 +64,7 @@ function objection(s: Snapshot, env: EnvId, item: Pick<RunItem, 'app' | 'from' |
   return action ? null : no(code, `${app.name} ${versionLabel(s, app.id, item.to ?? '')} ${text}`);
 }
 
-export function createDemoSource({ data = shop, now = Date.now, phaseMs = 1300 }: { data?: DemoData; now?: () => number; phaseMs?: number } = {}): Source {
+export function createDemoSource({ data = { ...shop, plot }, now = Date.now, phaseMs = 1300 }: { data?: DemoData; now?: () => number; phaseMs?: number } = {}): Source {
   let snapshot = firstSnapshot(data, now());
   let failing = false;
   let count = 0;
@@ -74,6 +76,27 @@ export function createDemoSource({ data = shop, now = Date.now, phaseMs = 1300 }
     withRun(s, id, (run) => ({ ...run, items: run.items.map((i) => (which(i) ? { ...i, ...patch } : i)) }));
 
   const appOf = (id: AppId) => snapshot.config.apps.find((a) => a.id === id)!;
+  /** The number that the release of a version will give it. */
+  const numbers = new Map(Object.entries(data.state.releases).flatMap(([app, all]) => all.map((r) => [`${app}@${r.version}`, r.number] as const)));
+
+  /** A new commit of an app, in every place of its code. The pipeline brings it to the first environment. */
+  function commit(id: AppId) {
+    const { config } = snapshot;
+    const env = config.environments[0]!.id;
+    const places = config.apps.filter((a) => a.id === id || (appOf(id) && sameCode(config, a, appOf(id)))).filter((a) => env in a.versions).map((a) => a.id);
+    if (places.length === 0) return;
+    const newest = snapshot.releases[id]![0]!;
+    const planned = places.flatMap((p) => data.plot!.commits[p] ?? []).find((c) => !snapshot.releases[id]!.some((r) => r.version === c.sha));
+    const { sha, number, title, ...more } = planned ?? { sha: (0x5a1f03 + 0x9e37 * (commitsMade += 1)).toString(16).padStart(7, '0'), number: numbers.get(`${id}@${newest.version}`)!.replace(/\d+$/, (n) => String(Number(n) + 1)), title: 'Small fix' };
+    const at = iso(now());
+    const put = (health: Place['health']) => Object.fromEntries(places.filter((p) => health === 'syncing' || snapshot.apps[p]![env]!.version === sha).map((p) => [p, { ...snapshot.apps[p], [env]: { version: sha, at, health } }]));
+    const release = (p: AppId): Release => ({ version: sha, label: sha, commit: sha, title, by: 'You', at, migration: false, ...more, ...(snapshot.releases[p]![0]!.numbers ? { numbers: [] } : {}) });
+    for (const p of places) numbers.set(`${p}@${sha}`, number);
+    write({ ...snapshot, releases: { ...snapshot.releases, ...Object.fromEntries(places.map((p) => [p, [release(p), ...snapshot.releases[p]!]])) }, apps: { ...snapshot.apps, ...put('syncing') } });
+    setTimeout(() => write({ ...snapshot, apps: { ...snapshot.apps, ...put('healthy') } }), phaseMs);
+  }
+  let commitsMade = 0;
+  let told: { of: Snapshot; stories: Story[] } | null = null;
   /** Deployments that wait for a release, by one of the places of its code and the version. */
   const waiting = new Map<string, ((ok: boolean) => void)[]>();
   /** The release workflow of an app. In the end the version has its number in all places of the same code. */
@@ -83,7 +106,7 @@ export function createDemoSource({ data = shop, now = Date.now, phaseMs = 1300 }
     const told = (state: Releasing['state']) => [...others(), ...places.map((app) => ({ app, version, state, url: null }))];
     write({ ...snapshot, releasing: told('running') });
     setTimeout(() => {
-      const number = data.state.releases[id]!.find((r) => r.version === version)!.number!;
+      const number = numbers.get(`${id}@${version}`)!;
       write(fail ? { ...snapshot, releasing: told('failed') } : {
         ...snapshot, releasing: others(),
         releases: { ...snapshot.releases, ...Object.fromEntries(places.map((p) => [p, snapshot.releases[p]!.map((r) => (r.version === version ? { ...r, numbers: [number], label: `v${number}` } : r))])) },
@@ -103,7 +126,8 @@ export function createDemoSource({ data = shop, now = Date.now, phaseMs = 1300 }
   function play(id: string, request: ReleaseRequest, item: RunItem) {
     const { env, block, blockAlso = [] } = request;
     const { app, from, to, part } = item;
-    const fail = failing;
+    let fail = failing;
+    let reason: string | null = null;
     failing = false;
     const me = (i: RunItem) => i.app === app;
     const later = (phase: number) => setTimeout(() => {
@@ -111,7 +135,7 @@ export function createDemoSource({ data = shop, now = Date.now, phaseMs = 1300 }
       const time = now() - Date.parse(snapshot.runs.find((r) => r.id === id)!.at);
       let next = finishDeployment(snapshot, { app, env, to: to!, by: 'You', at: iso(now()) }, !fail);
       if (block && !fail) next = { ...next, blocked: { ...next.blocked, ...Object.fromEntries([app, ...blockAlso].map((a) => [`${a}@${from}`, block])) } };
-      over(withItems(next, id, me, fail ? { state: 'failed', result: 'failed' } : { state: 'done', part: 4, result: 'done', took: time }), !fail);
+      over(withItems(next, id, me, fail ? { state: 'failed', result: 'failed', ...(reason ? { notes: [reason] } : {}) } : { state: 'done', part: 4, result: 'done', took: time }), !fail);
     }, phaseMs);
     function over(next: Snapshot, ok: boolean) {
       // Checked again right before its turn: the world may have changed while it waited.
@@ -121,7 +145,11 @@ export function createDemoSource({ data = shop, now = Date.now, phaseMs = 1300 }
       write(withRun(next, id, (run) => (run.items.some(isOpen) ? run : { ...run, status: run.items.every((i) => i.state === 'done') ? 'done' : 'failed' })));
       if (goes) play(id, { ...request, block: null }, turn);
     }
-    gate(env, item, (ok) => { if (ok) later(1); else over(withItems(snapshot, id, me, { state: 'failed', notes: ['Its release failed, so nothing was deployed.'] }), false); });
+    gate(env, item, (ok) => {
+      reason = data.plot?.breaks(snapshot, app, env, to!) ?? null; // as the environment is at its turn
+      fail ||= reason !== null;
+      if (ok) later(1); else over(withItems(snapshot, id, me, { state: 'failed', notes: ['Its release failed, so nothing was deployed.'] }), false);
+    });
   }
 
   async function release(request: ReleaseRequest) {
@@ -168,5 +196,9 @@ export function createDemoSource({ data = shop, now = Date.now, phaseMs = 1300 }
       write({ ...snapshot, blocked });
     },
     failNext: (on) => { failing = on; },
+    ...(data.plot ? {
+      commit,
+      getStories: () => { if (told?.of !== snapshot) told = { of: snapshot, stories: data.plot!.stories(snapshot) }; return told!.stories; },
+    } : {}),
   };
 }

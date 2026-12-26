@@ -54,7 +54,7 @@ test('six steps point at the real thing, change nothing, and end where the perso
   await page.getByRole('combobox', { name: 'App' }).selectOption('checkout');
   await start(page).click();
   const nav = page.locator('nav a', { hasText: 'Deployments' });
-  const targets = [appRow(page, 'Checkout'), page.locator('.matrix thead tr'), appRow(page, 'Checkout').locator('td.what'), page.locator('.list'), nav, page.locator('.stage', { has: page.locator('button', { hasText: 'Roll back' }) })];
+  const targets = [appRow(page, 'Outlet'), page.locator('.matrix thead tr'), appRow(page, 'Outlet').locator('td.what'), page.locator('.list'), nav, page.locator('.stage', { has: page.locator('button', { hasText: 'Roll back' }) })];
   for (const [i, title] of STEPS.entries()) {
     await expect(step(page).getByRole('heading')).toHaveText(title);
     await expect(step(page)).toContainText(`${i + 1} of 6`);

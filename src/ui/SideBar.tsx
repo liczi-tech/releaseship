@@ -4,7 +4,7 @@ import type { AppId, EnvId, Snapshot, Viewer } from '../contract.ts';
 import { appStatus } from '../model.ts';
 import type { Page } from './context.ts';
 import { Logo } from './marks.tsx';
-import { Maker } from './parts.tsx';
+import { Maker, Select } from './parts.tsx';
 
 const THEMES = [['auto', 'Auto'], ['light', 'Light'], ['dark', 'Dark']] as const;
 
@@ -17,6 +17,13 @@ function Themes() {
     setNow(to);
   };
   return <div className="themes" role="group" aria-label="Theme">{THEMES.map(([id, name]) => <button key={id} type="button" aria-pressed={now === id} onClick={() => choose(id)}>{name}</button>)}</div>;
+}
+
+/** Something new for the pipeline. */
+function Commit({ apps, commit }: { apps: Snapshot['config']['apps']; commit: (app: AppId) => void }) {
+  const [app, setApp] = useState(apps[0]!.id);
+  return <div className="commit"><Select aria-label="Where the new commit goes" value={app} onChange={(e) => setApp(e.target.value)}>{apps.map((a) => <option key={a.id} value={a.id}>{a.name}</option>)}</Select>
+    <button className="btn quiet" onClick={() => commit(app)}>New commit</button></div>;
 }
 
 /** The colour of the dot, and what it says to a screen reader. */
@@ -32,9 +39,9 @@ function dot(snapshot: Snapshot, app: Snapshot['config']['apps'][number], env: E
   }
 }
 
-interface Props { snapshot: Snapshot | null; /** Of which environment the dots tell. Null while there is no board. */ goal: EnvId | null; link: (path: string) => string; app: AppId | null; page: Page; failing: boolean; setFailing?: ((on: boolean) => void) | undefined; /** Null: nobody is signed in, or there is no sign-in. */ viewer: Viewer | null; signOut?: (() => void) | undefined; /** From the demo: the page with the sign-in. */ home?: string | undefined }
+interface Props { snapshot: Snapshot | null; /** Of which environment the dots tell. Null while there is no board. */ goal: EnvId | null; link: (path: string) => string; app: AppId | null; page: Page; failing: boolean; setFailing?: ((on: boolean) => void) | undefined; commit?: ((app: AppId) => void) | undefined; /** Null: nobody is signed in, or there is no sign-in. */ viewer: Viewer | null; signOut?: (() => void) | undefined; /** From the demo: the page with the sign-in. */ home?: string | undefined }
 
-export function SideBar({ snapshot, goal, link: address, app, page, failing, setFailing, viewer, signOut, home }: Props) {
+export function SideBar({ snapshot, goal, link: address, app, page, failing, setFailing, commit, viewer, signOut, home }: Props) {
   const apps = snapshot?.config.apps ?? [];
   const link = (path: string, key: string, name: string, here: boolean) => <a href={address(path)} data-key={key} aria-current={here ? 'page' : undefined}>{name}</a>;
   return (
@@ -53,6 +60,7 @@ export function SideBar({ snapshot, goal, link: address, app, page, failing, set
         {snapshot?.kind === 'demo' ? (
           <div className="demo"><p><strong>Demo.</strong> Invented shop, nothing is deployed.</p>
             {setFailing ? <label><input type="checkbox" checked={failing} onChange={(e) => setFailing(e.target.checked)} /> Make the next deployment fail</label> : null}
+            {commit ? <Commit apps={apps.filter((a) => snapshot.config.environments[0]!.id in a.versions)} commit={commit} /> : null}
             {home ? <a href={home}>Back to the sign-in</a> : null}</div>
         ) : null}
         {viewer ? <p className="who"><span title={viewer.name ?? undefined}>Signed in as <strong>{viewer.login}</strong></span><button className="link" onClick={signOut}>Sign out</button></p> : null}
