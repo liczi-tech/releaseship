@@ -8,6 +8,10 @@ This list comes from building such a workflow and trying it on GitHub with Argo 
 cluster, with failing and hanging migrations and pods that never get ready. "Seen" marks what went wrong
 without the setting. It covers the `pin` target; a `tag` app needs only parts 1 and 4.
 
+**You do not have to write it.** [examples/harbor-shop](../examples/harbor-shop/README.md) is a repository to copy, and the script in it is an
+[action](../release/action.yml) that does everything in part 2. A rule that only your project has is a program of its own that the action asks. This page says what a
+workflow of your own has to do.
+
 ## Checklist
 
 - [ ] An image is built once per commit and pinned by tag **and** digest.
@@ -22,7 +26,8 @@ without the setting. It covers the `pin` target; a `tag` app needs only parts 1 
 ## 1. Images and versions
 
 - **The tag names a commit**, for example `sha-<40 characters>`. Without it the board cannot show changes.
-- **Tag and digest move together.** A tag can be overwritten, a digest cannot.
+- **Tag and digest move together.** A tag can be overwritten, a digest cannot. When you add a second tag with `docker buildx imagetools create`, give it
+  `--prefer-index=false`. Seen: without it an image that has no index gets another digest.
 - **The version is a line in Git**, one file per app and environment. The history of that file is the release
   history, so there is no database.
 
@@ -69,6 +74,8 @@ How it should behave:
   [cancels a waiting run](https://docs.github.com/en/actions/how-tos/write-workflows/choose-when-workflows-run/control-workflow-concurrency)
   when the next one comes, so an approved release would vanish. With `queue: max` a rollback would queue behind the
   release it should undo.
+- **What was taken back since the click does not go out.** The version of now is not enough to see it: after A, B and back to A it looks unchanged. Look at every commit since the
+  click, or "Re-run failed jobs" brings B back after a rollback.
 - **Push again when `main` has moved.** Every test deployment is a commit, so it moves all day.
 - **"Already there" is not success.** Look up the result of the commit that asked for this version. If it
   failed, write a new commit into the app's folder: Argo CD tries a failed revision only once.
@@ -95,6 +102,7 @@ on:
 ```
 
 - **The name of the run is part of the contract.** From it the board knows that somebody else is releasing this version, and does not start a second release.
+  The deployment finds a release that failed by it too.
 - **The tag goes on exactly `sha`,** with the `tagPrefix` of the app: `checkout-v1.5.0`. A release that first makes a commit of its own, for example with a changelog, and tags that one, gives no number to the version that ran on test.
 - **The tag in Git comes last,** after the number was added to the image. The deployment waits for it.
 - **Build nothing.** The image of this commit gets the number as a second tag, so its digest stays the same.

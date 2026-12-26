@@ -1,0 +1,8 @@
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+resources:
+- ../../base/search
+images:
+- name: ghcr.io/harbor-shop/search
+  newTag: sha-816fa02d5e7df122cead8ba8688994a2d7d0455f
+  digest: sha256:48c87afc0a069ff150f9ea6f151b31c84a27ac656599d8a6dfbf46b5dbe7968a

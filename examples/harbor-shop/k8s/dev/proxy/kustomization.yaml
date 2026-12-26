@@ -1,0 +1,8 @@
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+resources:
+- ../../base/proxy
+images:
+- name: ghcr.io/harbor-shop/proxy
+  newTag: sha-33960f8be736a594b07ffc826d6a270f7f4f3088
+  digest: sha256:44fc757916f600c4c6514aeee94e4d4350e16554ff2f49c103fb2e40a78a6e5a

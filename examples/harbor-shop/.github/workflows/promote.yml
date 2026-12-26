@@ -1,0 +1,123 @@
+# Releases what the board asks for, or a person with "Run workflow". The rules are in the action. This file says who may, and where it runs.
+name: Promote
+run-name: "${{ inputs.dry_run && 'Show' || 'Release' }} ${{ inputs.several || inputs.app }}: ${{ inputs.environment }}"
+
+on:
+  workflow_dispatch:
+    inputs:
+      environment:
+        description: Where to
+        type: choice
+        required: true
+        options: [test, stage, prod]
+      app:
+        description: One app
+        type: choice
+        required: true
+        options: [storefront, outlet, catalog, checkout, payments, search, reports, kafka, postgres, proxy]
+      action:
+        description: Which version
+        type: choice
+        default: what the environment before runs
+        options: [what the environment before runs, the previous version, this version]
+      version:
+        description: For "this version", its commit
+        type: string
+      several:
+        description: Several apps instead, as app@version, app@version
+        type: string
+      in_order:
+        description: Each app waits until the one before runs
+        type: boolean
+      block:
+        description: Block the version that leaves, and why
+        type: string
+      dry_run:
+        description: Only show the plan
+        type: boolean
+      seen:
+        description: Filled in by the board
+        type: string
+
+permissions: {}
+
+jobs:
+  plan:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      statuses: read
+    outputs:
+      apps: ${{ steps.plan.outputs.apps }}
+      list: ${{ steps.plan.outputs.list }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - id: plan
+        uses: liczi-tech/releaseship/release@0000000000000000000000000000000000000000 # put the full commit of the version that you use here
+        with:
+          mode: plan
+          token: ${{ github.token }}
+          environment: ${{ inputs.environment }}
+          app: ${{ inputs.app }}
+          action: ${{ inputs.action }}
+          version: ${{ inputs.version }}
+          several: ${{ inputs.several }}
+          seen: ${{ inputs.seen }}
+          block: ${{ inputs.block }}
+          dry-run: ${{ inputs.dry_run }}
+
+  release:
+    # The board finds the job of an app by this name.
+    name: ${{ matrix.app }}
+    needs: plan
+    if: ${{ !inputs.dry_run }}
+    strategy:
+      matrix:
+        app: ${{ fromJSON(needs.plan.outputs.apps) }}
+      max-parallel: ${{ inputs.in_order && 1 || 20 }}
+      fail-fast: ${{ inputs.in_order }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    # Create it before the first run, for the branch main only. It has the key of the App that may push.
+    environment: release-${{ inputs.environment }}
+    permissions:
+      contents: read
+      statuses: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - id: push
+        uses: actions/create-github-app-token@acaece7d8da19e4b5d04e168913c70a76932682e # v3.5.0
+        with:
+          client-id: ${{ vars.RELEASE_APP_CLIENT_ID }}
+          private-key: ${{ secrets.RELEASE_APP_PRIVATE_KEY }}
+          permission-contents: write
+      # Reads the tags and the release runs of the apps. Not needed without "release" in the file of the board.
+      - id: code
+        uses: actions/create-github-app-token@acaece7d8da19e4b5d04e168913c70a76932682e # v3.5.0
+        with:
+          client-id: ${{ vars.CODE_APP_CLIENT_ID }}
+          private-key: ${{ secrets.CODE_APP_PRIVATE_KEY }}
+          owner: ${{ github.repository_owner }}
+          repositories: |
+            shop
+            platform
+          permission-contents: read
+          permission-actions: read
+      - uses: liczi-tech/releaseship/release@0000000000000000000000000000000000000000 # put the full commit of the version that you use here
+        with:
+          mode: release
+          release-app: ${{ matrix.app }}
+          list: ${{ needs.plan.outputs.list }}
+          token: ${{ github.token }}
+          push-token: ${{ steps.push.outputs.token }}
+          code-token: ${{ steps.code.outputs.token }}
+          environment: ${{ inputs.environment }}
+          block: ${{ inputs.block }}
+          dry-run: ${{ inputs.dry_run }}

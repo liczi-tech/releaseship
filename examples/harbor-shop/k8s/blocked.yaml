@@ -1,0 +1,2 @@
+# Versions that must not go out. The release workflow adds them at the end. To allow one again, delete its entry.
+blocked: []

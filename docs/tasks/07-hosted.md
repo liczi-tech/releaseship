@@ -62,7 +62,7 @@ The page "Set up" of a repository. Three steps, and **each one is useful without
 - **A draft of the file:** one `GET …/git/trees/HEAD?recursive=1`, find the Kustomize files with `images`, guess
   apps and environments from the folders, mark each guess, and put `"dryRun": true` in it. The person copies it,
   opens GitHub's "new file" page and commits it. **The board never writes to a repository.**
-- Step 3 offers the finished workflow and Argo CD settings of task 08 to copy ([decision 32](../decisions.md)).
+- Step 3 leads to the finished workflow and Argo CD settings in [examples/harbor-shop](../../examples/harbor-shop/README.md) ([decision 38](../decisions.md)).
 
 **Who is behind it:** the sign-in page says "ReleaseShip is made and run by Liczi Tech", with links to
 https://liczi.tech, to the source code and to `docs/hosting.md`, which says what is stored. The board keeps the one

@@ -1,0 +1,242 @@
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata:
+  name: stage-storefront
+  namespace: argocd
+  labels: { environment: stage, app: storefront }
+  annotations:
+    argocd.argoproj.io/manifest-generate-paths: .;../../base/storefront
+    notifications.argoproj.io/subscribe.release-running.github: ""
+    notifications.argoproj.io/subscribe.release-done.github: ""
+    notifications.argoproj.io/subscribe.release-failed.github: ""
+spec:
+  project: default
+  source:
+    repoURL: https://github.com/harbor-shop/infra.git
+    targetRevision: main
+    path: k8s/stage/storefront
+  destination:
+    server: https://kubernetes.default.svc
+    namespace: shop-stage
+  syncPolicy:
+    automated: {}
+    retry:
+      limit: 0
+    syncOptions:
+    - CreateNamespace=true
+---
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata:
+  name: stage-outlet
+  namespace: argocd
+  labels: { environment: stage, app: outlet }
+  annotations:
+    argocd.argoproj.io/manifest-generate-paths: .;../../base/outlet
+    notifications.argoproj.io/subscribe.release-running.github: ""
+    notifications.argoproj.io/subscribe.release-done.github: ""
+    notifications.argoproj.io/subscribe.release-failed.github: ""
+spec:
+  project: default
+  source:
+    repoURL: https://github.com/harbor-shop/infra.git
+    targetRevision: main
+    path: k8s/stage/outlet
+  destination:
+    server: https://kubernetes.default.svc
+    namespace: shop-stage
+  syncPolicy:
+    automated: {}
+    retry:
+      limit: 0
+    syncOptions:
+    - CreateNamespace=true
+---
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata:
+  name: stage-catalog
+  namespace: argocd
+  labels: { environment: stage, app: catalog }
+  annotations:
+    argocd.argoproj.io/manifest-generate-paths: .;../../base/catalog
+    notifications.argoproj.io/subscribe.release-running.github: ""
+    notifications.argoproj.io/subscribe.release-done.github: ""
+    notifications.argoproj.io/subscribe.release-failed.github: ""
+spec:
+  project: default
+  source:
+    repoURL: https://github.com/harbor-shop/infra.git
+    targetRevision: main
+    path: k8s/stage/catalog
+  destination:
+    server: https://kubernetes.default.svc
+    namespace: shop-stage
+  syncPolicy:
+    automated: {}
+    retry:
+      limit: 0
+    syncOptions:
+    - CreateNamespace=true
+---
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata:
+  name: stage-checkout
+  namespace: argocd
+  labels: { environment: stage, app: checkout }
+  annotations:
+    argocd.argoproj.io/manifest-generate-paths: .;../../base/checkout
+    notifications.argoproj.io/subscribe.release-running.github: ""
+    notifications.argoproj.io/subscribe.release-done.github: ""
+    notifications.argoproj.io/subscribe.release-failed.github: ""
+spec:
+  project: default
+  source:
+    repoURL: https://github.com/harbor-shop/infra.git
+    targetRevision: main
+    path: k8s/stage/checkout
+  destination:
+    server: https://kubernetes.default.svc
+    namespace: shop-stage
+  syncPolicy:
+    automated: {}
+    retry:
+      limit: 0
+    syncOptions:
+    - CreateNamespace=true
+---
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata:
+  name: stage-payments
+  namespace: argocd
+  labels: { environment: stage, app: payments }
+  annotations:
+    argocd.argoproj.io/manifest-generate-paths: .;../../base/payments
+    notifications.argoproj.io/subscribe.release-running.github: ""
+    notifications.argoproj.io/subscribe.release-done.github: ""
+    notifications.argoproj.io/subscribe.release-failed.github: ""
+spec:
+  project: default
+  source:
+    repoURL: https://github.com/harbor-shop/infra.git
+    targetRevision: main
+    path: k8s/stage/payments
+  destination:
+    server: https://kubernetes.default.svc
+    namespace: shop-stage
+  syncPolicy:
+    automated: {}
+    retry:
+      limit: 0
+    syncOptions:
+    - CreateNamespace=true
+---
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata:
+  name: stage-search
+  namespace: argocd
+  labels: { environment: stage, app: search }
+  annotations:
+    argocd.argoproj.io/manifest-generate-paths: .;../../base/search
+    notifications.argoproj.io/subscribe.release-running.github: ""
+    notifications.argoproj.io/subscribe.release-done.github: ""
+    notifications.argoproj.io/subscribe.release-failed.github: ""
+spec:
+  project: default
+  source:
+    repoURL: https://github.com/harbor-shop/infra.git
+    targetRevision: main
+    path: k8s/stage/search
+  destination:
+    server: https://kubernetes.default.svc
+    namespace: shop-stage
+  syncPolicy:
+    automated: {}
+    retry:
+      limit: 0
+    syncOptions:
+    - CreateNamespace=true
+---
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata:
+  name: stage-kafka
+  namespace: argocd
+  labels: { environment: stage, app: kafka }
+  annotations:
+    argocd.argoproj.io/manifest-generate-paths: .;../../base/kafka
+    notifications.argoproj.io/subscribe.release-running.github: ""
+    notifications.argoproj.io/subscribe.release-done.github: ""
+    notifications.argoproj.io/subscribe.release-failed.github: ""
+spec:
+  project: default
+  source:
+    repoURL: https://github.com/harbor-shop/infra.git
+    targetRevision: main
+    path: k8s/stage/kafka
+  destination:
+    server: https://kubernetes.default.svc
+    namespace: shop-stage
+  syncPolicy:
+    automated: {}
+    retry:
+      limit: 0
+    syncOptions:
+    - CreateNamespace=true
+---
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata:
+  name: stage-postgres
+  namespace: argocd
+  labels: { environment: stage, app: postgres }
+  annotations:
+    argocd.argoproj.io/manifest-generate-paths: .;../../base/postgres
+    notifications.argoproj.io/subscribe.release-running.github: ""
+    notifications.argoproj.io/subscribe.release-done.github: ""
+    notifications.argoproj.io/subscribe.release-failed.github: ""
+spec:
+  project: default
+  source:
+    repoURL: https://github.com/harbor-shop/infra.git
+    targetRevision: main
+    path: k8s/stage/postgres
+  destination:
+    server: https://kubernetes.default.svc
+    namespace: shop-stage
+  syncPolicy:
+    automated: {}
+    retry:
+      limit: 0
+    syncOptions:
+    - CreateNamespace=true
+---
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata:
+  name: stage-proxy
+  namespace: argocd
+  labels: { environment: stage, app: proxy }
+  annotations:
+    argocd.argoproj.io/manifest-generate-paths: .;../../base/proxy
+    notifications.argoproj.io/subscribe.release-running.github: ""
+    notifications.argoproj.io/subscribe.release-done.github: ""
+    notifications.argoproj.io/subscribe.release-failed.github: ""
+spec:
+  project: default
+  source:
+    repoURL: https://github.com/harbor-shop/infra.git
+    targetRevision: main
+    path: k8s/stage/proxy
+  destination:
+    server: https://kubernetes.default.svc
+    namespace: shop-stage
+  syncPolicy:
+    automated: {}
+    retry:
+      limit: 0
+    syncOptions:
+    - CreateNamespace=true

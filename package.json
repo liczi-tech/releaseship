@@ -15,7 +15,8 @@
     "bundle": "node scripts/bundle.mjs",
     "test:browser": "npm run build && npm run bundle && playwright test",
     "build": "tsc --noEmit && vite build",
-    "check": "npm test && npm run test:browser"
+    "test:release": "cd release && python3 -B -m unittest release_test",
+    "check": "npm test && npm run test:release && npm run test:browser"
   },
   "devDependencies": {
     "@playwright/test": "1.66.1",

@@ -93,7 +93,7 @@ Task 03 found these. The page has to survive all of them, and none may look like
 - `grep -rnE "does not connect|nothing here is implemented|not deploy anything yet" -i README.md docs SECURITY.md`
   finds nothing.
 - Every relative link in the changed documents leads to a file that exists. Show the command you used.
-- In a browser test the fake shows none of the repositories of `examples/monorepo.json`: the board names what it
+- In a browser test the fake shows none of the repositories of `examples/harbor-shop`: the board names what it
   cannot read instead of showing an empty or a healthy one.
 - `git diff <merge of 06> --stat -- public/_headers server functions` is empty.
 

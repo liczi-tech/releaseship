@@ -1,0 +1,269 @@
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata:
+  name: prod-storefront
+  namespace: argocd
+  labels: { environment: prod, app: storefront }
+  annotations:
+    argocd.argoproj.io/manifest-generate-paths: .;../../base/storefront
+    notifications.argoproj.io/subscribe.release-running.github: ""
+    notifications.argoproj.io/subscribe.release-done.github: ""
+    notifications.argoproj.io/subscribe.release-failed.github: ""
+spec:
+  project: default
+  source:
+    repoURL: https://github.com/harbor-shop/infra.git
+    targetRevision: main
+    path: k8s/prod/storefront
+  destination:
+    server: https://kubernetes.default.svc
+    namespace: shop-prod
+  syncPolicy:
+    automated: {}
+    retry:
+      limit: 0
+    syncOptions:
+    - CreateNamespace=true
+---
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata:
+  name: prod-outlet
+  namespace: argocd
+  labels: { environment: prod, app: outlet }
+  annotations:
+    argocd.argoproj.io/manifest-generate-paths: .;../../base/outlet
+    notifications.argoproj.io/subscribe.release-running.github: ""
+    notifications.argoproj.io/subscribe.release-done.github: ""
+    notifications.argoproj.io/subscribe.release-failed.github: ""
+spec:
+  project: default
+  source:
+    repoURL: https://github.com/harbor-shop/infra.git
+    targetRevision: main
+    path: k8s/prod/outlet
+  destination:
+    server: https://kubernetes.default.svc
+    namespace: shop-prod
+  syncPolicy:
+    automated: {}
+    retry:
+      limit: 0
+    syncOptions:
+    - CreateNamespace=true
+---
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata:
+  name: prod-catalog
+  namespace: argocd
+  labels: { environment: prod, app: catalog }
+  annotations:
+    argocd.argoproj.io/manifest-generate-paths: .;../../base/catalog
+    notifications.argoproj.io/subscribe.release-running.github: ""
+    notifications.argoproj.io/subscribe.release-done.github: ""
+    notifications.argoproj.io/subscribe.release-failed.github: ""
+spec:
+  project: default
+  source:
+    repoURL: https://github.com/harbor-shop/infra.git
+    targetRevision: main
+    path: k8s/prod/catalog
+  destination:
+    server: https://kubernetes.default.svc
+    namespace: shop-prod
+  syncPolicy:
+    automated: {}
+    retry:
+      limit: 0
+    syncOptions:
+    - CreateNamespace=true
+---
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata:
+  name: prod-checkout
+  namespace: argocd
+  labels: { environment: prod, app: checkout }
+  annotations:
+    argocd.argoproj.io/manifest-generate-paths: .;../../base/checkout
+    notifications.argoproj.io/subscribe.release-running.github: ""
+    notifications.argoproj.io/subscribe.release-done.github: ""
+    notifications.argoproj.io/subscribe.release-failed.github: ""
+spec:
+  project: default
+  source:
+    repoURL: https://github.com/harbor-shop/infra.git
+    targetRevision: main
+    path: k8s/prod/checkout
+  destination:
+    server: https://kubernetes.default.svc
+    namespace: shop-prod
+  syncPolicy:
+    automated: {}
+    retry:
+      limit: 0
+    syncOptions:
+    - CreateNamespace=true
+---
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata:
+  name: prod-payments
+  namespace: argocd
+  labels: { environment: prod, app: payments }
+  annotations:
+    argocd.argoproj.io/manifest-generate-paths: .;../../base/payments
+    notifications.argoproj.io/subscribe.release-running.github: ""
+    notifications.argoproj.io/subscribe.release-done.github: ""
+    notifications.argoproj.io/subscribe.release-failed.github: ""
+spec:
+  project: default
+  source:
+    repoURL: https://github.com/harbor-shop/infra.git
+    targetRevision: main
+    path: k8s/prod/payments
+  destination:
+    server: https://kubernetes.default.svc
+    namespace: shop-prod
+  syncPolicy:
+    automated: {}
+    retry:
+      limit: 0
+    syncOptions:
+    - CreateNamespace=true
+---
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata:
+  name: prod-search
+  namespace: argocd
+  labels: { environment: prod, app: search }
+  annotations:
+    argocd.argoproj.io/manifest-generate-paths: .;../../base/search
+    notifications.argoproj.io/subscribe.release-running.github: ""
+    notifications.argoproj.io/subscribe.release-done.github: ""
+    notifications.argoproj.io/subscribe.release-failed.github: ""
+spec:
+  project: default
+  source:
+    repoURL: https://github.com/harbor-shop/infra.git
+    targetRevision: main
+    path: k8s/prod/search
+  destination:
+    server: https://kubernetes.default.svc
+    namespace: shop-prod
+  syncPolicy:
+    automated: {}
+    retry:
+      limit: 0
+    syncOptions:
+    - CreateNamespace=true
+---
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata:
+  name: prod-reports
+  namespace: argocd
+  labels: { environment: prod, app: reports }
+  annotations:
+    argocd.argoproj.io/manifest-generate-paths: .;../../base/reports
+    notifications.argoproj.io/subscribe.release-running.github: ""
+    notifications.argoproj.io/subscribe.release-done.github: ""
+    notifications.argoproj.io/subscribe.release-failed.github: ""
+spec:
+  project: default
+  source:
+    repoURL: https://github.com/harbor-shop/infra.git
+    targetRevision: main
+    path: k8s/prod/reports
+  destination:
+    server: https://kubernetes.default.svc
+    namespace: shop-prod
+  syncPolicy:
+    automated: {}
+    retry:
+      limit: 0
+    syncOptions:
+    - CreateNamespace=true
+---
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata:
+  name: prod-kafka
+  namespace: argocd
+  labels: { environment: prod, app: kafka }
+  annotations:
+    argocd.argoproj.io/manifest-generate-paths: .;../../base/kafka
+    notifications.argoproj.io/subscribe.release-running.github: ""
+    notifications.argoproj.io/subscribe.release-done.github: ""
+    notifications.argoproj.io/subscribe.release-failed.github: ""
+spec:
+  project: default
+  source:
+    repoURL: https://github.com/harbor-shop/infra.git
+    targetRevision: main
+    path: k8s/prod/kafka
+  destination:
+    server: https://kubernetes.default.svc
+    namespace: shop-prod
+  syncPolicy:
+    automated: {}
+    retry:
+      limit: 0
+    syncOptions:
+    - CreateNamespace=true
+---
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata:
+  name: prod-postgres
+  namespace: argocd
+  labels: { environment: prod, app: postgres }
+  annotations:
+    argocd.argoproj.io/manifest-generate-paths: .;../../base/postgres
+    notifications.argoproj.io/subscribe.release-running.github: ""
+    notifications.argoproj.io/subscribe.release-done.github: ""
+    notifications.argoproj.io/subscribe.release-failed.github: ""
+spec:
+  project: default
+  source:
+    repoURL: https://github.com/harbor-shop/infra.git
+    targetRevision: main
+    path: k8s/prod/postgres
+  destination:
+    server: https://kubernetes.default.svc
+    namespace: shop-prod
+  syncPolicy:
+    automated: {}
+    retry:
+      limit: 0
+    syncOptions:
+    - CreateNamespace=true
+---
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata:
+  name: prod-proxy
+  namespace: argocd
+  labels: { environment: prod, app: proxy }
+  annotations:
+    argocd.argoproj.io/manifest-generate-paths: .;../../base/proxy
+    notifications.argoproj.io/subscribe.release-running.github: ""
+    notifications.argoproj.io/subscribe.release-done.github: ""
+    notifications.argoproj.io/subscribe.release-failed.github: ""
+spec:
+  project: default
+  source:
+    repoURL: https://github.com/harbor-shop/infra.git
+    targetRevision: main
+    path: k8s/prod/proxy
+  destination:
+    server: https://kubernetes.default.svc
+    namespace: shop-prod
+  syncPolicy:
+    automated: {}
+    retry:
+      limit: 0
+    syncOptions:
+    - CreateNamespace=true

@@ -1,0 +1,16 @@
+# Applies the topics that are in the image. It runs again for each version: a Job cannot be changed, so Argo CD replaces it.
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: kafka
+  annotations:
+    argocd.argoproj.io/sync-options: Force=true,Replace=true
+spec:
+  backoffLimit: 0
+  activeDeadlineSeconds: 600
+  template:
+    spec:
+      restartPolicy: Never
+      containers:
+      - name: kafka
+        image: ghcr.io/harbor-shop/kafka

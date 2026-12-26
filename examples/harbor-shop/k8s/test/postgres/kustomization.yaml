@@ -1,0 +1,8 @@
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+resources:
+- ../../base/postgres
+images:
+- name: ghcr.io/harbor-shop/postgres
+  newTag: sha-d09b16dd681f3bae1cb8f28190c3d4e38d6e5ecc
+  digest: sha256:0eae377c96fd30fa7a8f5a638591d3abc5982c63dcdabc5b83215543bfb0d9bc

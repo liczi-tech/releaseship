@@ -1,0 +1,54 @@
+name: Release with ReleaseShip
+description: Checks a list of apps, writes their versions into Git, and waits for what Argo CD reports.
+author: Liczi Tech
+
+# What each input means stands in docs/requirements.md. They come from outside, so they reach the script as variables and never as code.
+inputs:
+  mode: { description: "plan: checks the whole list. release: one app of it", required: true }
+  token: { description: Reads this repository and its commit statuses, required: true }
+  environment: { description: The environment to release to. Only for a board whose target names environments }
+  app: { description: One app, when a person starts the workflow in GitHub }
+  action: { description: Which version of that app }
+  version: { description: The commit of the version, for the action "this version" }
+  several: { description: "app@version, app@version" }
+  seen: { description: What ran there when the person looked }
+  block: { description: Why the version that leaves must not come back }
+  dry-run: { description: "true: shows the plan and releases nothing" }
+  own-check: { description: A program in this repository that may refuse a release }
+  board: { description: The file of the board, default: .github/releaseship.json }
+  release-app: { description: "release: the app of this job" }
+  list: { description: "release: the output list of the plan" }
+  push-token: { description: "release: may push to the branch that Argo CD follows" }
+  code-token: { description: "release: reads the tags and the release runs of the apps. Not needed without release in the board, or when their repositories are public" }
+  number-minutes: { description: So long a version may wait for its number, default: "15" }
+  result-minutes: { description: So long it waits for Argo CD, default: "20" }
+
+outputs:
+  apps: { description: "plan: the apps as a JSON list, for the matrix", value: "${{ steps.run.outputs.apps }}" }
+  list: { description: "plan: what was checked, for the jobs of the apps", value: "${{ steps.run.outputs.list }}" }
+
+runs:
+  using: composite
+  steps:
+    - id: run
+      shell: bash
+      run: python3 -B "$GITHUB_ACTION_PATH/release.py" "$MODE"
+      env:
+        MODE: ${{ inputs.mode }}
+        TOKEN: ${{ inputs.token }}
+        ENVIRONMENT: ${{ inputs.environment }}
+        APP: ${{ inputs.app }}
+        ACTION: ${{ inputs.action }}
+        VERSION: ${{ inputs.version }}
+        SEVERAL: ${{ inputs.several }}
+        SEEN: ${{ inputs.seen }}
+        BLOCK: ${{ inputs.block }}
+        DRY_RUN: ${{ inputs.dry-run }}
+        OWN_CHECK: ${{ inputs.own-check }}
+        BOARD: ${{ inputs.board }}
+        RELEASE_APP: ${{ inputs.release-app }}
+        LIST: ${{ inputs.list }}
+        PUSH_TOKEN: ${{ inputs.push-token }}
+        CODE_TOKEN: ${{ inputs.code-token }}
+        NUMBER_MINUTES: ${{ inputs.number-minutes }}
+        RESULT_MINUTES: ${{ inputs.result-minutes }}

@@ -4,7 +4,8 @@ From nothing to the first release, in the order somebody does it. When the page 
 the part below that is about exactly this.
 
 ReleaseShip starts a workflow that you own and shows the results that Argo CD reports to GitHub. **Most of the work is in your pipeline, and it is useful
-without the board.** So begin with [what your CI/CD needs](requirements.md), and come back when its checklist is done. To see where this leads, open the
+without the board.** So begin with [what your CI/CD needs](requirements.md), and come back when its checklist is done. If you have no such workflow, copy
+[Harbor Shop](../examples/harbor-shop/README.md): the workflow, the folders and the settings of Argo CD. To see where this leads, open the
 [demo](https://releaseship.dev/demo): it needs no account.
 
 You need an owner of the GitHub organization for the App, and somebody who may write to the repository with the release workflow.
@@ -79,8 +80,8 @@ order:
 A board is one file: `.github/releaseship.json` on the default branch of the repository with the release workflow. It names your environments, the
 workflow and the apps.
 
-1. Copy an example: [several apps in one repository](../examples/monorepo.json), [an app that goes out by tag](../examples/tag-per-app.json),
-   or [four environments with version numbers](../examples/harbor-shop/.github/releaseship.json), which is the shop of the demo.
+1. Copy an example: [several apps, four environments and version numbers](../examples/harbor-shop/.github/releaseship.json), which is the shop of the demo,
+   or [an app that goes out by tag](../examples/tag-per-app.json).
 2. Put your names into it. Every field is in [configuration.md](configuration.md).
 3. **Begin with `"dryRun": true`.** Then the workflow only shows its plan, and nothing is deployed.
 4. Commit it, and open `https://<address>/?board=owner/name`.

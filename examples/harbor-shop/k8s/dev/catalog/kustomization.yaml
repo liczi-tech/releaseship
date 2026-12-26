@@ -1,0 +1,8 @@
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+resources:
+- ../../base/catalog
+images:
+- name: ghcr.io/harbor-shop/catalog
+  newTag: sha-ffa6de158687a8b0d1467518cf7a5b39c96ebcdd
+  digest: sha256:1bb8b77b5f22b7d1e9bf1388e8825cf4690afdb862b842b926439170086a720b
