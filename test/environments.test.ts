@@ -155,19 +155,6 @@ test('the file: the target writes the branch that is read, on each environment t
   assert.deepEqual(onlyStage, wrong('stage'), 'also for an app that never goes to production');
 });
 
-test('the live page refuses the field, because its start would release to production', () => {
-  const found = (environments?: unknown) => {
-    const c = structuredClone(four);
-    c.targets = { cluster: { ...c.targets.cluster as Pin } };
-    if (environments === undefined) delete (c.targets.cluster as Pin).environments; else Object.assign(c.targets.cluster!, { environments });
-    for (const a of c.apps) if (a.target !== 'cluster') a.target = null;
-    return validateFoundConfig(c, 'harbor-shop/infra');
-  };
-  assert.deepEqual(found(), []);
-  assert.deepEqual(found(['test', 'stage', 'prod']), ['target "cluster": this page can only release to Production yet. Leave "environments" out.']);
-  for (const wrong of [null, [], ['prod'], 'stage']) assert.ok(found(wrong).includes('target "cluster": this page can only release to Production yet. Leave "environments" out.'), JSON.stringify(wrong));
-});
-
 // ---- a start
 const app = (id: string) => four.apps.find((a) => a.id === id)!;
 const board = (change: (s: Snapshot) => void = () => {}): Snapshot => {

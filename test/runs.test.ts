@@ -315,7 +315,7 @@ test('runs: watching asks for the active ones, and says when an app or the run e
 
 test('runs: a start of this tab is there before GitHub shows it, and one that never shows does not hold its apps for good', async () => {
   const w = gitHub([]);
-  w.runs.started({ id: '1001', target: 'cluster', items: [{ app: 'checkout', from: TWO, to: ONE, mode: 'rollback' }], inOrder: false, dryRun: false, before: new Set() }, INFRA);
+  w.runs.started({ id: '1001', target: 'cluster', env: 'prod', items: [{ app: 'checkout', from: TWO, to: ONE, mode: 'rollback' }], inOrder: false, dryRun: false, before: new Set() }, INFRA);
   const [first] = await w.show();
   assert.deepEqual([first!.status, first!.startedBy, first!.items[0]], ['running', 'board', { app: 'checkout', from: TWO, to: ONE, mode: 'rollback', state: 'waiting', part: 1, url: null }]);
   // Asked for by its number, GitHub says 404 for a few seconds.
@@ -332,13 +332,13 @@ test('runs: a start of this tab is there before GitHub shows it, and one that ne
   assert.ok(w.asked.includes('actions/runs/1001'));
   // Its name does not matter, because this tab knows what it started.
   const shown = gitHub([{ run: run({ display_title: 'Release evil@1' }), jobs: [planned, job('checkout')] }]);
-  shown.runs.started({ id: '1001', target: 'cluster', items: [{ app: 'checkout', from: TWO, to: ONE, mode: 'rollback' }], inOrder: false, dryRun: false, before: new Set() }, INFRA);
+  shown.runs.started({ id: '1001', target: 'cluster', env: 'prod', items: [{ app: 'checkout', from: TWO, to: ONE, mode: 'rollback' }], inOrder: false, dryRun: false, before: new Set() }, INFRA);
   assert.deepEqual((await shown.show()).map((r) => [r.status, r.startedBy, r.items[0]!.to]), [['done', 'board', ONE]]);
 });
 
 test('runs: a start without an id takes only a new run of the same person with the same list', async () => {
   const mine = { actor: { id: 1, login: 'mona' }, status: 'in_progress', conclusion: null };
-  const start = (before: string[] = []) => ({ id: null, target: 'cluster', items: [{ app: 'checkout', from: ONE, to: TWO, mode: 'deploy' as const }], inOrder: false, dryRun: false, before: new Set(before) });
+  const start = (before: string[] = []) => ({ id: null, target: 'cluster', env: 'prod', items: [{ app: 'checkout', from: ONE, to: TWO, mode: 'deploy' as const }], inOrder: false, dryRun: false, before: new Set(before) });
   const by = async (more: object, before?: string[]) => { const w = gitHub([{ run: run({ ...mine, ...more }), jobs: [] }]); w.runs.started(start(before), INFRA); return (await w.show())[0]?.startedBy; };
   assert.equal(await by({}), 'board');
   assert.equal(await by({ display_title: 'Release checkout@sha-2222222' }), 'board');

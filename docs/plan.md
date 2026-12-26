@@ -16,9 +16,8 @@ sees their own projects, or runs the same page with an App of their own.
 - **Works:** the board as a demo on invented data at `https://releaseship.dev/demo`, and as a live page. It signs people in with GitHub, lists the
   boards a person can open, reads GitHub by itself, starts releases and shows how far they are. Two real boards with two environments use it.
 - **Proven on real clusters** (C, December 2026): a release, a repeated click, a refusal, a rollback with a block, and a broken version.
-- **Only the last environment can be released to.** A board can show up to 5.
-- **Next:** several environments on the live board (20) and the demo to show (19), then the template (08) and
-  the skill (21). Until 20 is done the live board releases only to the last environment, and says so when a file has more than two.
+- **A board can release to every environment but the first,** when its file says so. Until then only to the last one. It can show up to 5.
+- **Next:** the demo to show (19), then the template (08) and the skill (21). Several environments and the numbers are proven only against the GitHub of our tests (H).
 
 ## Milestones
 
@@ -54,7 +53,7 @@ Status is one of: ready, waiting, in progress, in review, done.
 | 17 | [A quiet matrix](tasks/17-quiet-matrix.md): while an app deploys, its cell shows only the bar | 14 | done | agent |
 | 18 | [Release to more than one environment](tasks/18-several-environments.md): the rules, the screen, the demo. Also the choice by column, the apps by name, and the demo from the sign-in | 17 | done | agent |
 | 19 | [A demo that people can play with](tasks/19-demo.md): commits, stories, a configuration change. Also the link in the README | 22a | waiting | agent |
-| 20 | [The live board releases to more than one environment](tasks/20-live-environments.md) | 22b | waiting | agent |
+| 20 | [The live board releases to more than one environment](tasks/20-live-environments.md) | 22b | in review | agent |
 | 21 | [A skill that sets a project up](tasks/21-setup-skill.md) and fits it to what the project needs, the check of a board file, and the prompt in the README | 08 | waiting | agent |
 | 22a | [Released versions, part 1](tasks/22-released-versions.md): the rules, the screen, the demo. The release workflow of the app gives a version its number, and only versions with one go further | 18 | done | agent |
 | 22b | [Released versions, part 2](tasks/22-released-versions.md#part-2-the-live-board): the live board starts the release workflow and reads the tags. Enough for a board with two environments | 22a | in review | agent |

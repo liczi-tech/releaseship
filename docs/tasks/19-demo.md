@@ -71,7 +71,7 @@ changed: "Send /pay to payments-v2".
 - Contract: `Release.configuration?: boolean | null`. true: every change in it is configuration and nothing else. null or missing: nothing is
   said, because only a proven "only" may be written.
 - In the list and the dialog the tag stands only when all releases in between have it.
-- On the live board it comes from folders, as migrations do ([20](20-live-environments.md#a-configuration-change)).
+- On the live board it comes from folders, as migrations do ([20](20-live-environments.md#a-configuration-change)). The field and the tag were built there; the demo still needs the data.
 
 ## Contract
 

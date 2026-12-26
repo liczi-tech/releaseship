@@ -109,7 +109,7 @@ the [comparison](docs/comparison.md).
 
 - **Built:** the demo, the board on real repositories with the results from Argo CD, releases and rollbacks by
   version file, and a number for every released version if you want one.
-- **Next:** releases to more than one environment on the live board.
+- **Built, and not yet proven on a real board:** releases to more than one environment.
 - **Then:** the release workflow and the Argo CD settings as a template, and the public page for everybody.
 - **Later:** releases by tag, and drift between the cluster and Git.
 

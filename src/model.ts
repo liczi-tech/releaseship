@@ -45,6 +45,8 @@ const BRANCH = /^(?!.*\.\.)[^:\s\x00-\x1f\x7f]+$/;
 export const isRepo = (v: unknown): v is string => typeof v === 'string' && REPO.test(v);
 export const isBranch = (v: unknown): v is string => typeof v === 'string' && BRANCH.test(v);
 
+/** Whether a path is this folder, or in it. */
+const within = (path: string, folder: string) => `${path.replace(/\/+$/, '')}/`.startsWith(`${folder.replace(/\/+$/, '')}/`);
 /** Every problem in a configuration, as readable sentences. An empty list means it is valid. */
 export function validateConfig(config: unknown): string[] {
   if (!isObject(config)) return ['The configuration must be a JSON object.'];
@@ -99,6 +101,9 @@ export function validateConfig(config: unknown): string[] {
     if (app?.gate !== undefined && !GATES.includes(app.gate)) errors.push(`${name}: gate must be ${GATES.join(' or ')}.`);
     if (app?.paths !== undefined && !isList(app.paths)) errors.push(`${name}: paths must be a list of folders or files.`);
     if (app?.migrations !== undefined && !isList(app.migrations)) errors.push(`${name}: migrations must be a list of folders.`);
+    if (app?.configuration !== undefined && !isList(app.configuration)) errors.push(`${name}: configuration must be a list of folders.`);
+    else if (app?.configuration !== undefined && !isList(app.paths)) errors.push(`${name}: configuration needs paths, or nobody can tell what is not configuration.`);
+    else for (const folder of app?.configuration ?? []) if (app.paths.some((path: string) => within(folder, path) || within(path, folder))) errors.push(`${name}: configuration and paths must be apart, but ${folder} is inside one of them, or has one inside.`);
     if (app?.tagPrefix !== undefined && !(typeof app.tagPrefix === 'string' && TAG_PREFIX.test(app.tagPrefix))) errors.push(`${name}: tagPrefix must be 1 to 60 letters, digits, ".", "_", "-" and "/" that begin the name of a Git tag, and not end with a digit.`);
     if (app?.release !== undefined && app.release !== null) errors.push(`${name}: release can only be null, for an app without a release workflow.`);
     if (app?.group !== undefined && !isText(app.group)) errors.push(`${name}: group must be a name.`);
@@ -163,17 +168,15 @@ export function validateFoundConfig(config: unknown, repo: string): string[] {
   const foreign = apps.flatMap((app) => [app?.repo, ...entries(app?.versions).map((v) => v?.repo)]).filter((other) => typeof other === 'string' && owner(other) !== owner(repo)); // anything else is already an error
   for (const other of new Set(foreign)) errors.push(`The repository ${other} does not belong to ${repo.split('/')[0]}, the owner of this file.`);
   for (const [i, env] of environments.entries()) if (!isText(env?.name)) errors.push(`environments[${i}] has no name.`);
-  const last = environments[environments.length - 1]?.name;
-  for (const [id, target] of targets) if (target?.environments !== undefined) errors.push(`target "${id}": this page can only release to ${isText(last) ? last : 'the last environment'} yet. Leave "environments" out.`);
   let paths = 0;
   for (const [i, app] of apps.entries()) {
     if (!isText(app?.name)) errors.push(`apps[${i}] has no name.`);
     if (app?.target == null && isText(app?.id) && !APP_ID.test(app.id)) errors.push(`apps[${i}]: the id may only have letters, digits, ".", "_" and "-", and starts with a letter or a digit.`); // it is in the address of its page
-    const mine = entries(app?.paths).length + entries(app?.migrations).length;
-    if (mine > MOST.pathsOfApp) errors.push(`apps[${i}] has ${mine} paths and migrations. At most ${MOST.pathsOfApp} are allowed.`);
+    const mine = entries(app?.paths).length + entries(app?.migrations).length + entries(app?.configuration).length;
+    if (mine > MOST.pathsOfApp) errors.push(`apps[${i}] has ${mine} paths, migrations and configuration folders. At most ${MOST.pathsOfApp} are allowed.`);
     paths += mine;
   }
-  if (paths > MOST.paths) errors.push(`The apps have ${paths} paths and migrations together. At most ${MOST.paths} are allowed.`);
+  if (paths > MOST.paths) errors.push(`The apps have ${paths} paths, migrations and configuration folders together. At most ${MOST.paths} are allowed.`);
   return errors;
 }
 
@@ -191,6 +194,8 @@ export function gateEnv(config: BoardConfig, app: App, env = lastEnv(config)): E
 /** Whether what is started for this target can release to an environment. Every one releases to the last. */
 export const goesTo = (config: BoardConfig, target: Target | undefined, env: EnvId): boolean =>
   target !== undefined && (env === lastEnv(config) || (target.type === 'pin' && target.environments?.includes(env) === true));
+/** Where a person can release this app to. */
+export const goalsOf = (config: BoardConfig, app: App): EnvId[] => config.environments.map((e) => e.id).filter((env) => env in app.versions && (env === lastEnv(config) || (gateEnv(config, app, env) !== null && goesTo(config, config.targets[app.target ?? ''], env))));
 /** The environments that a person can choose to release to. With one there is nothing to choose. */
 export const releaseEnvs = (config: BoardConfig): BoardConfig['environments'] => config.environments.filter(({ id }) => id === lastEnv(config) || Object.values(config.targets).some((t) => goesTo(config, t, id)));
 /** Whether an app gets its versions there from the pipeline: on its first environment. An app that has only the last one is released there. */
@@ -308,7 +313,7 @@ export function fullVersion(releases: Versioned[] | undefined, text: string): Ve
 
 export type Pin = Extract<Target, { type: 'pin' }>;
 /** What may go out, with full versions. `from` is still what the person saw. */
-export interface Approved { target: string; items: { app: AppId; from: Version; to: Version; mode: Mode }[] }
+export interface Approved { target: string; env: EnvId; items: { app: AppId; from: Version; to: Version; mode: Mode }[] }
 /** Whether two targets are the same workflow on the same branch. */
 export const samePlace = (a: Target | undefined, b: Target | undefined) => a?.type === 'pin' && b?.type === 'pin'
   && a.repo.toLowerCase() === b.repo.toLowerCase() && a.workflow === b.workflow && (a.branch ?? 'main') === (b.branch ?? 'main');
@@ -397,7 +402,7 @@ export function checkFresh({ items, block, env }: ReleaseRequest, seen: Pick<Sna
     if (active.some((r) => r.items.some((item) => item.app === app.id && item.state !== 'done' && item.state !== 'failed'))) return no(app, 'busy', `${app.name} is still deploying. Wait until it is done.`);
     if (active.some((r) => r.items.length === 0 && samePlace(config.targets[r.target ?? ''], config.targets[target]))) return no(app, 'busy', 'Somebody started a release a moment ago. Wait until its list is known.');
   }
-  return { target, items: found };
+  return { target, env, items: found };
 }
 
 /** What the dashboard says about one app: the newest release it could get, and what stands in the way. */

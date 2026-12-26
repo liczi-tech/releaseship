@@ -11,10 +11,11 @@ export function needNetwork() {
 
 interface How { inOrder: boolean; block: string | null; dryRun: boolean }
 /** `items` with the full versions of the last read in `to`, and in `from` what the person saw. */
-export async function startWorkflow(github: GitHub, { repo, workflow, branch = 'main' }: Pin, items: Approved['items'], { inOrder, block, dryRun }: How): Promise<Started> {
+export async function startWorkflow(github: GitHub, { repo, workflow, branch = 'main', environments }: Pin, { env, items }: Pick<Approved, 'env' | 'items'>, { inOrder, block, dryRun }: How): Promise<Started> {
   const list = (version: 'from' | 'to') => items.map((i) => `${i.app}@${i[version]}`).join(', ');
   // `app` is a required choice in the workflow, which ignores it when `several` is set.
-  return dispatch(github, { repo, workflow, branch }, { app: items[0]!.app, several: list('to'), in_order: String(inOrder), seen: list('from'), block: block ?? '', dry_run: String(dryRun) }, 'GitHub did not answer. The release may have started. Look in GitHub before you try again.');
+  // GitHub refuses an input that a workflow does not have, so only one that releases to several environments is told which.
+  return dispatch(github, { repo, workflow, branch }, { app: items[0]!.app, several: list('to'), in_order: String(inOrder), seen: list('from'), block: block ?? '', dry_run: String(dryRun), ...(environments ? { environment: env } : {}) }, 'GitHub did not answer. The release may have started. Look in GitHub before you try again.');
 }
 /** The release workflow is in the repository of the app, and runs as it is on the default branch there. */
 export async function startRelease(github: GitHub, { repo, workflow }: { repo: string; workflow: string }, { app, version }: { app: string; version: string }): Promise<Started> {

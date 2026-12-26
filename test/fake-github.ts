@@ -224,9 +224,9 @@ export interface FakeJob {
 }
 export interface FakeRun {
   id: number; workflow: Workflow; branch: string; /** GITHUB_SHA */ sha: string; actor: Person; at: string; /** When its last try began. */ began: string; /** Its last change. */ updated: string; title: string; inputs: Record<string, string>;
-  status: 'queued' | 'in_progress' | 'completed'; conclusion: string | null; attempt: number; jobs: FakeJob[]; list: { app: App; to: string }[];
+  status: 'queued' | 'in_progress' | 'completed'; conclusion: string | null; attempt: number; jobs: FakeJob[]; list: { app: App; to: string }[]; /** Where it releases to. */ env: string;
 }
-interface Workflow { repo: string; file: string; blocked: string | undefined; apps: App[]; test: string; prod: string; /** What it takes. A test can take one away. */ inputs: string[]; /** What stands before a number, for each app that needs one for production. */ prefixes: Record<string, string>; /** It is the release workflow of these apps, and deploys nothing. */ releases?: true }
+interface Workflow { repo: string; file: string; blocked: string | undefined; apps: App[]; /** The ids of the board, in order. */ order: string[]; /** Where it releases to, when it has to be told. */ environments?: string[] | undefined; /** What it takes. A test can take one away. */ inputs: string[]; /** What stands before a number, for each app that needs one, and from where on. */ prefixes: Record<string, string>; before?: string | undefined; /** It is the release workflow of these apps, and deploys nothing. */ releases?: true }
 /** The tag of an image, without quotes and without `sha-` before a commit. */
 const tagIn = (text: string | undefined, image: string) => new RegExp(`- name: ${image}\\n  newTag: ["']?([^"'\\n]+)`).exec(text ?? '')?.[1]?.replace(/^sha-(?=[0-9a-f]{40}$)/, '');
 const writeTag = (text: string, image: string, tag: string) => text.replace(new RegExp(`(- name: ${image}\\n  newTag: ).*`), `$1${tag}`);
@@ -296,13 +296,13 @@ export class FakeGitHub {
 
   /** The workflows that a board names, for the apps it releases with them. */
   serve({ targets, apps, environments, release }: BoardConfig) {
-    const [test, prod] = environments.slice(-2).map((e) => e.id) as [string, string];
+    const order = environments.map((e) => e.id);
     const released = release ? apps.filter((a) => a.release !== null && a.target && targets[a.target]?.type === 'pin') : [];
     const prefixes = Object.fromEntries(released.map((a) => [a.id, a.tagPrefix ?? 'v']));
-    this.workflows = Object.entries(targets).flatMap(([id, t]): Workflow[] => (t.type === 'pin' ? [{ prefixes,
-      repo: t.repo, file: t.workflow, blocked: t.blocked, test, prod, apps: apps.filter((a) => a.target === id), inputs: ['several', 'in_order', 'seen', 'block', 'app', 'action', 'version', 'dry_run'],
+    this.workflows = Object.entries(targets).flatMap(([id, t]): Workflow[] => (t.type === 'pin' ? [{ prefixes, before: release?.before, environments: t.environments,
+      repo: t.repo, file: t.workflow, blocked: t.blocked, order, apps: apps.filter((a) => a.target === id), inputs: ['several', 'in_order', 'seen', 'block', 'app', 'action', 'version', 'dry_run', ...(t.environments ? ['environment'] : [])],
     }] : []));
-    for (const [repo, mine] of Map.groupBy(released, (a) => a.repo)) this.workflows.push({ repo, file: release!.workflow, blocked: undefined, test, prod, apps: mine, inputs: ['app', 'sha'], prefixes, releases: true });
+    for (const [repo, mine] of Map.groupBy(released, (a) => a.repo)) this.workflows.push({ repo, file: release!.workflow, blocked: undefined, order, apps: mine, inputs: ['app', 'sha'], prefixes, releases: true });
   }
   /** Starts it as the page or a person in GitHub does. */
   dispatch(name: string, file: string, body: any, actor: Person): Response {
@@ -320,20 +320,23 @@ export class FakeGitHub {
     if (strange.length) return no(422, `Unexpected inputs provided: ${JSON.stringify(strange)}`);
     if (!workflow.apps.some((a) => a.id === inputs.app)) return no(422, "Provided value for input 'app' not in the list of allowed values");
     if (Object.values(inputs).some((v) => typeof v !== 'string')) return no(422, 'Invalid request.');
-    const title = workflow.releases ? `Release ${inputs.app}@${inputs.sha}` : `${inputs.dry_run === 'true' ? 'Show' : 'Release'} ${inputs.several || `${inputs.app}: ${inputs.action || 'what test runs'}`}`;
+    const title = workflow.releases ? `Release ${inputs.app}@${inputs.sha}` : `${inputs.dry_run === 'true' ? 'Show' : 'Release'} ${inputs.several || `${inputs.app}: ${inputs.action || 'what test runs'}`}${workflow.environments ? `: ${inputs.environment ?? ''}` : ''}`;
     const id = 1001 + this.runs.length;
-    this.runs.push({ id, workflow, branch: ref, sha, actor, at: iso(this.now()), began: iso(this.now()), updated: iso(this.now()), title, inputs, status: 'queued', conclusion: null, attempt: 1, jobs: [], list: [] });
+    this.runs.push({ id, workflow, branch: ref, sha, actor, at: iso(this.now()), began: iso(this.now()), updated: iso(this.now()), title, inputs, status: 'queued', conclusion: null, attempt: 1, jobs: [], list: [], env: workflow.environments ? inputs.environment ?? '' : workflow.order.at(-1)! });
     return Response.json({ workflow_run_id: id, run_url: `https://api.github.com/repos/${name}/actions/runs/${id}`, html_url: `https://github.com/${name}/actions/runs/${id}` });
   }
   #file(run: FakeRun, app: App, env: 'test' | 'prod', at = this.repo(run.workflow.repo).branches[run.branch]!) {
-    const source = app.versions[run.workflow[env]];
+    const source = app.versions[(env === 'prod' ? run.env : this.#gate(run, app)) ?? ''];
     return source && { ...source, text: this.repo(run.workflow.repo).commits.get(at)?.files[source.file], tag: tagIn(this.repo(run.workflow.repo).commits.get(at)?.files[source.file], source.image) };
   }
+  /** The environment of this app before the one of the run. */
+  #gate(run: FakeRun, app: App) { const mine = run.workflow.order.filter((env) => app.versions[env]); return mine[mine.indexOf(run.env) - 1]; }
   /** The job `plan`: why the whole list is refused, or what goes out. */
   #plan(run: FakeRun): string[] {
     const { inputs, workflow } = run;
     const infra = this.repo(workflow.repo);
     const no: string[] = [];
+    if (workflow.environments && !workflow.environments.includes(run.env)) return [`Refused: environment: "${run.env}" is not one that this workflow releases to`];
     const list = (text: string, input: string) => text.split(', ').flatMap((entry) => {
       const [, id, version] = /^([A-Za-z0-9][A-Za-z0-9._-]*)@([A-Za-z0-9_][A-Za-z0-9._-]{0,127})$/.exec(entry) ?? [];
       if (!id) no.push(`Refused: ${input}: "${entry}" is not app@version`);
@@ -355,10 +358,11 @@ export class FakeGitHub {
       const [then, now] = [this.#file(run, app, 'prod', run.sha)!.tag!, this.#file(run, app, 'prod')!.tag!];
       if (now === to) continue; // it only reports the result
       const saw = seen?.find((s) => s.id === id)?.version;
-      if (saw && !same(saw, then)) no.push(`Refused: ${id} changed on prod since you looked: you saw ${saw}, prod now runs ${written(then)}. Look again`);
-      else if (then !== now) no.push(`Refused: ${id} changed on prod since this run started: it runs ${written(now)}. Look again`);
-      const good = (env: 'test' | 'prod') => { const at = app.versions[workflow[env]]; return at && [...infra.commits.values()].some((c) => tagIn(c.files[at.file], at.image) === to && c.statuses.some((s) => s.context === `argocd/${workflow[env]}/${id}` && s.state === 'SUCCESS')); };
-      if (app.gate !== 'none' && !good('test') && !good('prod')) no.push(`Refused: ${id}: ${written(to)} did not run on test`);
+      if (saw && !same(saw, then)) no.push(`Refused: ${id} changed on ${run.env} since you looked: you saw ${saw}, ${run.env} now runs ${written(then)}. Look again`);
+      else if (then !== now) no.push(`Refused: ${id} changed on ${run.env} since this run started: it runs ${written(now)}. Look again`);
+      const gate = this.#gate(run, app);
+      const good = (env = '') => { const at = app.versions[env]; return at && [...infra.commits.values()].some((c) => tagIn(c.files[at.file], at.image) === to && c.statuses.some((s) => s.context === `argocd/${env}/${id}` && s.state === 'SUCCESS')); };
+      if (app.gate !== 'none' && !good(gate) && !good(run.env)) no.push(`Refused: ${id}: ${written(to)} did not run on ${gate}`);
       const entry = workflow.blocked && new RegExp(`app: ${id}\\n  version: (\\S+)`).exec(infra.commits.get(infra.branches[run.branch]!)!.files[workflow.blocked] ?? '')?.[1];
       if (entry && same(entry, to)) no.push(`Refused: ${id}: ${written(to)} is blocked`);
     }
@@ -426,10 +430,11 @@ export class FakeGitHub {
     for (const job of run.inputs.in_order === 'true' ? open().slice(0, 1) : open()) {
       if (job.status === 'queued') { this.#begin(job); continue; }
       const { app, to } = run.list.find((i) => i.app.id === job.name)!;
-      const context = `argocd/${run.workflow.prod}/${app.id}`;
+      const context = `argocd/${run.env}/${app.id}`;
       const at = iso(this.now());
-      const prefix = run.workflow.prefixes[app.id];
-      if (!job.wrote && prefix && !this.numberOf(app, prefix, to) && this.#file(run, app, 'prod')!.tag !== to && !run.workflow.apps.some((a) => a.id === app.id && [...infra.commits.values()].some((c) => tagIn(c.files[a.versions[run.workflow.prod]!.file], a.versions[run.workflow.prod]!.image) === to))) {
+      const { order, before = '' } = run.workflow;
+      const prefix = order.indexOf(run.env) >= order.indexOf(before) ? run.workflow.prefixes[app.id] : undefined;
+      if (!job.wrote && prefix && !this.numberOf(app, prefix, to) && this.#file(run, app, 'prod')!.tag !== to && !run.workflow.apps.some((a) => a.id === app.id && [...infra.commits.values()].some((c) => tagIn(c.files[a.versions[run.env]!.file], a.versions[run.env]!.image) === to))) {
         // The gate: it waits for the tag while the release runs, and writes nothing without it.
         if (this.runs.some((r) => r.workflow.releases && r.status !== 'completed' && r.inputs.sha === to && r.workflow.prefixes[r.inputs.app!] === prefix)) continue;
         this.#end(job, 'failure', [`Refused: ${app.id}: ${written(to)} has no number, and no release of it is running. Nothing was deployed`]);
@@ -438,7 +443,7 @@ export class FakeGitHub {
       if (!job.wrote) {
         const [then, now] = [this.#file(run, app, 'prod', run.sha)!, this.#file(run, app, 'prod')!];
         if (now.tag === to) { this.#end(job, 'success'); continue; } // already there: it writes nothing
-        if (now.tag !== then.tag) { this.#end(job, 'failure', [`Refused: ${app.id} changed on prod since this run started: it runs ${written(now.tag!)}. Look again`]); continue; }
+        if (now.tag !== then.tag) { this.#end(job, 'failure', [`Refused: ${app.id} changed on ${run.env} since this run started: it runs ${written(now.tag!)}. Look again`]); continue; }
         const { blocked } = run.workflow;
         const block = run.inputs.block && blocked ? { [blocked]: `blocked:\n- app: ${app.id}\n  version: ${written(now.tag!)}\n  reason: ${JSON.stringify(run.inputs.block)}\n  by: ${run.actor.login}\n` } : {};
         job.wrote = infra.commit({ branch: run.branch, at, message: `Release ${app.id}\n\nReleased-by: ${run.actor.login}`, by: 'releaseship[bot]', files: { [now.file]: writeTag(now.text!, now.image, written(to)), ...block } });

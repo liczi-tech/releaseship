@@ -101,6 +101,9 @@ Format: [Keep a Changelog](https://keepachangelog.com/).
   without a number.
 - The same on a real board: it reads the numbers from the Git tags of each app, and starts the release workflow in the repository of the app, alone or on the way to a deployment. It sees a release that somebody else started and does not start a second one.
   Tags or runs that cannot be read are "not known", and then only a rollback can start. What the workflows have to do: `docs/requirements.md`.
+- A real board can release to more than one environment, such as Test, Stage and Production, with a choice, a list and a rollback for each. The file says it with `environments` in the target, and the workflow gets the environment as an input.
+  A board without that field sends the same start as before. When the chosen environment is gone from the file, the page says so and names where a click goes now.
+- `configuration` in an app: folders with nothing but configuration. A release with nothing else says "Configuration only".
 - The button that chooses an environment says "Deploy here" now, because "Release" is the step that gives a number.
 - In the demo one app runs in two places. One release counts for both, each place is released apart, and a rollback can block the version for the other one too.
 - Going back does not block the version any more unless you tick "Block". The dialog says what it takes to undo a block.

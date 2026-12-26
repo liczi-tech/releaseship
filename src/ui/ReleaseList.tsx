@@ -4,7 +4,7 @@ import type { App, AppId, EnvId, Problem, Release, Run, RunItem, Version } from 
 import { moveBefore, releaseAction, releaseFirst, splitByTarget, type PlanItem } from '../model.ts';
 import { useBoard } from './context.ts';
 import { Cross, Dots, Mark, Up, type MarkKind } from './marks.tsx';
-import { AppLink, Bar, Count, CountsFromBefore, lasting, LookInGitHub, ManualSteps, Migration, Move, NO_ANSWER, Outside, plural, Progress, RunMark, SetupGuide, uncheckedMigrations, Unready, Ver, Way } from './parts.tsx';
+import { AppLink, Bar, ConfigurationOnly, Count, CountsFromBefore, lasting, LookInGitHub, ManualSteps, Migration, Move, NO_ANSWER, Outside, plural, Progress, RunMark, SetupGuide, uncheckedMigrations, Unready, Ver, Way } from './parts.tsx';
 
 /** What a start said, and which environment it was for. Without one it is about the whole board. */
 export type Refusal = Problem & { env?: EnvId };
@@ -245,7 +245,7 @@ export function ReleaseList({ inOrder, setInOrder, open, setOpen, sending, appro
                     <Dots />{ordered ? <span className="place">{i + 1}</span> : null}
                   </button>) : null}
                 <div className="grow"><AppLink app={app} at={`list-${app.id}`} /><div className="sub"><Move app={app.id} from={from} to={to} /></div>
-                  <div className="sub">{plural(releases.length, 'release')} {releases.some((r) => r.migration) ? <Migration /> : null}</div>
+                  <div className="sub">{plural(releases.length, 'release')} {releases.some((r) => r.migration) ? <Migration /> : releases.length && releases.every((r) => r.configuration) ? <ConfigurationOnly /> : null}</div>
                   <div className="sub">{uncheckedMigrations(releases)}</div>
                   <CountsFromBefore app={app} v={to} />
                   {releaseFirst(config, app, snapshot, to, goal.id) ? <div className="sub">Its release runs first in {app.repo} and gives it a number</div> : null}

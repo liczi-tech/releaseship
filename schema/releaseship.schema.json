@@ -240,6 +240,15 @@
           },
           "description": "Folders with database migrations. A commit that touches one has a migration. Without it the board says that migrations are not checked."
         },
+        "configuration": {
+          "type": "array",
+          "minItems": 1,
+          "items": {
+            "type": "string",
+            "minLength": 1
+          },
+          "description": "Folders with nothing but configuration, beside paths and not inside one. Their commits belong to the changes of the app, and a release with nothing else says \"Configuration only\"."
+        },
         "target": {
           "type": [
             "string",

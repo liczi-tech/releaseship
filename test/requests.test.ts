@@ -3,10 +3,10 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createGitHub } from '../src/github/client.ts';
 import { openBoard, readBoard } from '../src/github/read.ts';
-import { neededRows } from '../src/model.ts';
+import { neededRows, releaseEnvs } from '../src/model.ts';
 import type { Snapshot } from '../src/contract.ts';
 import { FakeGitHub } from './fake-github.ts';
-import { board, file, INFRA, kustomization, service, SHOP } from './fixtures/harbor-shop.ts';
+import { board, file, image, INFRA, kustomization, service, SHOP } from './fixtures/harbor-shop.ts';
 import { asBefore, readBoard as readAsBefore } from './old-read.ts';
 
 const NOW = Date.parse('2026-12-23T10:00:00Z');
@@ -34,7 +34,7 @@ function thirtyApps(merges: boolean) {
 }
 
 /** How many requests of each kind. */
-function count(github: FakeGitHub) {
+function countOf(github: FakeGitHub) {
   const kinds: Record<string, number> = {};
   for (const what of github.seen.splice(0)) { const kind = what.startsWith('POST /graphql') ? what.split(' ')[2]! : 'REST'; kinds[kind] = (kinds[kind] ?? 0) + 1; }
   return kinds;
@@ -46,15 +46,15 @@ for (const [merges, most] of [[false, 40], [true, 250]] as const) {
     const { github, config } = thirtyApps(merges);
     const read = async (reader: typeof readBoard, cache = new Map()) => reader({ config, github: createGitHub({ token: 't', fetch: github.fetch }), now: NOW, dryRun: false, cache });
     const before = await read(readAsBefore);
-    const old = count(github);
+    const old = countOf(github);
     assert.deepEqual([sum(old), old.REST], [1076, 870], 'the numbers of the plan');
     const cache = new Map();
     const start = performance.now();
     const now = await read(readBoard, cache);
     const took = performance.now() - start;
-    const first = count(github);
+    const first = countOf(github);
     assert.deepEqual(await read(readBoard, cache), now);
-    const next = count(github);
+    const next = countOf(github);
     t.diagnostic(`before ${sum(old)} ${JSON.stringify(old)}, now ${sum(first)} ${JSON.stringify(first)} in ${Math.round(took)} ms, the next one ${sum(next)} ${JSON.stringify(next)}`);
     assert.deepEqual(asBefore(now), before);
     assert.ok(now.releases.app0!.length === 30 && now.releases.app0!.slice(0, -1).every((r) => r.changes!.length > 0));
@@ -98,7 +98,7 @@ test('requests: what runs now comes first, then what waits, and older releases o
   const options = { config, github: createGitHub({ token: 't', fetch }), now: NOW, dryRun: false, cache };
   let [requests, kb] = [0, 0];
   const told: string[] = [];
-  const mark = (what: string) => { const kinds = count(github); requests += sum(kinds); kb = Math.round(bytes / 1024); told.push(`${what}: ${requests} requests, ${kb} KB ${JSON.stringify(kinds)}`); return [requests, kb] as const; };
+  const mark = (what: string) => { const kinds = countOf(github); requests += sum(kinds); kb = Math.round(bytes / 1024); told.push(`${what}: ${requests} requests, ${kb} KB ${JSON.stringify(kinds)}`); return [requests, kb] as const; };
   let first: readonly [number, number] | undefined;
   const reading = await openBoard({ ...options, early: () => { first = mark('first table'); } });
   const rows = (what: 'waiting' | 'back') => { const s: Snapshot = reading.snapshot(); return new Map(config.apps.map((a) => [a.id, neededRows(config, a, s)[what]])); };
@@ -116,11 +116,48 @@ test('requests: what runs now comes first, then what waits, and older releases o
 
   const next = await openBoard(options);
   await next.changes(new Map(config.apps.map((a) => [a.id, Infinity])));
-  const minute = count(github);
+  const minute = countOf(github);
   t.diagnostic(`before task 13: ${BEFORE_13.requests} requests, ${BEFORE_13.kb} KB, the next read ${BEFORE_13.next}`);
   for (const line of [...told, `the next read: ${sum(minute)} ${JSON.stringify(minute)}`]) t.diagnostic(line);
   assert.ok(first![0] <= 3 && first![1] < BEFORE_13.kb / 5, 'little before the first table');
   assert.ok(ready[0] < BEFORE_13.requests && ready[1] < BEFORE_13.kb, 'and before a release');
   assert.ok(all[0] <= BEFORE_13.requests, 'never more than before');
   assert.ok(sum(minute) <= 10, `${sum(minute)}`);
+});
+
+/** Each app had 30 versions, and each environment is one behind the one before it. All of it in one repository. */
+function manyPlaces(count: number, envs: string[]) {
+  const github = new FakeGitHub();
+  const [infra, shop] = [github.repo(INFRA), github.repo(SHOP)];
+  const ids = Array.from({ length: count }, (_, i) => `app${i}`);
+  shop.commit({ files: Object.fromEntries(ids.map((id) => [`services/${id}/db/1.sql`, '1'])) });
+  infra.commit({ files: { 'k8s/blocked.yaml': 'blocked: []\n' } });
+  const commits: string[][] = [];
+  for (let round = 0; round < 30; round++) {
+    commits.push(ids.map((id) => shop.commit({ message: `${id}, round ${round}`, files: { [`services/${id}/a.ts`]: `${round}` } })));
+    for (const [behind, env] of [...envs.entries()].reverse()) {
+      const now = commits[round - behind];
+      if (!now) continue;
+      const oid = infra.commit({ files: Object.fromEntries(ids.map((id, i) => [file(env, id), kustomization({ [id]: `sha-${now[i]}` })])) });
+      for (const id of ids) infra.status(oid, `argocd/${env}/${id}`, 'SUCCESS');
+    }
+  }
+  const apps = ids.map((id) => service(id, { paths: [`services/${id}`], migrations: [`services/${id}/db`], versions: Object.fromEntries(envs.map((env) => [env, { repo: INFRA, file: file(env, id), image: image(id) }])) }));
+  return { github, config: { ...board(apps, envs.length > 2 ? { environments: envs.slice(1) } : {}), environments: envs.map((id) => ({ id, name: id })) } };
+}
+
+test('requests: until a release or a rollback can be picked, with two and with four environments', async (t) => {
+  for (const count of [11, 30]) for (const envs of [['test', 'prod'], ['dev', 'test', 'stage', 'prod']]) {
+    const { github, config } = manyPlaces(count, envs);
+    const cache = new Map();
+    const read = async () => {
+      const reading = await openBoard({ config, github: createGitHub({ token: 't', fetch: github.fetch }), now: NOW, dryRun: false, cache, ...(cache.size ? {} : { early: () => {} }) });
+      const s = reading.snapshot();
+      await reading.changes(new Map(config.apps.map((a) => [a.id, Math.max(...releaseEnvs(config).map((e) => neededRows(config, a, { ...s, can: { ...s.can, targets: ['pin'] } }, e.id).back))])));
+      return sum(countOf(github));
+    };
+    const [first, next] = [await read(), await read()];
+    t.diagnostic(`${count} apps, ${envs.length} environments: first read ${first}, each later one ${next}`);
+    assert.ok(first <= 40 && next <= 16, `${first} ${next}`);
+  }
 });

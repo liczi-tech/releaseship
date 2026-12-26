@@ -1271,17 +1271,45 @@ test('the whole snapshot of Harbor Shop', async () => {
   assert.match(text('website'), /harbor-shop\/secret/);
 });
 
-test('more than two environments: results of the one before the last, deployments to the last, and a sentence about the others', async () => {
+test('more than two environments, and only the last one is released to: results of the one before it, deployments to it, and versions of all', async () => {
   const w = checkoutOnly();
-  const sentences = async () => (await read(w)).gaps.filter((g) => g.app === null && g.what === 'newest').map((g) => g.text);
-  assert.deepEqual(await sentences(), [], 'two are all there is');
   w.config.environments = [{ id: 'dev', name: 'Dev' }, { id: 'test', name: 'Stage' }, { id: 'prod', name: 'Production' }];
+  w.config.apps[0]!.versions.dev = { ...w.config.apps[0]!.versions.test!, file: 'k8s/dev/checkout/kustomization.yaml' };
   const a = w.build();
   for (const env of ['test', 'prod']) w.result(w.set(env, a), env, 'SUCCESS');
+  const b = w.build('Only on Dev');
+  w.set('dev', b);
   const s = await read(w);
-  assert.deepEqual(await sentences(), ['New builds are not visible: this page lists only what reached Stage, and releases only to Production.']);
-  assert.deepEqual(s.releases.checkout!.map((r) => r.tested), [{ test: 'healthy' }]);
+  assert.deepEqual(s.gaps.filter((g) => g.app === null && g.what === 'newest'), []);
+  assert.deepEqual(s.releases.checkout!.map((r) => [r.version, r.title, r.tested]), [[b, 'Only on Dev', { test: 'unknown' }], [a, 'Work', { test: 'healthy' }]]);
   assert.deepEqual(s.deployments.map((d) => d.env), ['prod']);
+});
+
+test('configuration only: when every change is in such a folder and none in the code of the app, and it is never a guess', async () => {
+  const w = checkoutOnly({ paths: ['services/checkout'], configuration: ['proxy/routes'] });
+  const start = w.build('Start');
+  const release = async (...paths: string[]) => { for (const path of paths) w.build(path, path); const oid = w.shop.branches.main!; w.set('test', oid); return oid; };
+  w.set('test', start);
+  w.build('Routes before', 'proxy/routes/a.yaml');
+  const versions = [
+    [await release('proxy/routes/a.yaml'), true, 2],
+    [await release('proxy/routes/a.yaml', 'README.md'), true, 1], // what belongs to no app is no change of it
+    [await release('proxy/routes/a.yaml', 'services/checkout/a.ts'), false, 2],
+    [await release('services/checkout/a.ts'), false, 1],
+    [await release('README.md'), null, 0],
+    [w.shop.commit({ message: 'Both', files: { 'proxy/routes/a.yaml': 'x', 'services/checkout/a.ts': 'x' } }), false, 1],
+    [w.shop.commit({ message: 'And a migration', files: { 'proxy/routes/a.yaml': 'y', 'services/checkout/db/2.sql': 'y' } }), false, 1],
+  ] as const;
+  for (const [oid] of versions.slice(5)) w.set('test', oid);
+  const s = await read(w);
+  const of = (all: Snapshot) => versions.map(([oid]) => { const r = all.releases.checkout!.find((x) => x.version === oid)!; return [oid, r.configuration, r.changes?.length]; });
+  assert.deepEqual(of(s), versions);
+  assert.equal(s.releases.checkout!.at(-1)!.configuration, null, 'the oldest one has nothing to be compared with');
+  w.github.instead = (what) => (what.endsWith('Paths') ? new Response('', { status: 502 }) : undefined);
+  assert.ok((await read(w)).releases.checkout!.every((r) => r.configuration === null), 'nobody could look');
+  delete w.config.apps[0]!.configuration;
+  w.github.instead = () => undefined;
+  assert.ok((await read(w)).releases.checkout!.every((r) => !('configuration' in r)));
 });
 
 test('the rules on this snapshot: without a result on test nothing is ready, and nothing can be started yet', async () => {

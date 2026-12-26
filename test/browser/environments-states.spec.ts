@@ -21,7 +21,10 @@ test('a board that releases only to the last environment has no choice, and no t
     await expect(page.getByRole('group', { name: 'Deploy to' })).toHaveCount(0);
     await expect(page.locator('body')).not.toContainText('Deploy to');
     await expect(page.locator('.goal, .many, a[href*="to="]')).toHaveCount(0);
-    await expect(list(page).getByRole('heading', { level: 2 })).toHaveText('To deploy0');
+    // Only an address that asks for another environment gets an answer, and then the list says where it goes.
+    const asks = at.includes('to=');
+    await expect(main(page).getByText('This board does not release to Test. You see Production now.')).toHaveCount(asks ? 1 : 0);
+    await expect(list(page).getByRole('heading', { level: 2 })).toHaveText(asks ? 'To deploy to Production0' : 'To deploy0');
   }
 });
 

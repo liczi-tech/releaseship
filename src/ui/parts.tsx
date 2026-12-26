@@ -30,6 +30,7 @@ export const Select = (props: ComponentProps<'select'>) => <span className="sele
 export const Count = ({ n }: { n: number }) => <span className="n">{n}</span>;
 export const WithAction = ({ what, children }: { what: ReactNode; children: ReactNode }) => <div className="with-action">{what}{children}</div>;
 export const Migration = () => <span className="tag warn">Database migration</span>;
+export const ConfigurationOnly = () => <span className="tag">Configuration only</span>;
 /** Opens beside the board, because leaving the board would lose the list. */
 export const Outside = ({ href, children, ...rest }: { href: string | null | undefined; children: ReactNode; className?: string; 'aria-label'?: string }) =>
   (href ? <a href={href} target="_blank" rel="noreferrer" {...rest}>{children}</a> : <>{children}</>);
@@ -224,7 +225,7 @@ export function useShown(app: App, env: EnvId, pale = false) {
 /** What a release brings. Changes that cannot be told are never shown as none. The title can become another one with them, so it has one line, and the list of changes has all of a long one. */
 export function What({ r }: { r: Release }) {
   const { changes } = r;
-  const migration = r.migration ? <> <Migration /></> : null;
+  const migration = r.migration ? <> <Migration /></> : r.configuration ? <> <ConfigurationOnly /></> : null;
   if (changes === undefined) return <>{r.title}{migration}</>;
   const more = changes && (changes.length > 1 || (changes.length === 1 && (changes[0]!.title !== r.title || r.title.length > 40)));
   const text = r.unread ? r.unread === 'loading' ? 'Loading the changes…' : 'The changes could not be read' : changes === null ? 'Changes unknown' : changes.length ? '1 change' : 'No changes';

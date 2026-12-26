@@ -14,6 +14,8 @@ export type Target =
 export interface VersionFile { repo: string; file: string; image: string; branch?: string }
 export interface App {
   id: AppId; name: string; group?: string; repo: string; paths?: string[]; migrations?: string[];
+  /** Folders with nothing but configuration, beside `paths`. */
+  configuration?: string[];
   /** A key in `targets`. null: goes to production another way. Missing: an error, unless the app never goes there. */
   target?: string | null;
   gate?: 'healthy' | 'none';
@@ -70,6 +72,8 @@ export interface Release {
   at: string | null;
   /** null: cannot be told. Never show it as "no migration". */
   migration: boolean | null;
+  /** true: every change in it is configuration and nothing else. null or missing: nothing is said, because only a proven "only" may be written. */
+  configuration?: boolean | null;
   /** Its last result on each environment that is a gate. Missing: the source does not say. */
   tested?: Partial<Record<EnvId, 'healthy' | 'failed' | 'unknown'>>;
   /** Commits it adds to the release before it. null: cannot be told. Missing: `title` says it all (demo). */

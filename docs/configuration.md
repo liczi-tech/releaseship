@@ -14,7 +14,7 @@ Because anybody can send a link to a board, the file has limits:
 
 - a `target` can only name a workflow in the same repository;
 - all other repositories belong to the same owner;
-- at most 64 kB, 50 apps, 5 environments, 20 `paths` and `migrations` per app, and 200 in the file;
+- at most 64 kB, 50 apps, 5 environments, 20 `paths`, `migrations` and `configuration` folders per app, and 200 in the file;
 - the `id` of every app has only letters, digits, `.`, `_` and `-`, and starts with a letter or a digit.
 
 If the file breaks a rule, the page lists the mistakes and reads nothing else.
@@ -67,14 +67,14 @@ that no release changes, so this is an error.
 
 This field alone decides where a person can release to. More entries in the `environments` of the board only show more columns.
 
+- The workflow gets the input `environment` and has to know what to do with it: [requirements](requirements.md#more-than-one-environment).
 - It names at least two environments of the board: the last one, and not the first, which the pipeline deploys. The first environment
   *of an app* is the pipeline's too, whatever the target names.
 - Each id has only letters, digits, `.`, `_` and `-`, and starts with a letter or a digit.
 - The rule about the branch holds for each of them.
 - A version goes to an environment when it is healthy on the environment of the app before it. A blocked version is blocked for all of them.
 
-**The page of a real board refuses this field for now:** it can release only to the last environment, and a workflow that expects to be told
-the environment would get none. Only the demo plays it.
+Give the field only together with a workflow that takes the input. One that does not know it refuses each start, and nothing is deployed.
 
 ### The way of a version
 
@@ -105,7 +105,7 @@ A version is its commit until the release workflow of its app gives it a number.
 - Apps that share a `repo` need different prefixes. Only the same code in several places can share one: the same `repo`, `paths` and images. Then one release counts for all of them.
 - A version that fails keeps its number. Going back starts no release.
 - **What your workflows have to do for it:** [requirements](requirements.md#when-versions-get-a-number). Without that check in the workflow that deploys, a version can go out while its release still runs, or after it failed.
-- A real board releases only to its last environment for now, so there `before` is that one. With `"dryRun": true` no release is started, because its tag would be a real one.
+- With `"dryRun": true` no release is started, because its tag would be a real one.
 
 ### Blocked versions
 
@@ -135,6 +135,7 @@ entry does not stop a release on the board.** The workflow reads the file itself
 | `repo` | where the code lives, for the list of changes. For an app without code of its own, name the repository with its version files |
 | `paths` | folders or files of this app; in a monorepo, only commits that touch them are in its changelog. Include shared code |
 | `migrations` | optional: folders with database migrations; a commit that touches one has a migration. Without it the board says that migrations are not checked |
+| `configuration` | optional, needs `paths`: folders with nothing but configuration, for example `["proxy/routes"]`. They stand beside `paths` and not inside one. Their commits belong to the changes of the app, and a release with nothing else says "Configuration only". When that cannot be told, nothing is said |
 | `versions` | per environment: `repo`, `file` and `image` of the Kustomize image entry, and optionally `branch`, `main` when missing |
 | `target` | key in `targets`. `null`: the board shows the app but cannot release it, because it goes to production another way. Leave it out only for an app that never goes to production |
 | `gate` | `healthy` (default): only a version that is healthy on the previous environment can ship. `none`: no check |
