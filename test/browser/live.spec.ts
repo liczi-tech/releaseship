@@ -291,6 +291,7 @@ ready('a rollback with a block and a reason: the workflow gets both, and the ver
   await go(page, '#/apps/checkout');
   await page.getByRole('button', { name: `Roll back Checkout to ${short(before)}` }).click();
   const dialog = page.getByRole('dialog', { name: 'Roll back Checkout' });
+  await dialog.getByRole('checkbox', { name: /^Block / }).check();
   await dialog.getByRole('textbox', { name: 'Reason for blocking' }).fill('Refunds are paid twice');
   await dialog.getByRole('button', { name: `Roll back to ${short(before)}` }).click();
   await expect(dialog).toBeHidden();
@@ -369,6 +370,7 @@ ready('the answer is lost: look in GitHub, the app is held after one start, and 
   expect(github.dispatched).toHaveLength(1);
   const sure = dialog.getByRole('checkbox', { name: /^Start this anyway/ });
   await expect(sure).toBeFocused(); // the browser asks for it
+  await dialog.getByRole('checkbox', { name: /^Block / }).check();
   const reason = dialog.getByRole('textbox', { name: 'Reason for blocking' });
   await reason.press('Enter');
   await expect(reason).toBeFocused(); // Enter in a field does not even ask
@@ -668,14 +670,15 @@ for (const by of ['Tab and Enter', 'a click'] as const) {
     await enterDoesNothing(choice);
     await page.keyboard.press('Tab');
     await enterDoesNothing(block);
-    await expect(block).toBeChecked();
+    await expect(block).not.toBeChecked();
+    await page.keyboard.press('Space');
     await page.keyboard.press('Tab');
     await page.keyboard.type('Refunds are paid twice');
     await enterDoesNothing(reason);
 
     if (by === 'a click') await confirm.click();
     else {
-      for (const button of [dialog.getByRole('button', { name: 'Cancel' }), confirm]) { await page.keyboard.press('Tab'); await expect(button).toBeFocused(); }
+      for (const button of [dialog.getByRole('link', { name: 'the file with the blocked versions' }), dialog.getByRole('button', { name: 'Cancel' }), confirm]) { await page.keyboard.press('Tab'); await expect(button).toBeFocused(); }
       await page.keyboard.press('Enter');
     }
     await expect(dialog).toBeHidden();

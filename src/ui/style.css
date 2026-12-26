@@ -476,6 +476,7 @@ dialog h2 { font-size: 21px; }
 .advice .btn { margin-top: 8px; }
 .advice.warn { background: var(--warn-soft); color: var(--warn-text); font-weight: 500; }
 .block { display: grid; gap: 8px; }
+.kept { visibility: hidden; }
 .block label { display: flex; align-items: center; gap: 10px; }
 .buttons { display: flex; justify-content: flex-end; gap: 10px; flex-wrap: wrap; }
 .buttons .btn { min-height: 44px; }

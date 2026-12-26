@@ -52,7 +52,7 @@ approval is always done on the board itself.
 | Story | Steps |
 | --- | --- |
 | From a commit to production | commit in Payments; Test; release it to Stage, where it gets its number; promote the same version to Production |
-| A configuration change that breaks | release Proxy as v3.2.0 to Stage, which fails; roll back with a block, so that Production does not take it either; commit the fix; Test; release it to Stage. v3.2.0 stays used, and the fix is v3.2.1 |
+| A configuration change that breaks | release Proxy as v3.2.0 to Stage, which fails; roll back and tick "Block", a step of its own, so that Production does not take it either; commit the fix; Test; release it to Stage. v3.2.0 stays used, and the fix is v3.2.1 |
 | First the topic, then the service | Kafka and Checkout to Test, in this order. Who sends them side by side sees Checkout fail, and why |
 | A migration that stays | Postgres to Production; roll back, and the dialog says what is not undone |
 | Stopped before it spreads | Search is not healthy on Dev and cannot go to Test; commit the fix; release it |

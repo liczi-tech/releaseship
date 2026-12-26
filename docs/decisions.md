@@ -242,3 +242,5 @@ follows from them and stands unless the owner changes it.
     and the links together. *Rejected:* recognising the case by its sentence; going to the guide by itself, which would take the reason away; a copy of the documents on our own address.
 61. **How far back the board reads is told at the end of a history, and only when a line there is behind it** (24), decided by the owner on 25 December 2026. The source marks each such line and the gap with `limit`. When GitHub did not answer for the older
     part, it is no limit, and the board says so at the top as before. *Rejected:* a sentence above every page, for something that is not wrong.
+62. **Going back blocks nothing unless somebody ticks it** (26), decided by the owner on 25 December 2026 after his first real rollback. A rollback changes what runs; that nobody may deploy the version again is a second decision, and on a live board only a change of a file takes it back.
+    *Rejected:* the tick set beforehand, as it was, which is easy to miss.

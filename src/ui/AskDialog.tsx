@@ -4,7 +4,7 @@ import type { AppId, Problem, ReleaseRequest } from '../contract.ts';
 import { deployMode, earlierVersions, releaseAction, releasesBetween, sameCode } from '../model.ts';
 import { useBoard, type Question } from './context.ts';
 import { Arrow } from './marks.tsx';
-import { Commit, LookInGitHub, plural, Progress, Select, SetupGuide, uncheckedMigrations, Ver, What } from './parts.tsx';
+import { blockedFile, Commit, LookInGitHub, Outside, plural, Progress, Select, SetupGuide, uncheckedMigrations, Ver, What } from './parts.tsx';
 
 interface Props {
   question: Question;
@@ -20,7 +20,7 @@ interface Props {
 export function AskDialog({ question: { app, from, to, pick }, changed, send, close, refuse }: Props) {
   const { config, snapshot, goal, goals, named, label, held, unreadTo, open, current } = useBoard();
   const [version, setVersion] = useState(to);
-  const [block, setBlock] = useState(true);
+  const [block, setBlock] = useState(false);
   const [why, setWhy] = useState('');
   /** Other places of the same code where the version is blocked too. */
   const [also, setAlso] = useState<AppId[]>([]);
@@ -96,9 +96,13 @@ export function AskDialog({ question: { app, from, to, pick }, changed, send, cl
           </>
         ) : null}
         {mayBlock ? (
-          <div className="block"><label><input type="checkbox" checked={block} onChange={(e) => setBlock(e.target.checked)} />Block {old}{goals.length > 1 ? ' for every environment' : ''}, so nobody deploys it again by accident</label>
-            {block ? places.map((p) => <label key={p.id}><input type="checkbox" checked={also.includes(p.id)} onChange={(e) => setAlso((now) => (e.target.checked ? [...now, p.id] : now.filter((id) => id !== p.id)))} />Block it for {p.name} too, which is the same code</label>) : null}
-            <input type="text" placeholder="Reason (optional)" aria-label="Reason for blocking" maxLength={80} value={why} onChange={(e) => setWhy(e.target.value)} /></div>
+          <div className="block"><label><input type="checkbox" checked={block} onChange={(e) => setBlock(e.target.checked)} />Block {old}{goals.length > 1 ? ' for every environment' : ''}, so nobody can deploy it again</label>
+            {/* Its place is kept, so that a tick moves no button. */}
+            <div className={`block ${block ? '' : 'kept'}`}>
+              {places.map((p) => <label key={p.id}><input type="checkbox" checked={also.includes(p.id)} onChange={(e) => setAlso((now) => (e.target.checked ? [...now, p.id] : now.filter((id) => id !== p.id)))} />Block it for {p.name} too, which is the same code</label>)}
+              <input type="text" placeholder="Reason (optional)" aria-label="Reason for blocking" maxLength={80} value={why} onChange={(e) => setWhy(e.target.value)} />
+              {snapshot.can.unblock ? null : <p className="sub">To take it back, somebody has to change <Outside href={blockedFile(config, app)}>the file with the blocked versions</Outside>.</p>}
+            </div></div>
         ) : null}
         {sync ? <p className="advice warn">Changes made by hand in the cluster will be lost.</p> : null}
         <p className="sub">{goals.length > 1 ? `Only ${app.name}${named(goal.id)} changes. Other environments and apps stay on their versions.` : <>Only {app.name} changes. Other apps stay on their versions.</>}</p>

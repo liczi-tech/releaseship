@@ -363,7 +363,7 @@ What it cannot tell:
   `RollingSync` the pod case got stuck too, in 3 of 3 runs.)
 - **What stays:** database migrations are not undone, and configuration is reverted in Git. The board
   names the migrations in between.
-- **Blocking a release** keeps a bad version from being shipped again, because after a rollback it is
+- **Blocking a release**, only when somebody ticks it, keeps a bad version from being shipped again, because after a rollback it is
   still the newest one on test.
 
 ## Open questions

@@ -868,6 +868,33 @@ test.describe('approving on a live source', () => {
     await expect(releaseRow(page, '2.8.1').getByRole('button', { name: /^Try again/ })).toBeEnabled();
   });
 
+  test('without a tick nothing is blocked, also after a reason was typed; a tick without a reason has one', async ({ page }) => {
+    await checkout(page, 'live');
+    const dialog = page.getByRole('dialog');
+    const block = dialog.getByRole('checkbox', { name: 'Block 2.6.0, so nobody can deploy it again' });
+    const blocks = async () => (await asked(page) as { block: string | null }[]).map((r) => r.block);
+    const send = async () => {
+      await dialog.getByRole('button', { name: 'Roll back to 2.5.0' }).click();
+      await page.evaluate(() => window.script.answer({ refuse: { code: 'moved', text: 'Look again.', app: 'checkout' } }));
+      await expect(dialog.getByText('Look again.')).toBeFocused();
+    };
+    await page.getByRole('button', { name: 'Roll back Checkout to 2.5.0' }).click();
+    await send();
+    expect(await blocks()).toEqual([null]);
+    await block.check();
+    await dialog.getByRole('textbox', { name: 'Reason for blocking' }).fill('Broken');
+    await expect(dialog).toContainText('To take it back, somebody has to change the file with the blocked versions.');
+    await expect(dialog.getByRole('link', { name: 'the file with the blocked versions' })).toHaveAttribute('href', 'https://github.com/harbor-shop/infra/blob/main/k8s/blocked.yaml');
+    await block.uncheck();
+    await expect(dialog.getByRole('link')).toHaveCount(0);
+    await send();
+    expect(await blocks()).toEqual([null, null]);
+    await block.check();
+    await dialog.getByRole('textbox', { name: 'Reason for blocking' }).fill('');
+    await send();
+    expect(await blocks()).toEqual([null, null, 'Rolled back']);
+  });
+
   test('a refused rollback: the dialog stays open, with the text', async ({ page }) => {
     await checkout(page, 'live');
     await page.getByRole('button', { name: 'Roll back Checkout to 2.5.0' }).click();
@@ -876,7 +903,7 @@ test.describe('approving on a live source', () => {
     await expect(dialog.getByRole('button', { name: 'Roll back to 2.5.0' })).toBeDisabled();
     await page.evaluate(() => window.script.answer({ refuse: { code: 'moved', text: 'Git asks for another version now.', app: 'checkout' } }));
     await expect(dialog.getByText('Git asks for another version now.')).toBeFocused();
-    expect(await asked(page)).toEqual([{ env: 'prod', items: [{ app: 'checkout', from: '0260'.repeat(10), to: '0250'.repeat(10) }], inOrder: false, block: 'Rolled back' }]);
+    expect(await asked(page)).toEqual([{ env: 'prod', items: [{ app: 'checkout', from: '0260'.repeat(10), to: '0250'.repeat(10) }], inOrder: false, block: null }]);
     await dialog.getByRole('button', { name: 'Roll back to 2.5.0' }).click();
     await page.keyboard.press('Escape');
     await page.evaluate(() => window.script.answer({ refuse: { code: 'busy', text: 'Checkout is still deploying.', app: 'checkout' } }));
@@ -936,6 +963,7 @@ test.describe('approving on a live source', () => {
   test('an open rollback keeps saying and sending the same, also when the history is gone from the next read', async ({ page }) => {
     await checkout(page, 'live');
     await page.getByRole('button', { name: 'Roll back Checkout to 2.5.0' }).click();
+    await page.getByRole('checkbox', { name: /^Block / }).check();
     await page.getByRole('textbox', { name: 'Reason for blocking' }).fill('Broken');
     await show(page, 'no-history');
     await page.getByRole('dialog').getByRole('button', { name: 'Roll back to 2.5.0' }).click();
@@ -1009,6 +1037,7 @@ test.describe('while data arrives', () => {
     expect(await page.getByRole('status').getAttribute('data-changed')).toBeNull();
     await page.evaluate(() => { location.hash = '#/apps/checkout'; });
     await page.getByRole('button', { name: 'Roll back Checkout to 2.4.0' }).click();
+    await page.getByRole('checkbox', { name: /^Block / }).check();
     await page.getByRole('textbox', { name: 'Reason for blocking' }).fill('Stock is');
     await show(page, 'live');
     await page.keyboard.type(' wrong');

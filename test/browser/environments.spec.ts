@@ -121,7 +121,7 @@ test('a rollback on Stage with a block: the dialog names Stage, and Production r
   const dialog = page.getByRole('dialog', { name: 'Roll back Checkout on Stage' });
   await expect(dialog).toContainText('Stage nowv2.8.1');
   await expect(dialog).toContainText('Only Checkout on Stage changes.');
-  await expect(dialog.getByRole('checkbox', { name: 'Block v2.8.1 for every environment, so nobody deploys it again by accident' })).toBeChecked();
+  await dialog.getByRole('checkbox', { name: 'Block v2.8.1 for every environment, so nobody can deploy it again' }).check();
   await dialog.getByRole('button', { name: 'Roll back to v2.8.0' }).click();
   await expect(page.locator('#live')).toContainText('Checkout v2.8.0 runs on Stage');
   await expect(releaseRow(page, '2.8.1')).toContainText('Blocked');
