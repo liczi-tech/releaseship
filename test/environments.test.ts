@@ -4,7 +4,7 @@ import { readFileSync } from 'node:fs';
 import { Refused, type App, type BoardConfig, type EnvId, type ReleaseRequest, type Run, type RunItem, type Snapshot, type Target } from '../src/contract.ts';
 import * as shop from '../src/demo/data.ts';
 import { createDemoSource, finishDeployment } from '../src/demo/source.ts';
-import { appStatus, checkFresh, checkRequest, checkSeen, earlierVersions, fateOf, gateEnv, githubSteps, neededRows, planList, releaseAction, releaseEnvs, unreadTo, validateConfig, validateFoundConfig, wayBack, type Facts, type LostStart } from '../src/model.ts';
+import { appStatus, checkFresh, checkRequest, checkSeen, earlierVersions, fateOf, gateEnv, githubSteps, neededRows, planList, releaseAction, releaseEnvs, unreadTo, validateConfig, wayBack, type Facts, type LostStart } from '../src/model.ts';
 import * as two from './fixtures/two-environments.ts';
 
 const ENVS = ['dev', 'test', 'stage', 'prod'] as const;
@@ -268,18 +268,11 @@ function demo(t: TestContext) {
 }
 const says = (text: string) => (e: unknown) => { assert.ok(e instanceof Refused); assert.equal(e.message, text); return true; };
 
-test('the demo: a valid file, something waits for each environment, and Production shows what it showed with two', () => {
+test('the demo: a valid file, and something waits for each environment', () => {
   assert.deepEqual(validateConfig(shop.config), []);
   assert.deepEqual(releaseEnvs(shop.config).map((e) => e.name), ['Test', 'Stage', 'Production']);
-  const [s, before] = [createDemoSource().getSnapshot()!, createDemoSource({ data: two }).getSnapshot()!];
-  const kinds = (env: EnvId) => Object.fromEntries(shop.config.apps.map((a) => [a.id, appStatus(shop.config, a, s, env)]));
-  for (const env of ['test', 'stage', 'prod']) assert.ok(Object.values(kinds(env)).filter((st) => st.kind === 'ready').length >= 2, env);
-  for (const old of two.config.apps) {
-    const here = s.config.apps.find((a) => a.id === old.id)!;
-    const status = appStatus(s.config, here, s);
-    assert.deepEqual('to' in status ? { ...status, to: nameOf(old.id, status.to) } : status, appStatus(before.config, old, before), old.id);
-    for (const { version } of before.releases[old.id]!) assert.deepEqual(releaseAction(s.config, here, s, key(old.id, version)), releaseAction(before.config, old, before, version), `${old.id} ${version}`);
-  }
+  const s = createDemoSource().getSnapshot()!;
+  for (const env of ['test', 'stage', 'prod']) assert.ok(shop.config.apps.filter((a) => appStatus(shop.config, a, s, env).kind === 'ready').length >= 2, env);
 });
 
 test('the demo tells one story on each environment: what runs there is what its last deployment brought', () => {
@@ -296,28 +289,28 @@ test('the demo tells one story on each environment: what runs there is what its 
 
 test('the demo: one app goes to Test, Stage and Production, and each time only that environment changes', async (t) => {
   const { send, wait, versionOf, now, can } = demo(t);
-  assert.deepEqual(versionOf('catalog'), { dev: '1.15.0', test: '1.14.1', stage: '1.14.1', prod: '1.13.0' });
-  assert.deepEqual([can('catalog', '1.15.0', 'stage').why, can('catalog', '1.15.0', 'prod').why], ['not-tested', 'not-tested']);
-  await send('test', [{ app: 'catalog', from: '1.14.1', to: '1.15.0' }]);
+  assert.deepEqual(versionOf('kafka'), { dev: 'e09d13b', test: 'b7e41d0', stage: 'b7e41d0', prod: 'b7e41d0' });
+  assert.deepEqual([can('kafka', 'e09d13b', 'stage').why, can('kafka', 'e09d13b', 'prod').why], ['not-tested', 'not-tested']);
+  await send('test', [{ app: 'kafka', from: 'b7e41d0', to: 'e09d13b' }]);
   assert.equal(now().runs[0]!.env, 'test');
   wait();
-  assert.deepEqual(versionOf('catalog'), { dev: '1.15.0', test: '1.15.0', stage: '1.14.1', prod: '1.13.0' });
-  await send('stage', [{ app: 'catalog', from: '1.14.1', to: '1.15.0' }]);
+  assert.deepEqual(versionOf('kafka'), { dev: 'e09d13b', test: 'e09d13b', stage: 'b7e41d0', prod: 'b7e41d0' });
+  await send('stage', [{ app: 'kafka', from: 'b7e41d0', to: 'e09d13b' }]);
   wait();
-  assert.deepEqual(versionOf('catalog'), { dev: '1.15.0', test: '1.15.0', stage: '1.15.0', prod: '1.13.0' });
-  await send('prod', [{ app: 'catalog', from: '1.13.0', to: '1.15.0' }]);
+  assert.deepEqual(versionOf('kafka'), { dev: 'e09d13b', test: 'e09d13b', stage: 'e09d13b', prod: 'b7e41d0' });
+  await send('prod', [{ app: 'kafka', from: 'b7e41d0', to: 'e09d13b' }]);
   wait();
-  assert.deepEqual(versionOf('catalog'), { dev: '1.15.0', test: '1.15.0', stage: '1.15.0', prod: '1.15.0' });
-  assert.deepEqual(now().deployments.slice(0, 3).map((d) => [d.env, nameOf(d.app, d.from), nameOf(d.app, d.to)]), [['prod', '1.13.0', '1.15.0'], ['stage', '1.14.1', '1.15.0'], ['test', '1.14.1', '1.15.0']]);
+  assert.deepEqual(versionOf('kafka'), { dev: 'e09d13b', test: 'e09d13b', stage: 'e09d13b', prod: 'e09d13b' });
+  assert.deepEqual(now().deployments.slice(0, 3).map((d) => [d.env, nameOf(d.app, d.from), nameOf(d.app, d.to)]), [['prod', 'b7e41d0', 'e09d13b'], ['stage', 'b7e41d0', 'e09d13b'], ['test', 'b7e41d0', 'e09d13b']]);
 });
 
 test('the demo: one app in two runs to two environments, and a second one to the same is refused', async (t) => {
   const { send, wait, versionOf } = demo(t);
-  await send('stage', [{ app: 'checkout', from: '2.8.1', to: '2.9.0' }]);
-  await send('prod', [{ app: 'checkout', from: '2.6.0', to: '2.8.1' }]);
-  await assert.rejects(send('stage', [{ app: 'checkout', from: '2.8.1', to: '2.9.0' }]), says('Checkout is still deploying. Wait until it is done.'));
+  await send('stage', [{ app: 'storefront', from: '6.3.1', to: '6.4.0' }]);
+  await send('prod', [{ app: 'storefront', from: '6.2.0', to: '6.3.1' }]);
+  await assert.rejects(send('stage', [{ app: 'storefront', from: '6.3.1', to: '6.4.0' }]), says('Storefront is still deploying. Wait until it is done.'));
   wait();
-  assert.deepEqual(versionOf('checkout'), { dev: '2.9.0', test: '2.9.0', stage: '2.9.0', prod: '2.8.1' });
+  assert.deepEqual(versionOf('storefront'), { dev: '6.4.0', test: '6.4.0', stage: '6.4.0', prod: '6.3.1' });
 });
 
 test('the demo: a rollback on Stage with a block stops Production, and a failure there does too', async (t) => {

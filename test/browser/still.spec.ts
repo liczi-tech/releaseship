@@ -45,7 +45,7 @@ for (const width of [360, 700, 960, 1280, 1440, 1920]) {
     if (width > 360) expect(new Set(Object.entries(rest).filter(([name]) => !/^(table|head|choice)/.test(name)).map(([, at]) => at.split(' ')[3])).size, 'every closed row is equally high').toBe(1);
 
     await choose(page, 'Stage');
-    await page.getByRole('checkbox', { name: /^Add Checkout / }).check();
+    await page.getByRole('checkbox', { name: /^Add Storefront / }).check();
     expect(await still('with an app picked')).toEqual(rest);
 
     await choose(page, 'Stage');

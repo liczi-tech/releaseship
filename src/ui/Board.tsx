@@ -13,6 +13,7 @@ import { keepOrder, readOrder } from './order.ts';
 import { ago, GapText, Maker, isReleasing, partNow, SetupGuide } from './parts.tsx';
 import { ReleaseList, TRIAL, type Refusal } from './ReleaseList.tsx';
 import { SideBar } from './SideBar.tsx';
+import { Stories } from './Stories.tsx';
 import { Corner, keepOffered, Tour, TOUR_START, wasOffered, type TourAt } from './Tour.tsx';
 import { OpenBoard, SignInButton, Welcome } from './Welcome.tsx';
 
@@ -160,6 +161,11 @@ function BoardOf({ source, viewer, home, tour: how }: { source: Source; viewer: 
   const startTour = () => { scrolled.current = scrollY; setTour(TOUR_START); };
   const noOffer = () => { if (how) keepOffered(() => localStorage); setOffered(false); };
   const app = snapshot?.config.apps.find((a) => a.id === route.app) ?? null;
+  const stories = source.getStories?.() ?? [];
+  const [story, setStory] = useState<string | null>(() => stories[0]?.id ?? null);
+  const [noStories, setNoStories] = useState(false);
+  /** The steps that were done with the last snapshot. */
+  const ticked = useRef(new Set<string>());
   const page = route.app && !app ? 'dashboard' : route.page;
   const goals = snapshot ? releaseEnvs(snapshot.config) : [];
   const chosen = goals.find((e) => e.id === route.to) ?? goals.at(-1);
@@ -289,6 +295,9 @@ function BoardOf({ source, viewer, home, tour: how }: { source: Source; viewer: 
         if (!bad) setArrived({ app: item.app, env: run.env });
       }
     }
+    const done = new Map(stories.flatMap((s) => s.steps.flatMap((step, i) => (step.done ? [[`${s.id} ${i}`, step.text] as const] : []))));
+    if (!noStories) for (const [key, text] of done) if (!ticked.current.has(key)) news.push(`Step done: ${text}`);
+    ticked.current = new Set(done.keys());
     if (news.length) say(news.join('. '));
   }, [snapshot, seen, started, lost]);
   useEffect(() => { if (!snapshot) setTour(null); }, [snapshot === null]);
@@ -331,10 +340,14 @@ function BoardOf({ source, viewer, home, tour: how }: { source: Source; viewer: 
   const where = <>{viewer && !over && !source.getBoards ? <p className="all"><a href="/" onClick={leave}>All boards</a></p> : null}{name}</>;
   const live = <p id="live" className="sr" role="status">{said}</p>;
   if (!snapshot && over) return <><Welcome text={problem.text} where={name} signIn={source.signIn!} />{live}</>;
+  const commit = source.commit && ((id: AppId) => {
+    say(`New commit in ${snapshot!.config.apps.find((a) => a.id === id)!.name}. It goes to ${snapshot!.config.environments[0]!.name} by itself`);
+    source.commit!(id);
+  });
   const main = (inside: React.ReactNode) => (
     <>
       <a className="skip" href="#main" onClick={(e) => { e.preventDefault(); document.getElementById('main')!.focus(); }}>Skip to the content</a>
-      <SideBar snapshot={snapshot} goal={chosen?.id ?? null} link={link} app={app?.id ?? null} page={page} failing={failing} setFailing={source.failNext && ((on) => { setFailing(on); source.failNext!(on); })} viewer={over ? null : viewer} home={home} signOut={source.signOut && (() => void source.signOut!())} />
+      <SideBar snapshot={snapshot} goal={chosen?.id ?? null} link={link} app={app?.id ?? null} page={page} failing={failing} setFailing={source.failNext && ((on) => { setFailing(on); source.failNext!(on); })} commit={commit} viewer={over ? null : viewer} home={home} signOut={source.signOut && (() => void source.signOut!())} />
       <Corner start={snapshot && startTour} decline={offered && !tour ? noOffer : null} />
       <main id="main" tabIndex={-1}>{inside}</main>
       <div id="toast" className={toast.on ? 'on' : ''} aria-hidden="true">{toast.text ? <><Mark kind={toast.bad ? 'bad' : 'ok'} />{toast.text}</> : null}</div>
@@ -507,6 +520,7 @@ function BoardOf({ source, viewer, home, tour: how }: { source: Source; viewer: 
               {over ? <SignInButton signIn={source.signIn!} /> : <div className="ways-on">{again(problem.guide)}</div>}</div> : null}
             {general.length ? <ul className="alert soft">{general.map((g) => <GapText key={g.what + g.text} gap={g} />)}{general.some((g) => g.guide) ? <li><button className="btn quiet" onClick={() => source.refresh()}>Check again</button></li> : null}</ul> : null}
             {where}
+            {stories.length && !noStories && (app || page === 'dashboard') ? <Stories stories={stories} open={story} setOpen={setStory} commit={commit!} hide={() => setNoStories(true)} on={app?.id ?? null} /> : null}
             {app ? <AppPage key={app.id} app={app} from={route.page} arrived={arrived?.app === app.id ? arrived.env : null} />
               : page === 'deployments' ? <Deployments about={about} setAbout={setAbout} />
                 : <Dashboard find={tour ? '' : find} setFind={setFind} order={order} setOrder={(to) => { keepOrder(() => localStorage, to); setOrder(to); }} open={open} toggle={(id) => setOpen((now) => { const next = new Set(now); if (!next.delete(id)) next.add(id); return next; })} />}

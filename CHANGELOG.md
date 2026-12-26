@@ -107,3 +107,5 @@ Format: [Keep a Changelog](https://keepachangelog.com/).
 - The button that chooses an environment says "Deploy here" now, because "Release" is the step that gives a number.
 - In the demo one app runs in two places. One release counts for both, each place is released apart, and a rollback can block the version for the other one too.
 - Going back does not block the version any more unless you tick "Block". The dialog says what it takes to undo a block.
+- The demo is there to play with. A card "Try it" has five stories, and ticks each step from what is on the board. "New commit" sends something new to Dev, and some things break by their nature and say why. New in the shop: Kafka, Postgres and Proxy.
+- The shop of the demo is a board file that can be copied: `examples/harbor-shop/.github/releaseship.json`.

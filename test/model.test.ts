@@ -11,7 +11,7 @@ const copy = () => structuredClone(state);
 
 test('the demo and the examples are valid configurations', () => {
   assert.deepEqual(validateConfig(config), []);
-  for (const file of ['monorepo.json', 'tag-per-app.json']) {
+  for (const file of ['monorepo.json', 'tag-per-app.json', 'harbor-shop/.github/releaseship.json']) {
     assert.deepEqual(validateConfig(JSON.parse(readFileSync(new URL(`../examples/${file}`, import.meta.url)))), [], file);
   }
 });

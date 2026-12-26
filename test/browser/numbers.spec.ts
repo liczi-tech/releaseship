@@ -21,59 +21,59 @@ const failNext = (page: Page) => page.getByRole('checkbox', { name: 'Make the ne
 const live = (page: Page) => page.locator('#live');
 
 test('the tile stands between Test and Stage. It gives the version on Test a number, beside its commit, and deploys nothing', async ({ page }) => {
-  await page.goto('#/apps/checkout?to=stage');
+  await page.goto('#/apps/storefront?to=stage');
   const names = page.getByRole('list', { name: /^The way to/ }).getByRole('heading');
   await expect(names).toHaveText(['Build', 'Dev', 'Test', 'Release', 'Stage', 'Production']);
   await expect(card(page, 'Release')).toContainText('No number yet');
-  await page.getByRole('button', { name: 'Release Checkout e61a0c4' }).click();
+  await page.getByRole('button', { name: 'Release Storefront e61a0c4' }).click();
   await expect(card(page, 'Release')).toContainText('Running…');
-  await expect(live(page)).toContainText('The release of Checkout e61a0c4 is running');
-  await expect(card(page, 'Release')).toContainText('v2.9.0Released');
-  await expect(live(page)).toContainText('Checkout e61a0c4 is now v2.9.0');
+  await expect(live(page)).toContainText('The release of Storefront e61a0c4 is running');
+  await expect(card(page, 'Release')).toContainText('v6.4.0Released');
+  await expect(live(page)).toContainText('Storefront e61a0c4 is now v6.4.0');
   await expect(card(page, 'Release').getByRole('button')).toHaveCount(0);
-  for (const env of ['Dev', 'Test']) await expect(card(page, env)).toContainText(/v2\.9\.0\s*e61a0c4/);
-  await expect(card(page, 'Stage')).toContainText(/v2\.8\.1\s*9f31c2e/);
-  const row = releaseRow(page, 'Split an order into two deliveries').getByRole('rowheader');
-  for (const text of ['Released as v2.9.0', 'e61a0c4', 'Released, not on Stage yet']) await expect(row).toContainText(text);
+  for (const env of ['Dev', 'Test']) await expect(card(page, env)).toContainText(/v6\.4\.0\s*e61a0c4/);
+  await expect(card(page, 'Stage')).toContainText(/v6\.3\.1\s*9f31c2e/);
+  const row = releaseRow(page, 'Choose a delivery for each item').getByRole('rowheader');
+  for (const text of ['Released as v6.4.0', 'e61a0c4', 'Released, not on Stage yet']) await expect(row).toContainText(text);
 });
 
 test('a deployment to Stage starts the release on the way, and the next one to Production does not', async ({ page }) => {
   await page.goto('#/?to=stage');
-  await pick(page, 'Checkout').check();
-  await expect(line(page, 'checkout')).toContainText('Its release runs first in harbor-shop/shop and gives it a number');
+  await pick(page, 'Storefront').check();
+  await expect(line(page, 'storefront')).toContainText('Its release runs first in harbor-shop/shop and gives it a number');
   await approve(page).click();
   await expect(panel(page)).toContainText('Waits for its release');
-  await expect(live(page)).toContainText('Checkout v2.9.0 runs on Stage');
+  await expect(live(page)).toContainText('Storefront v6.4.0 runs on Stage');
   await page.goto('#/?to=prod');
-  await pick(page, 'Checkout').check();
-  await expect(line(page, 'checkout')).toContainText('v2.9.0');
-  await expect(line(page, 'checkout')).not.toContainText('Its release runs first');
+  await pick(page, 'Storefront').check();
+  await expect(line(page, 'storefront')).toContainText('v6.4.0');
+  await expect(line(page, 'storefront')).not.toContainText('Its release runs first');
   await page.goto('#/?to=test');
-  await pick(page, 'Catalog').check();
-  await expect(line(page, 'catalog')).not.toContainText('Its release runs first');
+  await pick(page, 'Checkout').check();
+  await expect(line(page, 'checkout')).not.toContainText('Its release runs first');
 });
 
 test('a release that fails holds the deployment, says so, and can be tried again', async ({ page }) => {
-  await page.goto('#/apps/checkout?to=stage');
+  await page.goto('#/apps/storefront?to=stage');
   await failNext(page);
-  await page.getByRole('row').getByRole('button', { name: 'Add to the list: Checkout e61a0c4' }).click();
-  await page.getByRole('button', { name: 'Release Checkout e61a0c4' }).click();
+  await page.getByRole('row').getByRole('button', { name: 'Add to the list: Storefront e61a0c4' }).click();
+  await page.getByRole('button', { name: 'Release Storefront e61a0c4' }).click();
   await approve(page).click();
   await expect(panel(page)).toContainText('Its release failed, so nothing was deployed.');
   await expect(card(page, 'Release')).toContainText('Failed');
-  await expect(card(page, 'Stage')).toContainText('v2.8.1');
+  await expect(card(page, 'Stage')).toContainText('v6.3.1');
   await expect(page.getByRole('checkbox', { name: 'Make the next deployment fail' })).not.toBeChecked();
-  await page.getByRole('button', { name: 'Release Checkout e61a0c4' }).click();
-  await expect(card(page, 'Release')).toContainText('v2.9.0Released');
+  await page.getByRole('button', { name: 'Release Storefront e61a0c4' }).click();
+  await expect(card(page, 'Release')).toContainText('v6.4.0Released');
 });
 
 test('a version that fails on Stage keeps its number', async ({ page }) => {
-  await page.goto('#/apps/checkout?to=stage');
+  await page.goto('#/apps/storefront?to=stage');
   await failNext(page);
-  await page.getByRole('row').getByRole('button', { name: 'Add to the list: Checkout e61a0c4' }).click();
+  await page.getByRole('row').getByRole('button', { name: 'Add to the list: Storefront e61a0c4' }).click();
   await approve(page).click();
-  await expect(live(page)).toContainText('Checkout v2.9.0 failed on Stage');
-  await expect(releaseRow(page, 'Split an order into two deliveries').getByRole('rowheader')).toContainText('Released as v2.9.0');
+  await expect(live(page)).toContainText('Storefront v6.4.0 failed on Stage');
+  await expect(releaseRow(page, 'Choose a delivery for each item').getByRole('rowheader')).toContainText('Released as v6.4.0');
 });
 
 test('one code in two places: one release, and by hand in GitHub it is one step', async ({ page }) => {
@@ -104,37 +104,38 @@ test('a rollback can block the version for the other place too, and nothing is t
 });
 
 test('an app without a release goes to Production with its commit alone', async ({ page }) => {
-  await page.goto('#/apps/event-bus');
-  await expect(card(page, 'Stage')).toContainText('e09d13b');
-  await expect(card(page, 'Release')).toHaveCount(0);
-  await page.getByRole('row').getByRole('button', { name: 'Add to the list: Event bus e09d13b' }).click();
-  await expect(line(page, 'event-bus')).not.toContainText('Its release runs first');
-  await approve(page).click();
-  await expect(live(page)).toContainText('Event bus e09d13b runs on Production');
-  await expect(card(page, 'Production')).toContainText('e09d13b');
+  for (const [env, name] of [['test', 'Test'], ['stage', 'Stage'], ['prod', 'Production']] as const) {
+    await page.goto(`#/apps/kafka?to=${env}`);
+    await expect(card(page, 'Release')).toHaveCount(0);
+    await page.getByRole('row').getByRole('button', { name: 'Add to the list: Kafka e09d13b' }).click();
+    await expect(line(page, 'kafka')).not.toContainText('Its release runs first');
+    await approve(page).click();
+    await expect(live(page)).toContainText(`Kafka e09d13b runs on ${name}`);
+    await expect(card(page, name)).toContainText('e09d13b');
+  }
 });
 
 test('no tile where there is no release: the website is released by its tag, and what waits on Dev is not offered', async ({ page }) => {
   await page.goto('#/apps/website');
   await expect(page.getByRole('list', { name: /^The way to/ })).toBeVisible();
   await expect(card(page, 'Release')).toHaveCount(0);
-  await page.goto('#/apps/catalog?to=stage');
-  await expect(card(page, 'Release')).toContainText('v1.14.1Released'); // of Test, and not 4c1e8b7 of Dev
+  await page.goto('#/apps/checkout?to=stage');
+  await expect(card(page, 'Release')).toContainText('v2.8.1Released'); // of Test, and not e61a0c4 of Dev
   await expect(card(page, 'Release').getByRole('button')).toHaveCount(0);
 });
 
 test('with the keyboard alone: the button of the tile', async ({ page }) => {
-  await page.goto('#/apps/checkout?to=stage');
-  const goal = page.getByRole('button', { name: 'Release Checkout e61a0c4' });
+  await page.goto('#/apps/storefront?to=stage');
+  const goal = page.getByRole('button', { name: 'Release Storefront e61a0c4' });
   await expect(goal).toBeVisible();
   const isAt = (at: Locator) => at.evaluate((el) => el === document.activeElement);
   for (let i = 0; i < 60 && !(await isAt(goal)); i += 1) await page.keyboard.press('Tab');
   await expect(goal).toBeFocused();
   await page.keyboard.press('Enter');
-  await expect(live(page)).toContainText('Checkout e61a0c4 is now v2.9.0');
+  await expect(live(page)).toContainText('Storefront e61a0c4 is now v6.4.0');
 });
 
-for (const [width, app] of [[360, 'checkout'], [700, 'checkout'], [960, 'checkout'], [1280, 'checkout'], [1280, 'reports'], [360, 'reports']] as const) {
+for (const [width, app] of [[360, 'storefront'], [700, 'storefront'], [960, 'storefront'], [1280, 'storefront'], [1280, 'reports'], [360, 'reports']] as const) {
   test(`every card holds what is in it: ${app} at ${width} px`, async ({ page }) => {
     await page.setViewportSize({ width, height: 900 });
     await page.goto(`#/apps/${app}`);

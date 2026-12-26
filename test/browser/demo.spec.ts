@@ -29,8 +29,8 @@ const approved = (page: Page, name: string) => panel(page).getByRole('listitem')
 
 const three = async (page: Page) => {
   await page.goto('#/');
-  for (const name of ['Catalog', 'Checkout', 'Storefront']) await pick(page, name).check();
-  expect(await order(page)).toEqual(['catalog', 'checkout', 'storefront']);
+  for (const name of ['Checkout', 'Payments', 'Storefront']) await pick(page, name).check();
+  expect(await order(page)).toEqual(['checkout', 'payments', 'storefront']);
 };
 
 /** Takes the grip of one app and holds it over the middle of another, without letting go. */
@@ -48,12 +48,12 @@ test.describe('dashboard', () => {
     await page.goto('#/');
     await expect(page.getByRole('heading', { level: 1 })).toHaveText('Harbor Shop');
     const names = async () => (await page.getByRole('row').getByRole('rowheader').allInnerTexts()).map((n) => n.split('\n')[0]?.replace(/\s+/g, ' ').trim());
-    expect(await names()).toEqual(['Catalog', 'Checkout', 'Event bus', 'Inventory', 'Outlet', 'Payments', 'Playground', 'Reports', 'Search', 'Storefront', 'Website']);
+    expect(await names()).toEqual(['Catalog', 'Checkout', 'Kafka', 'Outlet', 'Payments', 'Playground', 'Postgres', 'Proxy', 'Reports', 'Search', 'Storefront', 'Website']);
     const sort = page.getByRole('combobox', { name: 'Order of the apps' });
     await pick(page, 'Checkout').check();
     await appRow(page, 'Checkout').getByRole('button', { name: /^4 releases/ }).click();
-    const groups = ['Ready for Production7', 'Catalog', 'Checkout', 'Event bus', 'Outlet', 'Reports', 'Storefront', 'Website',
-      'Needs attention2', 'Inventory', 'Payments', 'Up to date1', 'Search', 'Not shipped to Production1', 'Playground'];
+    const groups = ['Ready for Production7', 'Checkout', 'Outlet', 'Payments', 'Postgres', 'Reports', 'Storefront', 'Website',
+      'Needs attention1', 'Catalog', 'Up to date3', 'Kafka', 'Proxy', 'Search', 'Not shipped to Production1', 'Playground'];
     await sort.focus();
     await sort.selectOption('status');
     expect(await names()).toEqual(groups);
@@ -68,10 +68,11 @@ test.describe('dashboard', () => {
     await expect(sort).toHaveValue('name');
     await expect(appRow(page, 'Checkout')).toContainText('v2.8.1');
     await expect(appRow(page, 'Checkout')).toContainText('v2.6.0');
-    await expect(appRow(page, 'Payments')).toContainText('v5.1.1 is not healthy on Stage');
-    await expect(appRow(page, 'Inventory')).toContainText('The cluster differs from Git');
+    await expect(appRow(page, 'Catalog')).toContainText('The cluster differs from Git');
     await expect(appRow(page, 'Reports')).toContainText('No test environment');
-    await expect(pick(page, 'Payments')).toHaveCount(0);
+    await page.goto('#/?to=test');
+    await expect(appRow(page, 'Search')).toContainText('4c1e8b7 is not healthy on Dev');
+    await expect(pick(page, 'Search')).toHaveCount(0);
   });
 
   test('search narrows the table and keeps the cursor in the field', async ({ page }) => {
@@ -114,12 +115,12 @@ test.describe('the list', () => {
     await expect(all).toHaveJSProperty('indeterminate', true);
     await all.check();
     await expect(approve(page)).toHaveText('Approve and deploy 7 apps to Production');
-    await panel(page).getByRole('button', { name: 'Remove Catalog' }).click();
+    await panel(page).getByRole('button', { name: 'Remove Payments' }).click();
     await expect(approve(page)).toHaveText('Approve and deploy 6 apps to Production');
-    await expect(pick(page, 'Catalog')).not.toBeChecked();
+    await expect(pick(page, 'Payments')).not.toBeChecked();
     await pick(page, 'Website').uncheck();
     await expect(approve(page)).toHaveText('Approve and deploy 5 apps to Production');
-    expect(await order(page)).toEqual(['checkout', 'event-bus', 'outlet', 'reports', 'storefront']);
+    expect(await order(page)).toEqual(['checkout', 'outlet', 'postgres', 'reports', 'storefront']);
   });
 
   test('a release can be added and removed on the page of its app', async ({ page }) => {
@@ -133,44 +134,44 @@ test.describe('the list', () => {
   test('order: drag with the mouse', async ({ page }) => {
     await three(page);
     await expect(inOrder(page)).toHaveAttribute('aria-pressed', 'false');
-    await dragOver(page, 'Catalog', 'Storefront');
+    await dragOver(page, 'Checkout', 'Storefront');
     await page.mouse.up();
-    await expect.poll(() => order(page)).toEqual(['checkout', 'storefront', 'catalog']);
+    await expect.poll(() => order(page)).toEqual(['payments', 'storefront', 'checkout']);
     await expect(inOrder(page)).toHaveAttribute('aria-pressed', 'true');
-    await expect(grip(page, 'Catalog')).toBeFocused();
+    await expect(grip(page, 'Checkout')).toBeFocused();
   });
 
   test('order: Escape while dragging puts the row back', async ({ page }) => {
     await three(page);
-    const before = await grip(page, 'Catalog').boundingBox();
-    await dragOver(page, 'Catalog', 'Storefront');
-    expect((await grip(page, 'Catalog').boundingBox())?.y).toBeGreaterThan((before?.y ?? 0) + 40); // it did move
+    const before = await grip(page, 'Checkout').boundingBox();
+    await dragOver(page, 'Checkout', 'Storefront');
+    expect((await grip(page, 'Checkout').boundingBox())?.y).toBeGreaterThan((before?.y ?? 0) + 40); // it did move
     await page.keyboard.press('Escape');
     await page.mouse.up();
-    expect(await order(page)).toEqual(['catalog', 'checkout', 'storefront']);
-    await expect.poll(async () => (await grip(page, 'Catalog').boundingBox())?.y).toBe(before?.y);
+    expect(await order(page)).toEqual(['checkout', 'payments', 'storefront']);
+    await expect.poll(async () => (await grip(page, 'Checkout').boundingBox())?.y).toBe(before?.y);
     await expect(inOrder(page)).toHaveAttribute('aria-pressed', 'false');
   });
 
   test('order: arrow keys on the grip, which keeps the focus', async ({ page }) => {
     await three(page);
-    await grip(page, 'Catalog').focus();
+    await grip(page, 'Checkout').focus();
     await page.keyboard.press('ArrowDown');
-    await expect.poll(() => order(page)).toEqual(['checkout', 'catalog', 'storefront']);
-    await expect(grip(page, 'Catalog')).toBeFocused();
+    await expect.poll(() => order(page)).toEqual(['payments', 'checkout', 'storefront']);
+    await expect(grip(page, 'Checkout')).toBeFocused();
     await page.keyboard.press('ArrowDown');
-    await expect.poll(() => order(page)).toEqual(['checkout', 'storefront', 'catalog']);
+    await expect.poll(() => order(page)).toEqual(['payments', 'storefront', 'checkout']);
     await page.keyboard.press('ArrowUp');
-    await expect.poll(() => order(page)).toEqual(['checkout', 'catalog', 'storefront']);
-    await expect(grip(page, 'Catalog')).toBeFocused();
-    await expect(page.getByRole('status')).toHaveText('Catalog is now 2 of 3. Apps deploy in this order.');
+    await expect.poll(() => order(page)).toEqual(['payments', 'checkout', 'storefront']);
+    await expect(grip(page, 'Checkout')).toBeFocused();
+    await expect(page.getByRole('status')).toHaveText('Checkout is now 2 of 3. Apps deploy in this order.');
   });
 
   test('order: the button that moves an app up', async ({ page }) => {
     await three(page);
     await panel(page).getByRole('button', { name: 'Move Storefront up' }).click();
-    await expect.poll(() => order(page)).toEqual(['catalog', 'storefront', 'checkout']);
-    await expect(panel(page).getByRole('button', { name: 'Move Catalog up' })).toHaveCount(0);
+    await expect.poll(() => order(page)).toEqual(['checkout', 'storefront', 'payments']);
+    await expect(panel(page).getByRole('button', { name: 'Move Checkout up' })).toHaveCount(0);
     await expect(inOrder(page)).toHaveAttribute('aria-pressed', 'true');
   });
 
@@ -190,17 +191,17 @@ test.describe('the list', () => {
 test.describe('approving', () => {
   test('side by side: all start at once', { tag: '@main' }, async ({ page }) => {
     await page.goto('#/');
-    await pick(page, 'Catalog').check();
+    await pick(page, 'Payments').check();
     await pick(page, 'Checkout').check();
     await approve(page).click();
     await expect(approved(page, 'Checkout')).toContainText('Pipeline checks');
-    for (const part of ['Pipeline checks', 'The workflow is working on it. Nothing new in Git yet', 'Argo CD deploys']) await expect(approved(page, 'Catalog')).toContainText(part);
+    for (const part of ['Pipeline checks', 'The workflow is working on it. Nothing new in Git yet', 'Argo CD deploys']) await expect(approved(page, 'Payments')).toContainText(part);
     await expect(pick(page, 'Checkout')).toHaveCount(0);
-    await expect(approved(page, 'Catalog')).toContainText('Runs on Production');
+    await expect(approved(page, 'Payments')).toContainText('Runs on Production');
     await expect(approved(page, 'Checkout')).toContainText('Runs on Production');
     await expect(panel(page).getByRole('heading', { name: 'Finished' })).toBeVisible();
     await page.getByRole('combobox', { name: 'Order of the apps' }).selectOption('status');
-    await expect(page.getByRole('rowheader', { name: /^Up to date/ })).toHaveText('Up to date3');
+    await expect(page.getByRole('rowheader', { name: /^Up to date/ })).toHaveText('Up to date5');
     await panel(page).getByRole('button', { name: 'Clear' }).click();
     await expect(panel(page)).toContainText('Nothing chosen yet');
     await page.getByRole('link', { name: 'Deployments' }).click();
@@ -211,13 +212,13 @@ test.describe('approving', () => {
     await three(page);
     await inOrder(page).click();
     await approve(page).click();
-    await expect(approved(page, 'Catalog')).toContainText('Pipeline checks');
-    await expect(approved(page, 'Checkout')).toContainText('Waits for Catalog');
-    await page.getByRole('checkbox', { name: 'Make the next deployment fail' }).check(); // the next one is Checkout
-    await expect(approved(page, 'Checkout')).toContainText('The workflow is working on it. Nothing new in Git yet');
-    await expect(approved(page, 'Catalog')).toContainText('Runs on Production');
-    await expect(approved(page, 'Storefront')).toContainText('Waits for Checkout');
-    await expect(approved(page, 'Checkout')).toContainText('Failed. v2.6.0 still runs.');
+    await expect(approved(page, 'Checkout')).toContainText('Pipeline checks');
+    await expect(approved(page, 'Payments')).toContainText('Waits for Checkout');
+    await page.getByRole('checkbox', { name: 'Make the next deployment fail' }).check(); // the next one is Payments
+    await expect(approved(page, 'Payments')).toContainText('The workflow is working on it. Nothing new in Git yet');
+    await expect(approved(page, 'Checkout')).toContainText('Runs on Production');
+    await expect(approved(page, 'Storefront')).toContainText('Waits for Payments');
+    await expect(approved(page, 'Payments')).toContainText('Failed. v5.0.1 still runs.');
     await expect(panel(page)).toContainText('1 app after it did not start and is back in the list for Production.');
     expect(await order(page)).toEqual(['storefront']);
     await expect(approve(page)).toHaveText('Approve and deploy 1 app to Production');
@@ -246,15 +247,15 @@ test.describe('approving', () => {
   });
 
   test('"Sync again" puts back what Git says', async ({ page }) => {
-    await page.goto('#/apps/inventory');
+    await page.goto('#/apps/catalog');
     await expect(page.getByRole('main')).toContainText('Production differs from Git');
     await page.getByRole('button', { name: 'Sync again…' }).click();
-    const dialog = page.getByRole('dialog', { name: 'Sync Inventory again' });
+    const dialog = page.getByRole('dialog', { name: 'Sync Catalog again' });
     await expect(dialog).toContainText('Changes made by hand in the cluster will be lost.');
-    await dialog.getByRole('button', { name: 'Sync v3.3.0 again' }).click();
+    await dialog.getByRole('button', { name: 'Sync v1.14.1 again' }).click();
     await expect(page.getByRole('main')).toContainText('Argo CD deploys');
-    await expect(releaseRow(page, '3.3.0')).toContainText('Running now');
-    await expect(releaseRow(page, '3.3.0')).not.toContainText('Out of sync');
+    await expect(releaseRow(page, '1.14.1')).toContainText('Running now');
+    await expect(releaseRow(page, '1.14.1')).not.toContainText('Out of sync');
     await expect(page.getByRole('main')).not.toContainText('Production differs from Git');
   });
 });
@@ -289,17 +290,17 @@ test.describe('rollback', () => {
     await page.getByRole('button', { name: 'Roll back Catalog', exact: true }).click();
     const dialog = page.getByRole('dialog', { name: 'Roll back Catalog' });
     const version = dialog.getByRole('combobox', { name: 'Version to go back to' });
-    await expect(version).toHaveValue('c08e5f7');
+    await expect(version).toHaveValue('71b0d4a');
     await expect(version).toBeFocused();
     await expect(dialog).toContainText('No database migration in between.');
     await version.selectOption({ label: 'v1.11.0' });
-    await expect(dialog).toContainText('Takes back 2 releases');
+    await expect(dialog).toContainText('Takes back 4 releases');
     await expect(dialog).toContainText('The migration from v1.12.0 is not undone');
-    await expect(dialog.getByRole('checkbox', { name: /^Block v1\.13\.0/ })).not.toBeChecked();
+    await expect(dialog.getByRole('checkbox', { name: /^Block v1\.14\.1/ })).not.toBeChecked();
     await dialog.getByRole('button', { name: 'Roll back to v1.11.0' }).click();
     await expect(releaseRow(page, '1.11.0')).toContainText('Running now');
     await expect(page.getByRole('main')).not.toContainText('Blocked');
-    await expect(page.getByRole('button', { name: 'Add to the list: Catalog v1.13.0' })).toBeEnabled();
+    await expect(releaseRow(page, '1.14.1').getByRole('button', { name: 'Add to the list: Catalog v1.14.1' })).toBeEnabled();
   });
 
   test('"Block" is a choice for one time: it is not ticked again, and its field moves no button', async ({ page }) => {

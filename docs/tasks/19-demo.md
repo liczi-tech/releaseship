@@ -21,10 +21,13 @@ Dev, Test, Stage, Production. Dev deploys by itself, and from Stage on a version
 | Payments | Services | v5.1.1 | v5.1.1 | v5.1.1 | v5.0.1 | an ordinary promotion |
 | Search | Services | 4c1e8b7, not healthy | v1.6.0 | v1.6.0 | v1.6.0 | cannot go on |
 | Reports | Workers | | | | v0.7.0 | no environment before production, 2 releases wait and get their number there |
-| Kafka | Platform | e09d13b | v4.1.0 | v4.1.0 | v4.1.0 | goes before Checkout |
+| Outlet | Web | e61a0c4 | e61a0c4 | v6.3.1 | v6.1.0 | the code of Storefront in a second place |
+| Kafka | Platform | e09d13b | b7e41d0 | b7e41d0 | b7e41d0 | goes before Checkout, and to Production without a number |
 | Postgres | Platform | v1.5.0 | v1.5.0 | v1.5.0 | v1.4.0 | v1.5.0 has a migration |
 | Proxy | Platform | b41c7e2 | b41c7e2 | v3.1.0 | v3.1.0 | only configuration, and breaks on Stage. Proposed: v3.2.0 |
 | Playground | Platform | b6c0a13 | | | | never shipped |
+
+Changed while building: Outlet stays, because it shows one code in two places (22). Kafka has `"release": null`, because the owner asked for a way to production with the commit alone; before, "Event bus" showed that.
 
 The apps are called Kafka and Postgres, as the owner asked. What a team releases there are topics and the schema, and the titles of the releases say so ("Add topic order-refunds", "Table for refunds").
 
@@ -46,7 +49,7 @@ Nothing happens by itself apart from the pipeline after a commit: a board that m
 ## The stories
 
 A card "Try it" above the matrix has five stories. One is open at a time, each has 2 to 6 steps, and a step gets its tick **from what is
-on the board**, however the person got there. A step has a link to the right page and environment, or a button that makes the commit. The
+on the board**, however the person got there. A step has a link to the right page and environment, or a button that makes the commit. On the page of an app stands only the next step of the open story, so nobody loses the way there. The
 approval is always done on the board itself.
 
 | Story | Steps |
