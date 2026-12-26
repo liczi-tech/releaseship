@@ -107,9 +107,9 @@ the [comparison](docs/comparison.md).
 
 ## Roadmap
 
-- **Built:** the demo, the board on real repositories with the results from Argo CD, and releases and rollbacks by
-  version file.
-- **Next:** a number for every released version, and releases to more than one environment on the live board.
+- **Built:** the demo, the board on real repositories with the results from Argo CD, releases and rollbacks by
+  version file, and a number for every released version if you want one.
+- **Next:** releases to more than one environment on the live board.
 - **Then:** the release workflow and the Argo CD settings as a template, and the public page for everybody.
 - **Later:** releases by tag, and drift between the cluster and Git.
 

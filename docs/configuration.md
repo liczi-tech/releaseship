@@ -104,8 +104,8 @@ A version is its commit until the release workflow of its app gives it a number.
 - `before` is an environment that the board releases to.
 - Apps that share a `repo` need different prefixes. Only the same code in several places can share one: the same `repo`, `paths` and images. Then one release counts for all of them.
 - A version that fails keeps its number. Going back starts no release.
-
-**The page of a real board refuses `release` for now,** because it cannot start it or read the tags yet. Only the demo plays it.
+- **What your workflows have to do for it:** [requirements](requirements.md#when-versions-get-a-number). Without that check in the workflow that deploys, a version can go out while its release still runs, or after it failed.
+- A real board releases only to its last environment for now, so there `before` is that one. With `"dryRun": true` no release is started, because its tag would be a real one.
 
 ### Blocked versions
 

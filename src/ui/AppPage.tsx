@@ -68,14 +68,14 @@ function ReleaseTile({ app, next: { version, may } }: { app: App; next: NonNulla
 }
 
 function Flow({ app, st, arrived }: { app: App; st: Status; arrived: EnvId | null }) {
-  const { config, snapshot, goals } = useBoard();
+  const { config, snapshot, goals, makeRelease } = useBoard();
   const last = goals.at(-1)!;
   const unseen = (st.guess ?? st.kind) === 'newest-unknown';
   const unread = unseen ? undefined : snapshot.unread?.[app.id] ?? (snapshot.unordered?.[app.id] ? 'failed' : undefined);
   const newest = unseen || unread ? undefined : snapshot.releases[app.id]?.[0];
   const envs = config.environments.filter((e) => e.id in app.versions);
   const next = toRelease(config, app, snapshot);
-  return (
+  return (<>
     <ul className={`flow stages-${envs.length + 1}${envs.length > 2 || next ? ' many' : ''}${goals.length > 1 ? ' choice' : ''}`} aria-label={`The way to ${last.name}`}>
       <li className="stage card"><Mark kind="build" /><div className="grow"><h2>Build</h2><p className="version">{newest ? <Ver app={app.id} v={newest.version} /> : unread === 'loading' ? <span aria-hidden="true">…</span> : 'Not known'}</p>
         <p className="sub">{newest ? newest.numbers?.length === 0 ? 'No number yet' : newest.commit ? <code title={newest.commit}>{newest.commit.slice(0, 7)}</code> : 'No commit' : unseen ? NOT_VISIBLE : unread ? unread === 'loading' ? 'Loading…' : 'Could not be read' : 'No version found'}</p></div></li>
@@ -89,7 +89,8 @@ function Flow({ app, st, arrived }: { app: App; st: Status; arrived: EnvId | nul
         </Fragment>;
       })}
     </ul>
-  );
+    {next?.may && makeRelease ? <p className="sub">“Release” starts {config.release!.workflow} in {app.repo}. It gives the version a number and deploys nothing.</p> : null}
+  </>);
 }
 
 /** Its number, or its commit until it has one. A number can be there before the version is anywhere. */

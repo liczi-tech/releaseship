@@ -146,6 +146,6 @@ test('the file: two apps with the same tags must be the same code', () => {
   assert.match(mistakes((south) => { south.repo = 'Harbor-Shop/Shop'; south.paths = ['other']; }), /not the same paths/);
 });
 
-test('the live page refuses a file with a release until it can start one', () => {
-  assert.match(validateFoundConfig(board([service('shop')]), 'harbor-shop/infra').join('\n'), /release: this page cannot start one yet\. Leave it out\./);
+test('the live page takes a file with a release', () => {
+  assert.deepEqual(validateFoundConfig(board([service('shop')]), 'harbor-shop/infra').filter((e) => e.startsWith('release')), []);
 });

@@ -130,8 +130,8 @@ export type Guide = 'app' | 'repositories' | 'paused' | 'permission' | 'sso' | '
 /** Something the source could not find out. The board shows the text, which begins with the same words for the same `what`; the rules treat it as unknown. */
 export interface Gap {
   app: AppId | null; env: EnvId | null;
-  /** `access`: what the App or the person cannot reach. `limit`: the board reads less often. Their text is a whole sentence, and they have no app. */
-  what: 'version' | 'newest' | 'history' | 'result' | 'changes' | 'migrations' | 'blocks' | 'runs' | 'access' | 'limit';
+  /** `numbers`: the tags of an app. `releasing`: the runs of the release workflow. `access`: what the App or the person cannot reach. `limit`: the board reads less often. Their text is a whole sentence, and they have no app. */
+  what: 'version' | 'newest' | 'history' | 'result' | 'changes' | 'migrations' | 'blocks' | 'runs' | 'numbers' | 'releasing' | 'access' | 'limit';
   text: string;
   /** Of `runs`: the key in `targets` whose workflow it is. */
   target?: string;

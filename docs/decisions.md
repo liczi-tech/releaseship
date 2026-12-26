@@ -218,7 +218,7 @@ follows from them and stands unless the owner changes it.
 **Proposed, not confirmed by the owner:**
 
 51. **One `release` for the board, and `null` for an app that has none** (22). *Rejected:* another workflow name for each app, until somebody needs it.
-52. **A file may start the release workflow in the repositories of its apps, when they belong to the same owner** (22). Until now it can only start workflows of its own repository. **The price:** a link to a board of a stranger can lead to one more workflow of that stranger, and never to one of somebody else.
+52. **A file may start the release workflow in the repositories of its apps, when they belong to the same owner** (22). Until now it can only start workflows of its own repository. **The price:** a link to a board of a stranger can lead to one more workflow of that stranger, and never to one of somebody else. Built in 22b: the page names the repository before the click, and a repository that was renamed is not followed.
 
 ## Following configuration
 

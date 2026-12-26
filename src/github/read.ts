@@ -3,6 +3,7 @@ import { parse } from 'yaml';
 import { Refused, type App, type BoardConfig, type Change, type Deployment, type EnvId, type Gap, type Guide, type Place, type Release, type Snapshot, type Unread, type VersionFile } from '../contract.ts';
 import { deployMode, gateEnv, isObject, SHORT } from '../model.ts';
 import type { GitHub, GraphqlError } from './client.ts';
+import { createNumbers } from './numbers.ts';
 import { between, MOST, type CodeCommit, type CodeNode, type Graph, type Oid, type Range } from './history.ts';
 
 const COMMIT = /^(?:sha-)?([0-9a-f]{40})$/;
@@ -19,9 +20,9 @@ const PAGES = 5; // of 100 commits, for the results of a branch
 const CODE_PAGES = 10; // of 100 commits, for the history of the code
 
 /** How a gap begins, by what is missing and never by the reason: the reason depends on who asks. The page uses the same words. */
-const FIRST_WORDS: Record<Exclude<Gap['what'], 'access' | 'limit'>, string> = {
+const FIRST_WORDS: Record<Exclude<Gap['what'], 'access' | 'limit' | 'releasing'>, string> = {
   version: 'Version not readable', newest: 'New builds are not visible', history: 'Older versions are missing', result: 'No result',
-  changes: 'Changes unknown', migrations: 'Migrations are not checked', blocks: 'Blocked versions are not known', runs: 'Runs are not visible',
+  changes: 'Changes unknown', migrations: 'Migrations are not checked', blocks: 'Blocked versions are not known', runs: 'Runs are not visible', numbers: 'Numbers are not known',
 };
 
 type Answer = Awaited<ReturnType<GitHub['graphql']>>;
@@ -137,7 +138,7 @@ function tells({ oids, oldest }: Touches, commits: CodeCommit[]): boolean {
 
 export const chunks = <T>(list: T[], size: number): T[][] => Array.from({ length: Math.ceil(list.length / size) }, (_, i) => list.slice(i * size, (i + 1) * size));
 /** Whether an error of a partial answer spoils this field. One without a path, or above the fields, spoils all of them. Something that does not exist is an answer. */
-const spoils = (errors: GraphqlError[], field: string) => errors.some(({ type, path = [] }) => type !== 'NOT_FOUND' && (path.includes(field) || !path.some((p) => /^[a-z]\d+$/.test(String(p)))));
+export const spoils = (errors: GraphqlError[], field: string) => errors.some(({ type, path = [] }) => type !== 'NOT_FOUND' && (path.includes(field) || !path.some((p) => /^[a-z]\d+$/.test(String(p)))));
 /** At most this many jobs at the same time. */
 export function atMost(limit: number) {
   let running = 0;
@@ -149,7 +150,7 @@ export function atMost(limit: number) {
   };
 }
 /** What GitHub refused, as a value. The end of the sign-in ends the whole read, and anything else is a mistake of ours. */
-const orRefused = <T>(job: Promise<T>): Promise<T | Refused> => job.catch((e) => { if (e instanceof Refused && e.problem.code !== 'signed-out') return e; throw e; });
+export const orRefused = <T>(job: Promise<T>): Promise<T | Refused> => job.catch((e) => { if (e instanceof Refused && e.problem.code !== 'signed-out') return e; throw e; });
 
 /** Answers that never change, and the history of the code as far as it was read, for one person and one board. Losing it costs requests and nothing else. */
 export type Cache = Map<string, Promise<unknown>>;
@@ -186,6 +187,7 @@ export async function openBoard({ config, github, now, dryRun, cache, early }: O
     if (!cache.has(id)) { const answer = load(); cache.set(id, answer); answer.catch(() => cache.delete(id)); }
     return cache.get(id) as Promise<T>;
   }
+  const numbers = createNumbers(config, (text) => query(text, {}));
   const notShown = (repo: string) => `GitHub does not show ${repo} to your account, or it does not exist.`;
   /** Asks a repository for many small things that never change, several in a request, and for each only once. */
   function each<I, T>(kind: string, repo: string, items: I[], size: number, field: (item: I) => string, read: (value: any, item: I) => T): Promise<(T | Refused)[]> {
@@ -594,13 +596,14 @@ export async function openBoard({ config, github, now, dryRun, cache, early }: O
       return mine.every(({ path, history }) => !(history instanceof Refused) && !mistaken.has(path) && (history.complete || commit.at > history.oldest)) ? false : null;
     };
 
+    const numbered = order.map((version) => numbers.of(app, version, code(version)?.at));
     const releases = order.map((version, i): Release => {
       const tested = before && lastResult(before, version);
       const commit = code(version);
       const range = ranges[i];
       const reached = began(first!.changes, version);
       const release: Release = {
-        version, label: short(version), commit: commit?.oid ?? null, title: commit?.title ?? '', by: commit?.by ?? '', at: !reached || reached.edge ? null : reached.at,
+        version, label: numbered[i]?.[0] ? `v${numbered[i][0]}` : short(version), ...(numbered[i] === undefined ? {} : { numbers: numbered[i] }), commit: commit?.oid ?? null, title: commit?.title ?? '', by: commit?.by ?? '', at: !reached || reached.edge ? null : reached.at,
         migration: null, tested: before ? { [before.env]: tested! } : {}, changes: null, ...(tested === 'unknown' && before!.changes.some((c) => c.version === version && behind(before!, c.oid)) ? { limit: before!.limit } : {}), ...(i >= read ? { unread: unread ?? 'loading' } : missing(version, i) ? { unread: 'failed' } : {}),
       };
       if (!range) return release;
@@ -620,6 +623,7 @@ export async function openBoard({ config, github, now, dryRun, cache, early }: O
     for (const [reason, labels] of reasons.migrations) gap(app, null, 'migrations', reason, labels.join(', '));
     if (!app.migrations && order.length) gap(app, null, 'migrations', 'the configuration names no folders for them.', undefined, { guide: 'changes' });
     if (prod && !before) gap(app, null, 'newest', 'this app has no environment before production.');
+    if (unread !== 'loading' && numbered.includes(null)) { const { text, guide } = numbers.why(app); gap(app, null, 'numbers', text, undefined, { guide }); }
     return releases;
   }
   /** Of all the times this version was there. */
@@ -684,6 +688,7 @@ export async function openBoard({ config, github, now, dryRun, cache, early }: O
   await Promise.all([...rests.map((rest) => rest()), ...[...wanted().keys()].map((repo) => walking(repo, async (walk) => { if (!walk.at) await readPage(repo, walk, true); }))]);
   await readCode();
   drafts = draftsOf(true);
+  await numbers.reach((app) => drafts.find((d) => d.app === app)!.order.flatMap((version) => codeOf(app, version)?.at ?? []));
 
   // Whoever wrote an entry thinks that it blocks. So one that can never match is named. Where versions can be other tags, such as 1.10, nobody can tell.
   const onlyCommits = (draft: Draft | undefined) => Boolean(draft?.order.length && draft.order.every((v) => SHORT.test(v)));

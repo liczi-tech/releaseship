@@ -997,3 +997,69 @@ ready('signed out in the middle: the bar stands still and says that it was seen 
   await expect(page.locator('body')).not.toContainText(/\d h \d+ min/);
   expect(await page.evaluate(() => document.getAnimations().filter((a) => (a as CSSAnimation).animationName === 'fill').length)).toBe(0);
 });
+
+// ---- the release workflow of an app, which gives a version its number
+const numbered = inFrontOf(() => {
+  const shop = readyShop();
+  shop.config.release = { workflow: 'release.yml', before: 'prod' };
+  for (const app of shop.config.apps) { app.tagPrefix = `${app.id}-v`; shop.shop.tags[`${app.id}-v1.4.2`] = { oid: shop.commits.now }; }
+  shop.github.serve(shop.config);
+  return shop;
+});
+const sent = ({ github }: Played) => github.seen.filter((x) => x.endsWith('/dispatches')).map((x) => x.split('/').at(-2));
+
+numbered('a release alone: the page says what it starts and where, and the version has its number on Test', async ({ page, live: { shop, pass } }) => {
+  await go(page, '#/apps/checkout');
+  const tile = main(page).locator('.tile');
+  await expect(tile).toContainText('No number yet');
+  await expect(main(page)).toContainText('“Release” starts release.yml in harbor-shop/shop. It gives the version a number and deploys nothing.');
+  await tile.getByRole('button', { name: `Release Checkout ${short(shop.commits.next)}` }).click();
+  await expect(tile).toContainText('Running…');
+  await expect(tile.getByRole('button')).toHaveCount(0);
+  shop.github.finish();
+  await pass(10_000);
+  await expect(tile).toContainText('v1.4.3');
+  await expect(tile).toContainText('Released');
+  await expect(main(page).locator('.stage').filter({ has: page.getByRole('heading', { name: 'Test', exact: true }) })).toContainText('v1.4.3');
+  await expect(main(page).locator('.stage').filter({ has: page.getByRole('heading', { name: 'Production', exact: true }) })).toContainText('v1.4.2');
+  expect(sent(shop)).toEqual(['release.yml']);
+});
+
+numbered('a deployment without a number: its release runs first, and the deployment waits for it', async ({ page, live: { shop, pass } }) => {
+  await pick(page, 'Checkout').click();
+  await expect(panel(page)).toContainText('Its release runs first in harbor-shop/shop and gives it a number');
+  await approve(page).click();
+  await expect(approved(page, 'Checkout')).toContainText('Waits for its release');
+  expect(sent(shop)).toEqual(['release.yml', 'promote.yml']);
+  shop.github.finish();
+  await pass(10_000);
+  await expect(cell(page, 'Checkout', 'Production')).toContainText('v1.4.3');
+  await expect(mark(page, 'Checkout', 'Production', 'Healthy')).toBeVisible();
+});
+
+numbered('a release that fails: nothing is deployed, the reason is there, and it can be tried again', async ({ page, live: { shop, pass } }) => {
+  shop.github.failing.add('release checkout');
+  await pick(page, 'Checkout').click();
+  await approve(page).click();
+  await expect(approved(page, 'Checkout')).toContainText('Waits for its release');
+  shop.github.finish();
+  await pass(10_000);
+  await expect(panel(page)).toContainText('has no number, and no release of it is running. Nothing was deployed');
+  await expect(cell(page, 'Checkout', 'Production')).toContainText('v1.4.2');
+  await go(page, '#/apps/checkout');
+  const tile = main(page).locator('.tile');
+  await expect(tile).toContainText('Failed');
+  await tile.getByRole('button', { name: /^Release Checkout/ }).click();
+  await expect(tile).toContainText('Running…');
+  expect(sent(shop)).toEqual(['release.yml', 'promote.yml', 'release.yml']);
+});
+
+numbered('tags that GitHub does not give: the version is not called unnumbered, and it cannot be deployed', async ({ page, live: { shop, pass } }) => {
+  shop.expected.push(/status of 502/);
+  shop.github.instead = (what) => (what.endsWith(' Numbers') ? new Response('', { status: 502 }) : undefined);
+  await pass(MINUTE);
+  await go(page, '#/apps/checkout');
+  await expect(main(page).locator('.tile')).toContainText('Not known');
+  await expect(main(page).locator('.tile').getByRole('button')).toHaveCount(0);
+  await expect(main(page)).toContainText('Numbers are not known: ');
+});

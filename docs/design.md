@@ -376,7 +376,7 @@ What it cannot tell:
 
 Answered since:
 
-- **Version numbers.** The live board shows the first 7 characters of the commit. It does not read Git tags.
+- **Version numbers.** The live board shows the first 7 characters of the commit. With `release` in the file it reads the Git tags of each app and shows the number beside the commit (22).
 - **"Healthy on test" in the workflow** needs test to report commit statuses too, like production
   ([requirements](requirements.md#4-results-in-github)). For an app whose test reports nothing, `"gate": "none"` switches
   the check of the board off (decision 16).

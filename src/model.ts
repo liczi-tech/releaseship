@@ -165,7 +165,6 @@ export function validateFoundConfig(config: unknown, repo: string): string[] {
   for (const [i, env] of environments.entries()) if (!isText(env?.name)) errors.push(`environments[${i}] has no name.`);
   const last = environments[environments.length - 1]?.name;
   for (const [id, target] of targets) if (target?.environments !== undefined) errors.push(`target "${id}": this page can only release to ${isText(last) ? last : 'the last environment'} yet. Leave "environments" out.`);
-  if (config.release !== undefined) errors.push('release: this page cannot start one yet. Leave it out.');
   let paths = 0;
   for (const [i, app] of apps.entries()) {
     if (!isText(app?.name)) errors.push(`apps[${i}] has no name.`);
@@ -479,7 +478,7 @@ export function planList<R extends Versioned>(config: BoardConfig, state: Facts 
 
 // ---- the release workflow of an app, which gives a version its number (docs/tasks/22-released-versions.md)
 const releaseOf = (state: Pick<Facts, 'releases'>, app: App, version: Version) => state.releases[app.id]?.find((r) => r.version === version);
-const hasRelease = (config: BoardConfig, app: App) => Boolean(config.release && app.release !== null && app.target && isPin(config.targets[app.target]));
+export const hasRelease = (config: BoardConfig, app: App) => Boolean(config.release && app.release !== null && app.target && isPin(config.targets[app.target]));
 /** Whether an environment takes only versions with a number. */
 export function needsRelease(config: BoardConfig, app: App, env: EnvId): boolean {
   const at = (id: EnvId) => config.environments.findIndex((e) => e.id === id);
@@ -488,14 +487,29 @@ export function needsRelease(config: BoardConfig, app: App, env: EnvId): boolean
 /** Whether this version gets its number on the way there. Numbers that could not be read are not "none". */
 export const releaseFirst = (config: BoardConfig, app: App, state: Pick<Facts, 'releases'>, version: Version, env: EnvId): boolean => needsRelease(config, app, env) && releaseOf(state, app, version)?.numbers?.length === 0;
 /** What stands before the first environment that needs a number: the version that would go there next, and whether its release can be started. null: no release for this app. */
-export function toRelease(config: BoardConfig, app: App, state: Facts): { env: EnvId; version: Version | null; may: boolean } | null {
+export function toRelease(config: BoardConfig, app: App, state: Facts, judge: typeof verdict = releaseAction): { env: EnvId; version: Version | null; may: boolean } | null {
   const env = config.environments.find((e) => e.id in app.versions && needsRelease(config, app, e.id))?.id;
   if (!env) return null;
   const gate = gateEnv(config, app, env);
   const version = (gate ? state.apps[app.id]?.[gate]?.version : state.releases[app.id]?.[0]?.version) ?? null;
   if (version === null || !releaseFirst(config, app, state, version, env)) return { env, version, may: false };
-  const { action, why } = releaseAction(config, app, state, version, env);
+  const { action, why } = judge(config, app, state, version, env);
   return { env, version, may: action === 'deploy' || why === 'current' };
+}
+/** Checks a release without a deployment: on what was on the screen, and then with `fresh` on a read that began after the click. */
+export function checkRelease(id: AppId, version: Version, seen: Snapshot, fresh?: Snapshot): Problem | null {
+  const state = fresh ?? seen;
+  const { config } = state;
+  if (config !== seen.config) return { code: 'moved', text: 'The file of the board changed since you looked. Look at the board again before you release.', app: id };
+  const app = config.apps.find((a) => a.id === id);
+  if (!app) return { code: 'unknown-app', text: `This board has no app "${id}".`, app: id };
+  const name = `${app.name} ${versionLabel(state, id, version)}`;
+  if (state.dryRun) return { code: 'not-releasable', text: 'This board is a trial, and a release makes a real tag.', app: id };
+  if (!state.can.targets.includes('pin')) return { code: 'not-allowed', text: 'The App may not start workflows there. It needs "Actions: write", which an owner can grant in the settings of the App.', app: id, guide: 'permission' };
+  if (state.releasing?.some((r) => r.app === id && r.version === version && r.state === 'running')) return { code: 'busy', text: `The release of ${name} is already running.`, app: id };
+  if (releaseOf(state, app, version)?.numbers === null) return { code: 'unread', text: `The numbers of ${app.name} could not be read, so nobody knows whether ${name} has one.`, app: id };
+  const next = toRelease(config, app, state, fresh ? verdict : releaseAction);
+  return next?.may && next.version === version ? null : { code: 'moved', text: `${name} does not wait for a number any more. Look at the board again.`, app: id };
 }
 /** Whether two apps are the same code in two places. They have the same tags, so a version has one number in both. */
 export const sameCode = (config: BoardConfig, a: App, b: App) => hasRelease(config, a) && hasRelease(config, b) && a.repo.toLowerCase() === b.repo.toLowerCase() && (a.tagPrefix ?? 'v') === (b.tagPrefix ?? 'v');

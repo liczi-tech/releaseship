@@ -1195,7 +1195,7 @@ test('paths: two apps on the same versions ask for a shared path once', async ()
 test('gaps: the same gap begins with the same words for everybody, whatever the reason is', async () => {
   const first = {
     version: /^Version not readable: /, newest: /^New builds are not visible: /, history: /^Older versions are missing: /, result: /^No result for /,
-    changes: /^Changes unknown( for .+)?: /, migrations: /^Migrations are not checked( for .+)?: /, blocks: /^Blocked versions are not known for ".+": /, runs: /^$/, access: /^$/, limit: /^$/,
+    changes: /^Changes unknown( for .+)?: /, migrations: /^Migrations are not checked( for .+)?: /, blocks: /^Blocked versions are not known for ".+": /, runs: /^$/, numbers: /^$/, releasing: /^$/, access: /^$/, limit: /^$/,
   };
   const told = new Set<string>();
   const check = (s: Snapshot) => { for (const { what, text } of s.gaps) { told.add(what); assert.match(text, first[what]); assert.doesNotMatch(text, /gh auth|: .*: .*: /); } };
